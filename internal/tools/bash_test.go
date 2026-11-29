@@ -3,10 +3,14 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -215,6 +219,62 @@ func TestOneCommandsOutputIsBounded(t *testing.T) {
 	if !strings.Contains(string(out), "not shown") {
 		t.Errorf("the gap is silent: %q", out)
 	}
+}
+
+// A write is reported as taken whole, whatever is kept of it. The count
+// was the running total once, which from the second write on was more than
+// the writer was given: io.Copy read that as a broken writer and stopped,
+// os/exec closed the pipe, and the command died of SIGPIPE with only its
+// first reads kept.
+func TestTheCappedWriterReportsEachWriteWhole(t *testing.T) {
+	w := &cappedWriter{limit: 100}
+	for i := 0; i < 3; i++ {
+		if n, err := w.Write([]byte("0123456789")); n != 10 || err != nil {
+			t.Fatalf("write %d reported %d, %v; it was given 10", i+1, n, err)
+		}
+	}
+	// io.Copy, which is what os/exec feeds it with, reads that count.
+	src := strings.Repeat("line\n", 20000)
+	w = &cappedWriter{limit: 1 << 20}
+	if n, err := io.Copy(w, iotest.OneByteReader(strings.NewReader(src))); err != nil || n != int64(len(src)) {
+		t.Fatalf("io.Copy stopped at %d of %d: %v", n, len(src), err)
+	}
+	if got := string(w.bytes()); got != src {
+		t.Fatalf("kept %d bytes of %d", len(got), len(src))
+	}
+}
+
+// A command printing more than one read of its pipe comes back whole and
+// is not killed. Before, every command past 32 KiB on macOS and Linux (and
+// past as little as 4 KiB on Windows) came back cut short, its exit a
+// broken pipe. The command is this test binary printing 100000 lines, so
+// it runs the same everywhere.
+func TestACommandsLongOutputComesBackWhole(t *testing.T) {
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCappedWriterHelperProcess$")
+	cmd.Env = append(os.Environ(), "LC_CAPPED_HELPER=1")
+	out, err := combinedOutputCapped(cmd)
+	if err != nil {
+		t.Fatalf("the command did not end on its own: %v (kept %d bytes)", err, len(out))
+	}
+	s := strings.TrimRight(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
+	if last := s[strings.LastIndex(s, "\n")+1:]; last != "100000" {
+		t.Fatalf("the output ends at %q after %d bytes; it should end at 100000", last, len(out))
+	}
+}
+
+// TestCappedWriterHelperProcess is the command the test above runs. Run
+// directly it does nothing.
+func TestCappedWriterHelperProcess(t *testing.T) {
+	if os.Getenv("LC_CAPPED_HELPER") != "1" {
+		return
+	}
+	var b strings.Builder
+	for i := 1; i <= 100000; i++ {
+		b.WriteString(strconv.Itoa(i))
+		b.WriteByte('\n')
+	}
+	os.Stdout.WriteString(b.String())
+	os.Exit(0)
 }
 
 // Output that fits is passed through exactly, with nothing added.

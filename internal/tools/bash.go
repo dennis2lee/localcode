@@ -203,8 +203,15 @@ type cappedWriter struct {
 	total int
 }
 
+// Write reports len(p), all of it taken, whatever it keeps. It reported
+// the running total once, and from the second write on that was more than
+// it was given: io.Copy reads that as a broken writer and stops, os/exec
+// closes the pipe, and the command was killed by SIGPIPE with only its
+// first reads kept. A command printing more than one read (32 KiB on
+// macOS and Linux, as little as 4 KiB on Windows) came back cut short.
 func (w *cappedWriter) Write(p []byte) (int, error) {
-	w.total += len(p)
+	n := len(p)
+	w.total += n
 	half := w.limit / 2
 	if len(w.head) < half {
 		take := half - len(w.head)
@@ -220,7 +227,7 @@ func (w *cappedWriter) Write(p []byte) (int, error) {
 			w.tail = w.tail[len(w.tail)-half:]
 		}
 	}
-	return w.total, nil
+	return n, nil
 }
 
 func (w *cappedWriter) bytes() []byte {

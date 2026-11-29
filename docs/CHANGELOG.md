@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.182.1
+
+A command's output is no longer cut short and the command killed when it prints more than one read of its pipe.
+
+**Fixed**
+
+* The `bash` tool and `!` keeping only the first one or two reads of a command's output (32 KiB on macOS and Linux, as little as 4 KiB on Windows) and killing the command with a broken pipe, since v0.104.0; output up to the 4 MiB cap now kept whole
+
 ## v0.182.0
 
 A write is refused on a file that changed since the model read it, an update is undone when its new version does not start, and a config file is written back in its own order.
