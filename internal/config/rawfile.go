@@ -45,20 +45,36 @@ func updateRawConfig(path string, mutate func(raw map[string]json.RawMessage) er
 		return err
 	}
 
-	// A file with comments in it is rewritten key by key rather than
-	// re-marshalled, because re-marshalling would drop every comment in
-	// it. That is the one thing this feature must not do: somebody
-	// writes notes into their config and the first /smart-agent silently
-	// eats them.
-	if len(data) > 0 && hasComments(data) {
+	// A file is rewritten key by key rather than re-marshalled: only the
+	// keys whose values changed are replaced, in the original text. A
+	// re-marshal drops every comment, which is the one thing this must
+	// not do (somebody writes notes into their config and the first
+	// /smart-agent silently eats them), and it sorts the keys and
+	// re-indents the rest, so a diff of one toggle showed the whole file
+	// moving.
+	if len(data) > 0 {
 		if out, ok := spliceKeys(data, before, raw); ok {
 			return writeFileAtomic(path, out)
 		}
-		// A shape the splice cannot edit safely: a key being added
-		// rather than changed, or a file it could not scan. Better to
-		// say so than to rewrite it and take the comments with it.
-		return fmt.Errorf("config %s has comments and this change cannot be made without rewriting it; "+
-			"edit the file by hand, or remove the comments", path)
+		// A shape the splice cannot edit safely: a key being removed, or
+		// a file it could not scan. Better to say so than to rewrite a
+		// commented file and take the comments with it.
+		if hasComments(data) {
+			return fmt.Errorf("config %s has comments and this change cannot be made without rewriting it; "+
+				"edit the file by hand, or remove the comments", path)
+		}
+		// With no comments to lose it is re-marshalled, in the order
+		// the file had its keys.
+		order, _ := objectKeys(data)
+		ordered, err := marshalOrdered(order, raw)
+		if err != nil {
+			return fmt.Errorf("marshal config: %w", err)
+		}
+		out, err := json.MarshalIndent(json.RawMessage(ordered), "", "  ")
+		if err != nil {
+			return fmt.Errorf("marshal config: %w", err)
+		}
+		return writeFileAtomic(path, append(out, '\n'))
 	}
 
 	out, err := json.MarshalIndent(raw, "", "  ")
@@ -108,15 +124,17 @@ func writeFileAtomic(path string, out []byte) error {
 func updateRawSection(path, key string, update func(block map[string]json.RawMessage) error) error {
 	return updateRawConfig(path, func(raw map[string]json.RawMessage) error {
 		block := map[string]json.RawMessage{}
+		var order []string
 		if rawBlock, ok := raw[key]; ok {
 			if err := json.Unmarshal(rawBlock, &block); err != nil {
 				return fmt.Errorf("parse %s in %s: %w", key, path, err)
 			}
+			order, _ = objectKeys(rawBlock)
 		}
 		if err := update(block); err != nil {
 			return err
 		}
-		encoded, err := json.Marshal(block)
+		encoded, err := marshalOrdered(order, block)
 		if err != nil {
 			return fmt.Errorf("marshal %s: %w", key, err)
 		}
@@ -136,6 +154,9 @@ func updateRawSection(path, key string, update func(block map[string]json.RawMes
 func UpdateMCPServersInFile(path string, update func(servers map[string]MCPServerConfig) error) error {
 	return updateRawConfig(path, func(raw map[string]json.RawMessage) error {
 		servers := map[string]MCPServerConfig{}
+		// The servers in the order the file lists them, mcp_servers
+		// first, so writing one back does not alphabetise the rest.
+		var order []string
 		// "mcp" (opencode's) and "mcpServers" (Claude Code's) are other
 		// spellings of the same block, and the loader reads all three as one
 		// list. So this does: the servers are the union, and what is written
@@ -153,6 +174,8 @@ func UpdateMCPServersInFile(path string, update func(servers map[string]MCPServe
 			if err := json.Unmarshal(rawBlock, &block); err != nil {
 				return fmt.Errorf("parse %s in %s: %w", key, path, err)
 			}
+			names, _ := objectKeys(rawBlock)
+			order = append(order, names...)
 			for name, sc := range block {
 				if _, twice := servers[name]; twice {
 					return fmt.Errorf("server %q is in %q and in another spelling of mcp_servers in %s; keep one of them", name, key, path)
@@ -175,7 +198,15 @@ func UpdateMCPServersInFile(path string, update func(servers map[string]MCPServe
 			delete(raw, "mcp_servers")
 			return nil
 		}
-		encoded, err := json.Marshal(servers)
+		entries := make(map[string]json.RawMessage, len(servers))
+		for name, sc := range servers {
+			entry, err := json.Marshal(sc)
+			if err != nil {
+				return fmt.Errorf("marshal mcp_servers: %w", err)
+			}
+			entries[name] = entry
+		}
+		encoded, err := marshalOrdered(order, entries)
 		if err != nil {
 			return fmt.Errorf("marshal mcp_servers: %w", err)
 		}

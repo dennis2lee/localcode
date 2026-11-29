@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+* A config file with no comments written back in its own key order and formatting, with only the changed value replaced; entries inside `mcp_servers` and `permission` kept in their order
+
 ## v0.181.0
 
 The daemon refuses requests a web page could make, and a question a stopped daemon left open is no longer shown again when the conversation is opened or its client reconnects.

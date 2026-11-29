@@ -306,7 +306,14 @@ Supported JSONC syntax:
 * Trailing commas before `}` or `]`
 * Literal `//` inside strings, including `https://example.com/v1`
 
-When the file has comments and the change updates an existing key, LocalCode splices the new value in place: comments, indentation, key order, and unrelated bytes survive. A file with no comments is rewritten whole with top-level keys sorted alphabetically, so one edit there can reorder the file. A key the commented file does not have yet is added at the end of the top-level object, on its own line: after the last member and after any comments that follow it, so no existing comment moves. A trailing comma after the last member is kept as the file's style. Before v0.179.0 LocalCode refused to add a key to a commented file, and a switch turned on in the settings window was off again after a restart.
+LocalCode writes a change into the file in place, with or without comments in it. Only the changed value is replaced. Comments, indentation, key order and unrelated bytes survive. The changed value is written with two-space indentation.
+
+* A key the file does not have yet is added at the end of the top-level object, on its own line. It goes after the last member and after any comments that follow it, so no existing comment moves.
+* A trailing comma after the last member is kept as the file's style.
+* Inside a section LocalCode writes (`mcp_servers`, `permission`), the entries keep their order and a new entry goes last.
+* A change that removes a top-level key cannot be written in place. `localcode mcp` makes such a change when it moves `mcp` or `mcpServers` to `mcp_servers`, or when it removes the last server. A file with comments is refused, with a message to edit it by hand. A file with no comments is rewritten whole, in its own key order, with two-space indentation.
+
+Before v0.179.0 LocalCode refused to add a key to a commented file, and a switch turned on in the settings window was off again after a restart. Before v0.182.0 every change to a file with no comments rewrote it whole, with its keys sorted alphabetically.
 
 #### Values from the environment: `{env:NAME}`
 

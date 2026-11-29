@@ -99,10 +99,11 @@ Completed findings remain in this list to preserve item numbers and release hist
    * A server that does not report its window uses the model-name estimate.
    * Remaining: `max_tokens` stays configurable with a 4,096 default. Servers do not report the desired answer length.
 
-10. **Config key ordering. Open; minor.**
+10. **Config key ordering. Done in v0.182.0.**
 
-    * `localcode mcp` sorts top-level keys when rewriting configuration.
-    * Values are preserved, but diffs include ordering changes.
+    * `localcode mcp` sorted top-level keys when rewriting configuration. So did every other writer, in a file with no comments.
+    * Values were preserved, but diffs included ordering changes.
+    * Since v0.182.0 every write replaces only the changed value in place, as it already did in a file with comments. A key it adds goes last. Entries inside `mcp_servers` and `permission` keep their order. A removal in a file with no comments rewrites the file whole, in its own key order. Pinned by `internal/config/ordered_test.go`.
 
 11. **Cross-session usage totals. Done in v0.118.0.**
 
