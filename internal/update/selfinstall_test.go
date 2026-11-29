@@ -280,7 +280,7 @@ func TestMovingAsideTwiceFindsAFreeName(t *testing.T) {
 		if err := os.WriteFile(exe, []byte("binary"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := moveAside(exe); err != nil {
+		if _, err := moveAside(exe); err != nil {
 			t.Fatalf("move %d: %v", i+1, err)
 		}
 		if _, err := os.Stat(exe); !os.IsNotExist(err) {

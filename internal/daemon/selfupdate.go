@@ -34,20 +34,28 @@ var (
 // the button restarts a TUI it can see, and a command has to say what it
 // is about to do to the conversation it is answering in.
 func (d *Daemon) fetchLatest(ctx context.Context, forHandoff bool) (rel update.Release, path string, verified bool, err error) {
-	return d.fetchLatestFrom(ctx, d.Version, forHandoff)
+	return d.fetchLatestFrom(ctx, d.Version, forHandoff, false)
 }
 
 // fetchLatestFrom is fetchLatest measured against a version other than
 // this process's own: the one that will actually run the daemon after a
 // startup handoff, which on a Windows install under Program Files is a
-// staged copy and not this binary.
-func (d *Daemon) fetchLatestFrom(ctx context.Context, running string, forHandoff bool) (rel update.Release, path string, verified bool, err error) {
+// staged copy and not this binary. atStartup passes over a release that
+// did not start here before.
+func (d *Daemon) fetchLatestFrom(ctx context.Context, running string, forHandoff, atStartup bool) (rel update.Release, path string, verified bool, err error) {
 	rel, err = d.updateChecker().Latest(ctx)
 	if err != nil {
 		return rel, "", false, err
 	}
 	if !update.Newer(running, rel.Version) {
 		return rel, "", false, fmt.Errorf("localcode %s is %w", running, errAlreadyLatest)
+	}
+	// A release that was installed here before and undone because it did
+	// not start would fail the same way at every start. A person's /update
+	// still installs it.
+	if atStartup && update.DidNotStart(rel.Version) {
+		return rel, "", false, fmt.Errorf("localcode %s did not start here after an earlier update and was undone, "+
+			"so it is not installed at startup; /update installs it anyway", rel.Version)
 	}
 	var asset update.Asset
 	if forHandoff {
@@ -276,7 +284,7 @@ func (d *Daemon) InstallAtStartup(ctx context.Context, running string, forHandof
 	updateMu.Lock()
 	defer updateMu.Unlock()
 
-	rel, path, verified, err := d.fetchLatestFrom(ctx, running, forHandoff)
+	rel, path, verified, err := d.fetchLatestFrom(ctx, running, forHandoff, true)
 	switch {
 	case errors.Is(err, errAlreadyLatest), errors.Is(err, errNoAssetForBuild):
 		// Both are "this machine has nothing to install", not a fault:

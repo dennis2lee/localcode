@@ -4,6 +4,8 @@
 
 **Added**
 
+* An update undone when its new version does not start serving, wherever a handoff waits for it (`/update` in the terminal and the window, the startup update on Windows, the window's startup update everywhere): the replaced binary put back, and the version passed over by later startup updates
+* `update-e2e.yml`: the startup update run end to end on ubuntu, macOS and Windows runners from releases served through `update_url`, with an update that does not start on Windows
 * `write_file` and `edit` refused on a file changed since the conversation last read or wrote it, by the person, another conversation or a command, with the model told to read it again; a formatter's change after the model's own write counted as seen
 * `TestTheWebUIRunsInARealBrowser`: the page the daemon serves, loaded in a real Chrome or Edge, one prompt sent and the reply read as drawn, failing on any page error, failed load or refused request
 

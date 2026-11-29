@@ -158,6 +158,8 @@ localcode installs a newer release when it starts. Set `"auto_update": false` in
 
 No uninstall removes `~/.localcode` (`%USERPROFILE%\.localcode` on Windows), where config and conversations live.
 
+The MSI's uninstall also leaves what localcode itself wrote under `%LocalAppData%\localcode` for the user who ran it. That is `bin`, a copy an update staged there because Program Files needs elevation, and `updates`, the install helper with its log and record. Delete that folder by hand after uninstalling. Every user who ran localcode has one of their own.
+
 ## 4. MCP servers, optional
 
 | MCP configuration | Local requirements |

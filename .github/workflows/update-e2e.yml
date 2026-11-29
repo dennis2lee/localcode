@@ -1,0 +1,60 @@
+# The update at startup end to end, on each platform: three builds of
+# this tree, releases served through update_url, a headless daemon
+# started on the oldest. On every platform it must come up on the good
+# update. On Windows, where the startup update is a supervised handoff, an
+# update that does not start must be undone and passed over at the next
+# start. test/update-e2e/ci.sh prints one ok or FAIL line per check.
+#
+# It runs on pushes to main that change the updater, the startup and
+# handoff code or this harness, on pushes to ci/** (to try a change to
+# this workflow before it reaches main), and by hand:
+# gh workflow run update-e2e.yml --ref <ref>
+name: update-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - '.github/workflows/update-e2e.yml'
+      - 'test/update-e2e/**'
+      - 'internal/update/**'
+      - 'internal/daemon/selfupdate.go'
+      - 'internal/daemon/update.go'
+      - 'cmd/localcode/handoff*.go'
+      - 'cmd/localcode/startup*.go'
+      - 'cmd/localcode/modes.go'
+      - 'cmd/localcode/main.go'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+concurrency:
+  # A second push to the same branch makes the first run's answer stale.
+  group: update-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - name: Update at startup
+        timeout-minutes: 15
+        shell: bash
+        run: bash test/update-e2e/ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-e2e-${{ matrix.os }}
+          path: ${{ runner.temp }}/update-e2e/out

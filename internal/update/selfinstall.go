@@ -90,16 +90,33 @@ func selfInstall(archive, exe string) error {
 	if err := runsAtAll(tmpPath); err != nil {
 		return err
 	}
-	if runtime.GOOS == "windows" {
-		if _, err := os.Stat(exe); err == nil {
-			if err := moveAside(exe); err != nil {
+	// What is there now is kept until the new one has been seen serving,
+	// so a successor that fails before that can be undone (RollBack).
+	k := kept{fresh: true}
+	if _, err := os.Stat(exe); err == nil {
+		k.fresh = false
+		if runtime.GOOS == "windows" {
+			aside, err := moveAside(exe)
+			if err != nil {
 				return err
 			}
+			k.previous = aside
+		} else {
+			k.previous = keepPrevious(exe)
 		}
 	}
 	if err := os.Rename(tmpPath, exe); err != nil {
+		// On Windows the old binary has already been moved aside, and
+		// nothing would be left under the name: put it back.
+		if runtime.GOOS == "windows" && k.previous != "" {
+			_ = os.Rename(k.previous, exe)
+		}
+		if runtime.GOOS != "windows" && k.previous != "" {
+			_ = os.Remove(k.previous)
+		}
 		return fmt.Errorf("could not put the new binary in place: %w", err)
 	}
+	remember(exe, k)
 	return nil
 }
 
@@ -118,7 +135,7 @@ func selfInstall(archive, exe string) error {
 // So the aside name gets out of the way of the one before it. Which
 // leaves files behind; sweepAside clears them next start, when nothing
 // holds them.
-func moveAside(exe string) error {
+func moveAside(exe string) (string, error) {
 	candidates := []string{exe + ".old"}
 	for i := 1; i <= 9; i++ {
 		candidates = append(candidates, fmt.Sprintf("%s.old.%d", exe, i))
@@ -129,12 +146,12 @@ func moveAside(exe string) error {
 		// directory from filling up over a long-lived session.
 		_ = os.Remove(old)
 		if err := os.Rename(exe, old); err == nil {
-			return nil
+			return old, nil
 		} else {
 			lastErr = err
 		}
 	}
-	return fmt.Errorf("could not move the running binary aside: %w", lastErr)
+	return "", fmt.Errorf("could not move the running binary aside: %w", lastErr)
 }
 
 // SweepAside deletes the copies moveAside left behind, and is safe to

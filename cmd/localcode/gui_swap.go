@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"localcode/internal/daemon"
+	"localcode/internal/update"
 )
 
 // The desktop window's handoff.
@@ -75,8 +76,9 @@ func windowHandoff(d *daemon.Daemon, front *swapHandler, alive *tuiAlivePipe, cl
 	pid, err := spawnAndWatch(binary, ln, alive.r)
 	if err != nil {
 		ln.Close()
-		return err
+		return undoUpdate(binary, err)
 	}
+	update.Settle(binary)
 	addr := ln.Addr().String()
 	// The successor holds its own handle on the socket; closing ours
 	// here leaves the port bound to it alone.

@@ -73,7 +73,17 @@ func Apply(path string) (Outcome, error) { return ApplyFor(path, false) }
 // pending file, so the two cannot disagree about what was promised and
 // what will happen. Apply is the same with no window to ask, for the
 // callers that have none.
-func ApplyFor(path string, window bool) (Outcome, error) { return apply(path, currentBinary, window) }
+func ApplyFor(path string, window bool) (Outcome, error) {
+	out, err := apply(path, currentBinary, window)
+	// An install the caller restarts into, or execs into, has nobody
+	// waiting to see the new version start, so nothing can roll it back:
+	// the copy kept for one goes now. ApplyForHandoff keeps it for the
+	// handoff to settle or undo. See rollback.go.
+	if err == nil && out.Replaced {
+		Settle(out.Binary)
+	}
+	return out, err
+}
 
 // apply is ApplyFor with the running binary's location injected, so a
 // test can exercise the replacement without the test binary being the

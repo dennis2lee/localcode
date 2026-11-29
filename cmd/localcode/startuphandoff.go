@@ -206,8 +206,9 @@ func superviseSuccessor(binary string, ln net.Listener) error {
 	}
 	pid, exited, err := spawnSuccessor(binary, ln, alive.r)
 	if err != nil {
-		return fmt.Errorf("start the new localcode: %w", err)
+		return fmt.Errorf("start the new localcode: %w", undoUpdate(binary, err))
 	}
+	update.Settle(binary)
 	ln.Close()
 	fmt.Fprintf(os.Stderr, "localcode is running as pid %d; this process holds the console for it\n", pid)
 	return <-exited
@@ -226,8 +227,9 @@ func runTUIBehindSuccessor(binary string, ln net.Listener, listen, agentName str
 		return err
 	}
 	if _, _, err := spawnSuccessor(binary, ln, alive.r); err != nil {
-		return fmt.Errorf("start the new localcode: %w", err)
+		return fmt.Errorf("start the new localcode: %w", undoUpdate(binary, err))
 	}
+	update.Settle(binary)
 	ln.Close()
 
 	var prog atomic.Pointer[tea.Program]

@@ -3726,6 +3726,21 @@ Two daemons never write one session at the same time: that is what step 4 is for
 
 On Windows too, with two differences that follow from the platform. A socket crosses to the new process as an inherited handle rather than a descriptor number, which the Go runtime has supported since its `net` package's file support became "unix or windows". And a running `.exe` cannot be written over, but it can be renamed: a portable install (the zip) moves the running binary aside and puts the new one under its name — the console one, and only over the console one, since the archive has no window build in it to put under `localcode-gui.exe`. An install under Program Files cannot be written by this user without elevation, and a handoff must not wait on a dialog, so the new binary is staged under the user's own cache directory (`%LocalAppData%\localcode\bin`) and the successor runs from there; the copy under Program Files stays as it was until the settings window's install button, which runs the MSI, brings it up to date. `/update` on Windows always installs from the zip, for this reason.
 
+#### When the new version does not start
+
+An update is undone when its new version does not start serving within 90 seconds of being started. That is checked wherever something waits for the new version: `/update` in the terminal and in the desktop window, the startup update on Windows, and the desktop window's startup update everywhere.
+
+* The binary the update replaced is put back under its name, and checked by asking its version. A first copy staged under `%LocalAppData%\localcode\bin` is removed instead, and the installed copy runs.
+* After `/update` the old daemon goes on serving, and says the update was undone. At startup on Windows the start ends with that message, and the next start runs the old version. The desktop window comes up on the old version.
+* A version undone this way is listed in `did-not-start` in localcode's cache directory: `~/.cache/localcode` on Linux, `~/Library/Caches/localcode` on macOS, `%LocalAppData%\localcode` on Windows. The startup update passes it over and says so. `/update` installs it anyway. A newer release is installed as usual. Delete the file to have the startup update try that version again.
+* Until the new version is serving, the binary it replaced is kept: as `localcode.previous` beside it on macOS and Linux (a hard link, or a copy where the file system has none), and under its `.old` name on Windows. On macOS and Linux it goes once the new version serves. On Windows the `.old` copy goes at the next update.
+
+Not undone:
+
+* The startup update in the terminal and headless on macOS and Linux. It execs into the new version, so nothing is left to see it fail.
+* The settings window's install button, and a `/update` that restarts rather than handing over.
+* A new version that fails after it began serving.
+
 What Windows still cannot do is bring a console program back into the terminal it was started from after a restart. That is exactly why a handoff, where nothing restarts, is worth more there than anywhere: the terminal keeps running through `/update`.
 
 The desktop window hands over too, one step indirect. The window owns the loopback listener its page is connected to and never gives it up, so the new version gets a listener of its own and the window serves a proxy onto it; the two routes that open native dialogs stay in the window's process. At startup that is how a staged update runs from the first message. On `/update` the same thing happens mid-session: the new daemon comes up, the old one finishes what it has and retires, the window switches to the proxy, and the page reloads onto the new version's interface. The window stays open throughout. The daemon behind the window watches the same pipe the terminal's does, so closing the window ends it.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"localcode/internal/daemon"
+	"localcode/internal/update"
 )
 
 // The process side of handing a daemon to a newer version of itself.
@@ -196,6 +197,23 @@ func waitReady(readyR *os.File, pid int, out *successorOutput, kill func()) erro
 	}
 }
 
+// undoUpdate is what a handoff does when its successor did not start: the
+// update that installed it is undone (update.RollBack), and the error says
+// which way that went. A successor this process did not install, such as a
+// copy staged by an earlier run, has nothing to undo, and the error is
+// failed as it was.
+func undoUpdate(binary string, failed error) error {
+	now, err := update.RollBack(binary)
+	switch {
+	case errors.Is(err, update.ErrNothingToRollBack):
+		return failed
+	case err != nil:
+		return fmt.Errorf("%w. Undoing the update failed too: %v", failed, err)
+	default:
+		return fmt.Errorf("%w. The update was undone: %s", failed, now)
+	}
+}
+
 // closeMCPServers stops the MCP subprocesses this process started, set by
 // buildDaemon. A no-op until one has been built, and after it has been
 // called once.
@@ -296,8 +314,9 @@ func handoffTo(d *daemon.Daemon, srv *http.Server, ln net.Listener, alive *os.Fi
 	releaseMCPBeforeSuccessor(d)
 	pid, err := spawnAndWatch(binary, ln, alive)
 	if err != nil {
-		return err
+		return undoUpdate(binary, err)
 	}
+	update.Settle(binary)
 	// The successor is up. Said before the listener is closed, because
 	// closing it is what makes this process's Serve return.
 	if serving != nil {

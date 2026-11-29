@@ -214,12 +214,14 @@ func runGUI(configPath string) error {
 			// was exactly the case it was not.
 			if _, serr := spawnAndWatch(binary, ln, alive.r); serr != nil {
 				ln.Close()
+				serr = undoUpdate(binary, serr)
 				// On the splash, not only on a stderr nobody is reading:
 				// the line above has just promised the new version, and
 				// this is the window quietly coming up on the old one.
 				handoffFailed(coming, version, progress, setVersion)
 				fmt.Fprintf(os.Stderr, "start the new localcode: %v; running this version instead\n", serr)
 			} else {
+				update.Settle(binary)
 				addr := ln.Addr().String()
 				ln.Close()
 				cleanupOnce_()
