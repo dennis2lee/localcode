@@ -295,7 +295,7 @@ Completed findings remain in this list to preserve item numbers and release hist
     * The recorded decision was to defer that workflow because development and releases use one machine and another workflow adds maintenance.
     * That decision was reversed in v0.121.0, after v0.118.0 shipped green with 27 failing Windows tests.
 
-34. **Unused functions. Resolved; test-environment gaps remain.**
+34. **Unused functions. Resolved; test-environment gaps remain, narrowed in v0.182.0.**
 
     * Five functions were removed after their replacement paths were identified.
     * `turnTracker.anyRunning` and `whileIdle`: obsolete process-wide guard after per-session workspaces in v0.39.0.
@@ -309,11 +309,11 @@ Completed findings remain in this list to preserve item numbers and release hist
 
     | Remaining verification gap | Evidence or constraint |
     |---|---|
-    | Debian package acceptance | The test skips without `dpkg-deb`, which is absent from the Mac release machine. |
+    | Debian package acceptance | The test skips without `dpkg-deb`, which is absent from the Mac release machine. The ubuntu CI gate has it, so the test runs there on every push to main. |
     | Conditional Web UI suite | Tests skip without `node` and under `-short`. Release preflight requires `node`. |
-    | No browser execution in the verification suite | Tests use `test/webui/dom.js`, a handwritten DOM. |
-    | DOM fidelity | In v0.72.0, all 272 tests passed while browser startup failed because the test double returned an Array from `querySelectorAll`. It now returns a NodeList. `previousElementSibling` was also added. |
-    | Layout coverage | `offsetTop` and `scrollTop` are fixture values, not browser measurements. |
+    | No browser execution in the verification suite | The Web UI suite uses `test/webui/dom.js`, a handwritten DOM. Narrowed in v0.182.0: `TestTheWebUIRunsInARealBrowser` (`internal/daemon/webui_browser_test.go`) loads the page the daemon serves into a real Chrome or Edge, sends a prompt as a person does and reads the reply as the browser drew it. It fails on any error the page throws, rejection nobody caught, `console.error`, file that failed to load, or request the daemon answered with an error. It skips without a browser and under `-short`. It covers startup and one turn. The behaviour of the page stays with the node suite. |
+    | DOM fidelity | In v0.72.0, all 272 tests passed while browser startup failed because the test double returned an Array from `querySelectorAll`. It now returns a NodeList. `previousElementSibling` was also added. A startup failure of that kind now fails the real-browser test. |
+    | Layout coverage | `offsetTop` and `scrollTop` are fixture values, not browser measurements. The real-browser test checks only that the prompt box is on screen. |
 
 35. **Tool-interface validation. Partial; most enhancements require Smart Agent.**
 

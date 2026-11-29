@@ -646,6 +646,31 @@ export function askNobodyWaiting(id) {
   leaveAskUnanswered(id);
 }
 
+// openWait is the timer of a send waiting for the page to open a
+// conversation, or null.
+let openWait = null;
+
+// Enter before the page has opened a conversation. It opens one as it
+// starts (the last one shown, or a new one), and a prompt typed in the
+// moment before that went to /api/sessions/null/messages: refused, and the
+// text gone from the box with it. The text now stays in the box and goes
+// once a conversation is open. Given up after OPEN_WAIT_MS, text still in
+// the box: a page that opens nothing in that time has said why already.
+const OPEN_WAIT_MS = 30000;
+function sendOnceOpen() {
+  if (openWait) return;
+  const started = Date.now();
+  const tick = () => {
+    openWait = null;
+    if (session.sessionID) {
+      sendMessage();
+      return;
+    }
+    if (Date.now() - started < OPEN_WAIT_MS) openWait = setTimeout(tick, 100);
+  };
+  openWait = setTimeout(tick, 100);
+}
+
 export async function sendMessage() {
   const text = inputEl.value.trim();
   const images = attachedImages.map((img) => ({
@@ -653,6 +678,10 @@ export async function sendMessage() {
     data: img.data,
   }));
   if (!text && images.length === 0) return;
+  if (!session.sessionID) {
+    sendOnceOpen();
+    return;
+  }
 
   // A question the model asked mid-turn takes the box's next message as
   // its answer, in the person's own words. That is the escape hatch that

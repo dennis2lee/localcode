@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+**Added**
+
+* `TestTheWebUIRunsInARealBrowser`: the page the daemon serves, loaded in a real Chrome or Edge, one prompt sent and the reply read as drawn, failing on any page error, failed load or refused request
+
 **Fixed**
 
+* Web UI: a prompt sent before the page had opened its conversation kept in the box and sent once it opens, where it went to `/api/sessions/null/messages` and was lost; text typed in that moment kept in the box
 * A config file with no comments written back in its own key order and formatting, with only the changed value replaced; entries inside `mcp_servers` and `permission` kept in their order
 
 ## v0.181.0

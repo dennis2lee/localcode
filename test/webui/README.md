@@ -28,6 +28,14 @@ written against Node's built-in test runner, a hand-written DOM, and Node's
 | `harness.js` | links and evaluates the real `js/*.js` module graph, fakes the daemon and the SSE stream |
 | `*.test.js` | the tests themselves |
 
+The suite never starts a browser. One Go test does:
+`TestTheWebUIRunsInARealBrowser` (`internal/daemon/webui_browser_test.go`)
+loads the page the daemon serves into a real Chrome or Edge, sends one
+prompt and reads the reply as the browser drew it. It is there for what a
+hand-written DOM cannot show (the page failing to start in a real engine,
+the daemon refusing its own page's requests), not for the page's
+behaviour, which stays here.
+
 Nothing here copies production code. `harness.js` reads every shipped
 `internal/daemon/static/js/*.js` file off disk and evaluates it as a real ES
 module (`vm.SourceTextModule`, with a small hand-written linker resolving each

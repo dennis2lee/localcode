@@ -1238,6 +1238,11 @@ export function selectSession(id, agent, workspace) {
   // goes with it. Read before resetSession, which is where sessionID stops
   // naming that conversation.
   stashDraft(session.sessionID, inputEl.value);
+  // With no conversation open (the page has just started, and this is it
+  // opening one) the text was typed into none, and it is the one being
+  // opened that it was meant for. It was cleared here before, and with it
+  // a prompt typed in the moment before the page opened its conversation.
+  const carried = session.sessionID ? '' : inputEl.value;
   // So do the prompts still in its queue, which resetSession empties:
   // nothing sent them. Ahead of the box and in their order, since they
   // were typed first.
@@ -1248,7 +1253,8 @@ export function selectSession(id, agent, workspace) {
   // And the one being opened gets back whatever it was holding, which is
   // usually nothing. Set unconditionally: an empty draft has to clear the
   // box, or the stash would only ever add text and never take it away.
-  inputEl.value = draftFor(id);
+  const draft = draftFor(id);
+  inputEl.value = carried && draft ? `${carried}\n${draft}` : (carried || draft);
   autoResizeInput();
   // A conversation opens at its end, including one opened again after
   // somebody asked to see all of a different one.
