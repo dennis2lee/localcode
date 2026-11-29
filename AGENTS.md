@@ -44,7 +44,7 @@ Project rules for agents working in this repo.
   * `go test ./... -race -parallel 8 -count=1 -timeout 20m` — 3,477 tests
     and 1,638 subtests over 36 packages, two of the tests skipped on macOS.
     The same suite runs a second time without `-race`
-    (`go test ./... -count=1 -timeout 10m`), because a test whose timing
+    (`go test ./... -count=1 -timeout 20m`), because a test whose timing
     only holds at race-detector speed passes the race lane and fails for
     anybody who runs `go test ./...`. `-count=1` matters: a cached PASS
     is a statement about a previous run of a previous tree. `-parallel 8`

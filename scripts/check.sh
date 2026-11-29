@@ -44,6 +44,13 @@
 # was one slow runner away from going red on a test that works. 20m
 # removes that cliff and still fires well inside the 30-minute job bound.
 #
+# The plain lane had 10m and hit the same cliff. On two macOS gate runs
+# of 2026-11-29 (main at cce35b9 and ba7f3dd, runners whose race lane
+# took 905s against 689s to 755s on the others) internal/browser stopped
+# at 600.1s both times, and internal/daemon at 600.1s on one and 551.8s
+# on the other. Neither commit touched either package. 20m for the plain
+# lane too.
+#
 # What it does not bound is the part of `go test` that is not the test:
 # downloading modules, compiling, linking, and waiting on the build cache
 # lock. Those need a bound on the step instead, which the workflows set.
@@ -81,7 +88,7 @@ cd "$(dirname "$0")/.."
 # after it.
 checks=(
 	"race	race	go test ./... -race -parallel 8 -count=1 -timeout 20m"
-	"plain	plain	go test ./... -count=1 -timeout 10m"
+	"plain	plain	go test ./... -count=1 -timeout 20m"
 	"go	vet	go vet ./..."
 	"go	gui	go build -tags gui ./... && go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m"
 	"go	windows	GOOS=windows GOARCH=amd64 go build ./..."
