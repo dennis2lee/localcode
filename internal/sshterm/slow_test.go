@@ -30,6 +30,12 @@ const slowPrompt = 4 * promptSettle
 func noEmptyPrompt(t *testing.T) {
 	t.Helper()
 	setWait(t, &promptWait, time.Minute)
+	// And a run waits for the prompt as long as it takes. With only
+	// promptWait raised, a run still typed after its own three seconds:
+	// under the gate's load a real shell's half-second prompt took longer
+	// than that, and bash 3.2 gave the command back with the prompt and
+	// its own echo as output (TestRealShellsWithASlowPrompt, 2026-11-28).
+	setWait(t, &runPromptWait, time.Minute)
 }
 
 // The mark for the end of a command comes before the prompt, and a shell

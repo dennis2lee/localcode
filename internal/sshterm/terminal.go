@@ -82,6 +82,10 @@ var (
 	// ended is waited on for its prompt before the cursor is taken as where
 	// an empty prompt leaves it.
 	promptWait = 2 * time.Second
+	// runPromptWait is how long a run waits for the prompt to be drawn
+	// before it types anyway. With promptWait the shorter, it matters only
+	// where a prompt is known never to be empty.
+	runPromptWait = 3 * time.Second
 	// interruptWait is how long after a Ctrl+C at the prompt, the model's
 	// or the person's, a prompt that answers it is waited for.
 	interruptWait = 10 * time.Second
@@ -1743,7 +1747,7 @@ func (t *Terminal) Run(ctx context.Context, command string, timeout time.Duratio
 		// when the line has typed text on it, which is refused below
 		// whatever the prompt is.
 		if settleBy.IsZero() {
-			settleBy = time.Now().Add(3 * time.Second)
+			settleBy = time.Now().Add(runPromptWait)
 		}
 		if !t.integrated || t.running || t.promptKnown || (t.personTyped && !t.aheadJudge) || t.modelTyped || time.Now().After(settleBy) {
 			break
