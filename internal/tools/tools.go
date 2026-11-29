@@ -277,6 +277,11 @@ type Registry struct {
 	// change a file too, and this must not appear to cover it. See the
 	// limits in docs/USAGE.md, which are Claude Code's own.
 	BeforeWrite func(ctx context.Context, tool, path string)
+
+	// Files, if set, refuses write_file and edit on a file that changed
+	// since the conversation last saw it, and is told what read_file
+	// read and what a write left. See staleguard.go.
+	Files FileGuard
 }
 
 // writeTools are the tools BeforeWrite is called for.
@@ -489,6 +494,21 @@ func (r *Registry) Call(ctx context.Context, name string, input json.RawMessage,
 		return *refusal
 	}
 
+	// After the permission question, which can wait minutes, so a write
+	// waiting on a person holds nobody else's write to the same file.
+	// Before the checkpoint, so a refused write leaves none.
+	ctx = withFileGuard(ctx, r.Files)
+	wrote := false
+	if r.Files != nil && writeTools[name] && subject != "" {
+		release, refusal := r.Files.Hold(ctx, resolve(ctx, subject))
+		if refusal != "" {
+			return Result{Content: refusal, IsError: true}
+		}
+		// Deferred, so it runs after the post_tool_use hooks below: what
+		// a formatter makes of the write is what is recorded as seen.
+		defer func() { release(wrote) }()
+	}
+
 	// The last moment at which the file is still as it was. Everything
 	// that could have stopped this call — the hook, a deny rule, an
 	// unanswered permission question — is above.
@@ -497,6 +517,7 @@ func (r *Registry) Call(ctx context.Context, name string, input json.RawMessage,
 	}
 
 	result := t.Execute(ctx, input)
+	wrote = !result.IsError
 
 	if len(r.Hooks) > 0 {
 		// post_tool_use is fire-and-forget: the tool has already run, so

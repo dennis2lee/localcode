@@ -315,7 +315,7 @@ Completed findings remain in this list to preserve item numbers and release hist
     | DOM fidelity | In v0.72.0, all 272 tests passed while browser startup failed because the test double returned an Array from `querySelectorAll`. It now returns a NodeList. `previousElementSibling` was also added. A startup failure of that kind now fails the real-browser test. |
     | Layout coverage | `offsetTop` and `scrollTop` are fixture values, not browser measurements. The real-browser test checks only that the prompt box is on screen. |
 
-35. **Tool-interface validation. Partial; most enhancements require Smart Agent.**
+35. **Tool-interface validation. Partial; most enhancements require Smart Agent. Stale edits refused since v0.182.0.**
 
     * Smart Agent adds paging, omission accounting, and edit-failure diagnostics.
     * Four unconditional fixes address silent match-budget exhaustion, long-line scan termination, unreadable-file omission, and unhelpful unknown-tool errors.
@@ -325,7 +325,7 @@ Completed findings remain in this list to preserve item numbers and release hist
     | Missing capability | Constraint |
     |---|---|
     | Validate edited syntax | Language-independent bracket checks would reject valid strings and comments. A project with `verify_command` configured gets the `check` tool on the default path (`internal/tools/check.go`, registered in `cmd/localcode/wire.go` with no Smart Agent gate), so a validator does ship by default for such projects — but it checks the tree on demand, not an edit at write time, and a project without the key gets no tool at all. A `post_tool_use` hook still cannot block an edit. |
-    | Reject stale edits | A per-session read register must distinguish external changes from formatter changes made by localcode hooks. Timestamp comparison alone is insufficient. |
+    | Reject stale edits | A per-session read register must distinguish external changes from formatter changes made by localcode hooks. Timestamp comparison alone is insufficient. Done in v0.182.0: each conversation records the SHA-256 of what its own `read_file` returned, and of the file after its own write and the `post_tool_use` hooks that follow it; `write_file` and `edit` on a file that no longer matches are refused (`internal/tools/staleguard.go`). A file never seen is not refused. The record is in memory and a guard, not a lock. |
 
 36. **Repeatable orchestration. Partial.**
 

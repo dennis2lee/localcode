@@ -579,6 +579,9 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 // cfg.
 func buildRegistry(cfg *config.Config, broker *agent.PermissionBroker, store *session.Store) (*tools.Registry, error) {
 	registry := tools.NewRegistry(broker.Func())
+	// A write refused on a file changed since its conversation last saw
+	// it, in a daemon and a one-shot run alike.
+	registry.Files = tools.NewFileGuard(agent.SessionIDFromContext)
 	// The pipeline's order lives in ComposeResolver, where it is a
 	// stated contract with its own test: rules and guards, then the
 	// workspace boundary, then the two skips. The four switches are

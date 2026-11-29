@@ -4,6 +4,7 @@
 
 **Added**
 
+* `write_file` and `edit` refused on a file changed since the conversation last read or wrote it, by the person, another conversation or a command, with the model told to read it again; a formatter's change after the model's own write counted as seen
 * `TestTheWebUIRunsInARealBrowser`: the page the daemon serves, loaded in a real Chrome or Edge, one prompt sent and the reply read as drawn, failing on any page error, failed load or refused request
 
 **Fixed**

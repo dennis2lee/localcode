@@ -101,6 +101,9 @@ func (ReadFile) Execute(ctx context.Context, input json.RawMessage) Result {
 	if err != nil {
 		return Result{Content: fmt.Sprintf("read %s: %v", args.Path, err), IsError: true}
 	}
+	// The bytes this read returned, whatever window of them is shown: the
+	// version a later write is checked against (staleguard.go).
+	sawFile(ctx, path, data)
 
 	if !smartAgent(ctx) {
 		lines := strings.Split(string(data), "\n")

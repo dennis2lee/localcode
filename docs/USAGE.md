@@ -2406,8 +2406,8 @@ Agents select models and tool scopes. Smart Agent changes how one agent works. O
 | `view_image` | No | Attach an image file (PNG, JPEG, GIF or WebP, up to 3.75 MB and 8000 pixels a side) so the model sees it as it sees a pasted image. Offered only to a model that is sent images: see [Which models are sent images](#which-models-are-sent-images). |
 | `glob` | No | Find files by pattern, `**` supported |
 | `grep` | No | Search file contents by regex. Stops at 200 matches and says so; names any file it could not open or could not finish reading. See [Grep completeness reporting](#grep-completeness-reporting) |
-| `write_file` | Yes | Create or overwrite a file |
-| `edit` | Yes | Replace a specific string in a file |
+| `write_file` | Yes | Create or overwrite a file. Refused on a file changed since the conversation last saw it: see [A file changed since the model read it](#a-file-changed-since-the-model-read-it). |
+| `edit` | Yes | Replace a specific string in a file. Refused on a file changed since the conversation last saw it, as `write_file` is. |
 | `bash` | Yes, except default Git allowance | Shell command with a two-minute default timeout. Reports exit status, empty output, timeout, and cancellation separately. `grep` 1, `diff` 1, and `test` 1 are ordinary results; `grep` 2 is an error. See [Python on Windows](#python-on-windows). |
 | `Skill` | No | Load a skill body by name. Registered only when skills exist. |
 | `check` | No | Run this project's own `verify_command` and report its output and exit status. Registered only when that key is set. One run at a time per directory, so a concurrent panel of reviewers does not start several copies of your test suite in one tree; a call that queued says so. |
@@ -2433,6 +2433,19 @@ Agents select models and tool scopes. Smart Agent changes how one agent works. O
 | `Command` | No | Run one of this session's own commands as a turn of its own, immediately after the current one ends. Offered only with [`/model-invocable`](#model-invocable) on, only for what has opted in (built-ins named in config.json's `model_commands`, plus custom commands and skills with `model_invocable: true` in their frontmatter), and never inside a command run: one command cannot book another. There is no wildcard. |
 
 The loop ends when the model stops requesting tools. `Verdict` and `Answer` also end the turn after a valid completion result. With `/repeat-limit` on, consecutive steps containing only previously repeated tool calls end the turn, after the configured number of them, with a transcript notice that names the repeated calls. The guard is off by default. A step is one model reply; a repeat is a call with the same tool and the same arguments as one already made this turn, so alternating between two earlier reads counts. A new edit between repeated checks counts as progress. `/repeat-limit <steps>` moves the ceiling and `/repeat-limit off` removes it; the settings window has the same control. See [A model that repeats itself](#a-model-that-repeats-itself).
+
+#### A file changed since the model read it
+
+`write_file` and `edit` are refused on a file whose content changed since the conversation last saw it. The model is told to read it again and make the change on what it holds now. This stops a write from throwing away an edit you made in your editor while the model worked, and an edit from landing in code that moved under it.
+
+* What the conversation has seen is the content its own `read_file` returned, whatever window of the file was shown, or what the file held after its own `write_file` or `edit` and the `post_tool_use` hooks that follow it. A formatter run by such a hook changes nothing the model has not seen.
+* A change counts whoever made it: you, another conversation, the model's own `bash` command, or `/rewind`.
+* A file removed since it was read is refused too, so a write does not bring back a file you deleted.
+* A file the conversation never read or wrote is not refused.
+* One file reached through a symlink, or in another case on macOS and Windows, is one file.
+* Writes this process makes to one file go one at a time.
+* It is a guard, not a lock. A change another program makes between the check and the write is not seen.
+* It is kept in memory. A restart or an update starts every conversation with nothing seen, so nothing is refused until the model reads a file again.
 
 Unambiguous tool-name variants such as `bash.command`, `functions.bash`, or `readFile` resolve only against tools available to that agent. The result reports the resolved name. An unresolved name returns the allowed tool list. Resolution cannot bypass tool restrictions.
 
