@@ -1,13 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.182.0
+
+A write is refused on a file that changed since the model read it, an update is undone when its new version does not start, and a config file is written back in its own order.
 
 **Added**
 
+* `write_file` and `edit` refused on a file changed since the conversation last read or wrote it, by the person, another conversation or a command, with the model told to read it again; a formatter's change after the model's own write counted as seen
 * An update undone when its new version does not start serving, wherever a handoff waits for it (`/update` in the terminal and the window, the startup update on Windows, the window's startup update everywhere): the replaced binary put back, and the version passed over by later startup updates
 * `update-e2e.yml`: the startup update run end to end on ubuntu, macOS and Windows runners from releases served through `update_url`, with an update that does not start on Windows
-* `write_file` and `edit` refused on a file changed since the conversation last read or wrote it, by the person, another conversation or a command, with the model told to read it again; a formatter's change after the model's own write counted as seen
+* `gui-macos-e2e.yml`: the macOS desktop window driven with a real mouse on a CI runner, a link in a reply opened in the system browser and a card and a group dragged, run by hand
 * `TestTheWebUIRunsInARealBrowser`: the page the daemon serves, loaded in a real Chrome or Edge, one prompt sent and the reply read as drawn, failing on any page error, failed load or refused request
+* The SSH terminal's four known limits listed in USAGE
 
 **Fixed**
 

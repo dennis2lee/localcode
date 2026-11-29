@@ -1,0 +1,43 @@
+# The desktop window on macOS with a real mouse (docs/IMPROVEMENTS.md item
+# 64): a link in the model's reply opens in the system browser, and a card
+# and a group are dragged to new places, through the Accessibility API and
+# posted mouse events (test/gui-macos-e2e). A runner that does not allow
+# those fails the run with exit status 3 rather than passing it.
+#
+# By hand while it is shown to be stable (gh workflow run
+# gui-macos-e2e.yml --ref <ref>), and on pushes to ci/** that change it.
+name: gui-macos-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/**']
+    paths:
+      - '.github/workflows/gui-macos-e2e.yml'
+      - 'test/gui-macos-e2e/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gui-macos-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  window:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - name: Links and drags in the window
+        timeout-minutes: 15
+        shell: bash
+        run: bash test/gui-macos-e2e/ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-macos-e2e
+          path: ${{ runner.temp }}/gui-macos-e2e/out
