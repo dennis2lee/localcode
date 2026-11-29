@@ -1,0 +1,61 @@
+# The PowerShell panel end to end on Windows, once per shell: a daemon with
+# the PowerShell setting on, a scripted model that opens a terminal and runs
+# five commands through the powershell tool, and a Chrome with a temporary
+# profile that shows the panel, types in it and opens a second terminal.
+# test/pwsh-e2e/ci.sh prints one ok or FAIL line per check.
+#
+# It runs on pushes to main that change the panel, its tool, its terminal
+# code or this harness, and by hand: gh workflow run pwsh-e2e.yml --ref <ref>
+name: pwsh-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pwsh-e2e.yml'
+      - 'test/pwsh-e2e/**'
+      - 'internal/sshterm/**'
+      - 'internal/agent/powershell_tool.go'
+      - 'internal/config/powershell_rule.go'
+      - 'internal/config/shell.go'
+      - 'internal/daemon/ssh.go'
+      - 'internal/daemon/static/js/powershell.js'
+      - 'internal/daemon/static/js/termpanel.js'
+
+permissions:
+  contents: read
+
+concurrency:
+  # A second push to the same branch makes the first run's answer stale.
+  group: pwsh-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, shell: powershell.exe, major: '5', edition: Desktop }
+          - { os: windows-2025, shell: powershell.exe, major: '5', edition: Desktop }
+          - { os: windows-2025, shell: pwsh.exe, major: '7', edition: Core }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: End to end
+        timeout-minutes: 15
+        shell: bash
+        run: bash test/pwsh-e2e/ci.sh ${{ matrix.shell }} ${{ matrix.major }} ${{ matrix.edition }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pwsh-e2e-${{ matrix.os }}-${{ matrix.shell }}
+          path: ${{ runner.temp }}/pwsh-e2e/out
