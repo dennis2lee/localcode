@@ -164,11 +164,13 @@ if [ "$OS" = windows ]; then
   rm -f "$DID_NOT_START"
   publish 0.0.3
   install_v1
-  start broken
-  for i in $(seq 1 600); do
-    tasklist //FI "IMAGENAME eq localcode.exe" 2> /dev/null | grep -qi localcode.exe || break
-    sleep 0.2
-  done
+  # In the foreground: this start ends on its own once the update is
+  # undone. It was started in the background and waited on by polling
+  # for the process to be gone, which passed at once when the poll ran
+  # before the process had appeared: the checks then ran on a start that
+  # had not happened, and it still held the port for the next one.
+  (cd "$W" && timeout 300 "$W/bin/$EXE" --headless --listen "127.0.0.1:$PORT" > "$W/out/broken.log" 2>&1)
+  echo "the start ended with status $?"
   cat "$W/out/broken.log"
   check "the start says the update was undone" "$(grep -q 'The update was undone' "$W/out/broken.log" && echo ok)"
   check "the installed binary is 0.0.1 again" "$([ "$(on_disk)" = 0.0.1 ] && echo ok)"
