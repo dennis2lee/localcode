@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.183.0
+
+The terminal draws a reply's markdown from a parser: tables are boxes, and a line with a link after bold text is no longer broken.
+
+**Added**
+
+* TUI: markdown tables drawn as boxes, cells wrapped to the window, and one row at a time where the columns cannot fit
+* TUI: strikethrough, task-list boxes, hard line breaks and backslash escapes in replies
+
+**Fixed**
+
+* TUI: a reply line with bold, italic or code before a link drawn as escape codes and letters
+* TUI: the blank lines between headings, paragraphs and lists kept
+* TUI: `2 * 3 * 4` no longer italicised, and a style inside another no longer cancelling the outer one
+* TUI: a control character in a reply dropped instead of reaching the terminal
+* TUI: a string in a code block ending in a backslash, as a reply streams, no longer read past the end of the code (a stray NUL drawn after it)
+
 ## v0.182.1
 
 A command's output is no longer cut short and the command killed when it prints more than one read of its pipe.

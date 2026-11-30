@@ -3,6 +3,9 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // stripTestANSI removes the escape sequences the renderer adds, so these
@@ -189,6 +192,154 @@ func TestMathUnwrapsSymbolsAndLeavesTheRestAlone(t *testing.T) {
 	for _, s := range []string{"it costs $5", "echo $PATH"} {
 		if got := stripTestANSI(renderModelMarkdown(s, 80)); got != s {
 			t.Errorf("ordinary dollars touched: %q", got)
+		}
+	}
+}
+
+// A line with bold, italic, inline code and then a link renders each one,
+// and nothing else. The link used to be matched from the "[" of the bold's
+// escape sequence, so the whole line came out as escape codes and letters,
+// with the inline-code placeholder showing.
+func TestALineMixingSpansAndALinkRendersCleanly(t *testing.T) {
+	got := renderModelMarkdown("A **bold**, *italic*, `code` and [link](https://example.com).", 80)
+	if plain := stripTestANSI(got); plain != "A bold, italic, code and link (https://example.com)." {
+		t.Errorf("rendered as %q", plain)
+	}
+	if strings.ContainsRune(got, 0) || strings.Contains(got, "\x1b\x1b") {
+		t.Errorf("a placeholder or a broken sequence reached the screen: %q", got)
+	}
+}
+
+// Blocks are separated by a blank line, as the reply wrote them.
+func TestBlocksKeepTheBlankLinesBetweenThem(t *testing.T) {
+	got := stripTestANSI(renderModelMarkdown("# Title\n\nA paragraph.\n\n- one\n- two\n\nAfter the list.", 80))
+	want := "Title\n\nA paragraph.\n\n• one\n• two\n\nAfter the list."
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A style inside another is drawn with both, and the outer one is still
+// in force after the inner one ends.
+func TestAStyleInsideAnotherDoesNotCancelIt(t *testing.T) {
+	got := renderModelMarkdown("**bold *both* still**", 80)
+	if stripTestANSI(got) != "bold both still" {
+		t.Fatalf("rendered as %q", stripTestANSI(got))
+	}
+	both := lipgloss.NewStyle().Bold(true).Italic(true).Render("both")
+	still := lipgloss.NewStyle().Bold(true).Render(" still")
+	if !strings.Contains(got, both) || !strings.Contains(got, still) {
+		t.Errorf("the styles were not composed per run: %q", got)
+	}
+}
+
+// A GFM table is drawn as a box with its columns aligned, inside the width.
+func TestATableIsDrawnAsABox(t *testing.T) {
+	doc := "| Name | Count |\n|:--|--:|\n| alpha | 1 |\n| beta, longer | 22 |\n| 이름 | 333 |"
+	got := stripTestANSI(renderModelMarkdown(doc, 60))
+	for _, want := range []string{
+		"┌──────────────┬───────┐",
+		"│ Name         │ Count │",
+		"├──────────────┼───────┤",
+		"│ alpha        │     1 │",
+		"│ beta, longer │    22 │",
+		"│ 이름         │   333 │",
+		"└──────────────┴───────┘",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the table has no line %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "|---") || strings.Contains(got, "| alpha") {
+		t.Errorf("the source table came through:\n%s", got)
+	}
+}
+
+// A table wider than the window wraps its cells, and every line keeps
+// inside the width, a long address included.
+func TestAWideTableWrapsItsCellsInsideTheWidth(t *testing.T) {
+	doc := "| a | b |\n|---|---|\n| short | a cell with many words that cannot fit on one line here |\n| x | https://example.com/a/very/long/path/that/keeps/going/on |"
+	got := stripTestANSI(renderModelMarkdown(doc, 40))
+	for _, ln := range strings.Split(got, "\n") {
+		if w := ansi.StringWidth(ln); w > 40 {
+			t.Errorf("a %d-cell line in a 40-cell window: %q", w, ln)
+		}
+	}
+	joined := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "┌", " ", "┐", " ", "└", " ", "┘", " ", "├", " ", "┤", " ", "┬", " ", "┴", " ", "┼", " ", "─", "").Replace(got)), "")
+	if !strings.Contains(joined, "https://example.com/a/very/long/path/that/keeps/going/on") {
+		t.Errorf("the address lost characters:\n%s", got)
+	}
+}
+
+// A table whose columns cannot share the width is drawn one block per row,
+// a header and its value on each line.
+func TestATableTooWideForItsColumnsIsDrawnRowByRow(t *testing.T) {
+	doc := "| first column | second column | third column | fourth column |\n|---|---|---|---|\n| alpha | beta | gamma | delta |"
+	got := stripTestANSI(renderModelMarkdown(doc, 24))
+	for _, want := range []string{"first column: alpha", "second column: beta", "fourth column: delta"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no line %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "┌") {
+		t.Errorf("a box was drawn that cannot fit:\n%s", got)
+	}
+}
+
+// Escapes, hard line breaks, strikethrough and task items, which the
+// renderer used to leave as typed.
+func TestEscapesBreaksStrikethroughAndTasks(t *testing.T) {
+	cases := map[string]string{
+		"a \\*literal\\* star":           "a *literal* star",
+		"2 * 3 * 4":                      "2 * 3 * 4",
+		"line one  \nline two":           "line one\nline two",
+		"~~gone~~ kept":                  "gone kept",
+		"- [ ] todo\n- [x] done":         "• ☐ todo\n• ☑ done",
+		"see https://example.com/x now":  "see https://example.com/x now",
+		"a path C:\\Users\\x stays":      "a path C:\\Users\\x stays",
+		"code `a\\*b` keeps the slash":   "code a\\*b keeps the slash",
+		"![chart](https://x.y/c.png)":    "[chart] (https://x.y/c.png)",
+		"<b>tags</b> are shown as typed": "<b>tags</b> are shown as typed",
+	}
+	for src, want := range cases {
+		if got := stripTestANSI(renderModelMarkdown(src, 80)); got != want {
+			t.Errorf("%q rendered as %q, want %q", src, got, want)
+		}
+	}
+	if got := renderModelMarkdown("~~gone~~", 80); !strings.Contains(got, lipgloss.NewStyle().Strikethrough(true).Render("gone")) {
+		t.Errorf("strikethrough was not drawn: %q", got)
+	}
+}
+
+// A control character in the reply never reaches the terminal, which would
+// obey an escape sequence rather than show it.
+func TestControlCharactersNeverReachTheTerminal(t *testing.T) {
+	got := renderModelMarkdown("plain \x1b[31mred\x1b[0m and a bell\a here", 80)
+	if strings.Contains(got, "\x1b[31m") || strings.ContainsRune(got, '\a') {
+		t.Errorf("a control sequence from the reply is in the render: %q", got)
+	}
+	if stripTestANSI(got) != "plain [31mred[0m and a bell here" {
+		t.Errorf("rendered as %q", stripTestANSI(got))
+	}
+}
+
+// Math is unwrapped in prose and left alone in code, where the dollars
+// and backslashes are the code.
+func TestMathIsLeftAloneInsideCode(t *testing.T) {
+	if got := stripTestANSI(renderModelMarkdown("use `$\\alpha$` for a", 80)); got != "use $\\alpha$ for a" {
+		t.Errorf("math in inline code was rewritten: %q", got)
+	}
+	if got := stripTestANSI(renderModelMarkdown("```\necho $\\rightarrow$\n```", 80)); !strings.Contains(got, "echo $\\rightarrow$") {
+		t.Errorf("math in a code block was rewritten: %q", got)
+	}
+}
+
+// A string still streaming that ends in a backslash does not take the
+// highlighter past the end of the code.
+func TestAStringEndingInABackslashDoesNotPanic(t *testing.T) {
+	for _, code := range []string{"x := \"abc\\", "s = '\\", "`\\"} {
+		if got := stripTestANSI(highlightCode(code, "go")); got != code {
+			t.Errorf("highlighting changed %q to %q", code, got)
 		}
 	}
 }

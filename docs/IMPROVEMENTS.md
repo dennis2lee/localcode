@@ -660,7 +660,7 @@ Completed findings remain in this list to preserve item numbers and release hist
 
 | Idea | Status and scope |
 |---|---|
-| Markdown rendering | Done in v0.27.0. The dependency-free renderer supports headings, emphasis, code, lists, blockquotes, links, and rules in the Web UI and GUI. Code blocks are highlighted in the Web UI since v0.122.0. The terminal does not highlight code, by decision: it would need a dependency. |
+| Markdown rendering | Done in v0.27.0. The dependency-free renderer supports headings, emphasis, code, lists, blockquotes, links, and rules in the Web UI and GUI. Code blocks are highlighted in the Web UI since v0.122.0. The terminal does not highlight code, by decision: it would need a dependency. Corrected in v0.183.0: the terminal tints code too, since v0.122.0, without a dependency. |
 | Collapsible tool-call cards | Done. `internal/daemon/static/js/transcript.js` expands tool input and output. The row said "Open" until the v0.120.0 sweep read the code. |
 | Diff viewer | Partial in v0.122.0. Both clients draw a collapsed minus/plus diff for `edit`, and a created file's lines for `write_file`. Remaining: the before half of a `write_file` that replaced a file, which needs the old text on the wire. |
 | Persistent permission approval | Done in v0.20.0. Options: allow once, allow for session, and always allow. The last option writes a matching config rule. |
@@ -677,7 +677,7 @@ Completed findings remain in this list to preserve item numbers and release hist
 
 | Idea | Status and scope |
 |---|---|
-| Markdown and code rendering | Markdown done in v0.122.0, in `internal/tui/markdown.go` with no markdown dependency. Code is not highlighted in the terminal, by decision: it would need a dependency. |
+| Markdown and code rendering | Markdown done in v0.122.0, in `internal/tui/markdown.go` with no markdown dependency. Code is not highlighted in the terminal, by decision: it would need a dependency. Corrected in v0.183.0: the terminal has tinted code since v0.122.0, with a word-list highlighter and no dependency. Since v0.183.0 the reply is parsed with goldmark (CommonMark and GFM, one module with no dependencies of its own) and drawn from the syntax tree. Tables are drawn as boxes. The regular-expression pass's broken lines (a link after bold text), dropped blank lines, and missing escapes, strikethrough and hard breaks are gone. |
 | In-program session picker | Done in v0.59.0. `/session` selects a conversation without restart. `/model` provides agent selection. Since v0.122.0, Ctrl+D deletes a session from the in-program picker, after a second press to confirm. |
 | Tool progress | Done in v0.25.0; extended in v0.32.11 and v0.122.0. Displays the running tool, queue depth, and background-task count. Transcript tool-call entries persist. Elapsed time on the running tool since v0.122.0. |
 | Context indicator | Done in v0.119.0. The terminal was ignoring usage events entirely; it warns at 70% of the window and again at 90%, matching the Web UI. The 85% in the original proposal was not adopted, because the two clients agreeing matters more. A bar beside the percentage since v0.122.0. Note that auto-compaction fires at 50% by default, before either warning. |

@@ -1403,13 +1403,28 @@ func TestRenderingSurvivesAnUnsizedTranscript(t *testing.T) {
 }
 
 // Trimming is newlines only: the leading spaces of a code line the model
-// emitted are content, not spacing.
+// emitted are content, not spacing. An entry that opens with an indented
+// line is a code block, and the trim leaves its first line's spaces
+// there: trimmed of them too, it would be a paragraph run into one line.
+// Inside the block the lines keep their indentation relative to it. The
+// first four spaces mark the block, as CommonMark has it, and the block
+// is drawn two in from the margin like any other.
+//
+// An indented line straight after a line of prose is the paragraph going
+// on, as CommonMark (and GitHub) read it, and is joined to it: the
+// terminal renders markdown with a parser since v0.183.0.
 func TestRenderingKeepsIndentationInsideAnEntry(t *testing.T) {
-	got := renderTranscript([]transcriptEntry{
-		{kind: entryModel, text: "\nfunc main() {\n    println(\"hi\")\n}\n"},
-	}, 80)
-	if !strings.Contains(got, "    println") {
+	got := stripTestANSI(renderTranscript([]transcriptEntry{
+		{kind: entryModel, text: "\n    if ready {\n        println(\"hi\")\n    }\n"},
+	}, 80))
+	if !strings.Contains(got, "\n      println") || !strings.HasPrefix(got, "  if ready {") {
 		t.Errorf("indentation was stripped: %q", got)
+	}
+	fenced := stripTestANSI(renderTranscript([]transcriptEntry{
+		{kind: entryModel, text: "\n```go\nfunc main() {\n    println(\"hi\")\n}\n```\n"},
+	}, 80))
+	if !strings.Contains(fenced, "      println") {
+		t.Errorf("indentation inside a fence was stripped: %q", fenced)
 	}
 }
 

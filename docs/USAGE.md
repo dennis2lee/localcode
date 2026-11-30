@@ -1680,6 +1680,29 @@ The TUI shows no times on turn boundaries, so `/timestamps` does not affect the 
 
 The time goes on the turn boundary rather than on every line. A transcript is read as a conversation, and a column of times down the side of one is noise until the question is "when did this happen" — which is the question the switch exists for.
 
+### Replies in the terminal
+
+The TUI draws the model's replies as markdown: CommonMark, with GitHub's tables, strikethrough, task lists and bare links. The drawing exists only on the screen. The reply is kept as the model wrote it, so `/export` and the session log hold the markdown.
+
+| Written | Drawn |
+|---|---|
+| `# Heading` | Bold, without the `#` |
+| `**bold**`, `*italic*`, `~~struck~~` | Bold, italic, struck through. A style inside another keeps both. |
+| `` `code` `` | Green |
+| A fenced or indented code block | Two columns in from the margin, never reflowed. Keywords, strings, numbers and comments are tinted for Go, JavaScript and TypeScript, Python, shell and JSON. |
+| `- item`, `1. item`, `- [ ] task` | `•`, `1.`, `☐` and `☑`, with nested items under their parent |
+| `> quote` | A faint bar at the left |
+| `[text](https://example.com)` | The text underlined, then the address in parentheses |
+| `![alt](address)` | `[alt]`, then the address |
+| A table | A box, its columns aligned as the delimiter row says and its cells wrapped to fit the window. A table whose columns cannot share the width is drawn one row at a time, a `header: value` line per cell. |
+| `---` | A faint rule across the window |
+| HTML | Shown as written |
+| `$\rightarrow$` and other LaTeX symbols | The symbol (`→`). A formula with no plain-text form keeps its dollars. Code is left alone. |
+
+* Prose wraps to the window. A word wider than the window gets a line of its own and is not cut.
+* An indented line straight after a line of prose continues the paragraph, as CommonMark has it. Code keeps its lines in a fence, or after a blank line.
+* A control character in a reply is dropped, so the terminal never obeys an escape sequence a model wrote.
+
 ### Where localcode may connect
 
 Permission rules answer "which tool, on which path". They say nothing about destinations, and a model with a shell can reach anything the machine can.
