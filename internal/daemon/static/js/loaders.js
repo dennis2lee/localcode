@@ -102,7 +102,9 @@ export async function loadSettings() {
       app.autoDelegateMatch = s.auto_delegate_match || [];
       app.smartAgent = !!s.smart_agent;
       app.browser = !!s.browser;
+      app.browserRestore = s.browser_restore !== false;
       app.ssh = !!s.ssh;
+      app.sshRestore = s.ssh_restore !== false;
       app.powershell = !!s.powershell;
       app.orchestrate = !!s.orchestrate;
       app.modelInvocable = !!s.model_invocable;

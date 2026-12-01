@@ -500,6 +500,32 @@ func (d *Daemon) handleSetSSH(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// handleSetSSHRestore turns restoring SSH terminals after a restart on or
+// off live, and persists it. Off removes what this daemon kept for it.
+func (d *Daemon) handleSetSSHRestore(w http.ResponseWriter, r *http.Request) {
+	if !d.sshGuard(w, r) {
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(jsonBody(w, r)).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	d.Loop.Config.SetSSHRestoreRuntime(req.Enabled)
+	d.SetSSHRestore(req.Enabled)
+	seq, held := d.settingsChanged()
+	resp := map[string]any{"ssh_restore": held["ssh_restore"], "seq": seq, "epoch": d.settingsEpoch, "applied": true, "persisted": true}
+	if d.Broker.ConfigPath != "" {
+		if err := config.SetSSHRestoreInFile(d.Broker.ConfigPath, req.Enabled); err != nil {
+			resp["persisted"] = false
+			resp["error"] = notPersisted(err)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // handlePowerShellOpen is the person starting a PowerShell from the panel.
 func (d *Daemon) handlePowerShellOpen(w http.ResponseWriter, r *http.Request) {
 	if !d.sshGuard(w, r) {
@@ -578,8 +604,12 @@ func (d *Daemon) sshUpdateRefusal(now time.Time) error {
 	if len(ps) > 0 {
 		parts = append(parts, fmt.Sprintf("%d PowerShell terminal(s): %s", len(ps), strings.Join(ps, "; ")))
 	}
-	return fmt.Errorf("updating restarts localcode, which closes %s. Run /update again within two minutes to update anyway",
-		strings.Join(parts, ", and "))
+	back := ""
+	if len(ssh) > 0 && d.Loop.Config.SSHRestoreLive() {
+		back = " The SSH connections are opened again after the update, each in its directory, as new shells: what runs in them stops."
+	}
+	return fmt.Errorf("updating restarts localcode, which closes %s.%s Run /update again within two minutes to update anyway",
+		strings.Join(parts, ", and "), back)
 }
 
 // liveNames names m's live terminals, for an update that would close

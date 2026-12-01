@@ -271,3 +271,98 @@ func TestTheSSHCommandTurnsItOnAndOff(t *testing.T) {
 		t.Errorf("a bad argument said %q", out)
 	}
 }
+
+func TestTheSSHRestoreCommandTurnsItOnAndOff(t *testing.T) {
+	loop := newSmartLoop(t, "http://127.0.0.1:1")
+	var told []bool
+	loop.SetSSHRestore = func(on bool) { told = append(told, on) }
+	closed := 0
+	loop.CloseSSH = func() { closed++ }
+	const sid = "s1"
+	if _, err := loop.Store.CreateSession(sid, "", "general-purpose", true); err != nil {
+		t.Fatal(err)
+	}
+	loop.Config.SetSSHRuntime(true)
+	if !loop.Config.SSHRestoreLive() {
+		t.Fatal("restore is off before anything set it")
+	}
+	if out := replyTo(t, loop, sid, "/ssh restore off"); !strings.Contains(out, "ssh restore: off") {
+		t.Errorf("/ssh restore off said %q", out)
+	}
+	if out := replyTo(t, loop, sid, "/ssh Restore"); !strings.Contains(out, "ssh restore: on") || !strings.Contains(out, "directory") {
+		t.Errorf("/ssh Restore said %q", out)
+	}
+	if !loop.Config.SSHRestoreLive() || len(told) != 2 || told[0] || !told[1] {
+		t.Errorf("setting %v, daemon told %v", loop.Config.SSHRestoreLive(), told)
+	}
+	// SSH itself is not touched.
+	if !loop.Config.SSHLive() || closed != 0 {
+		t.Errorf("ssh %v, closed %d", loop.Config.SSHLive(), closed)
+	}
+	if out := replyTo(t, loop, sid, "/ssh restore maybe"); !strings.Contains(out, "usage: /ssh [on|off], or /ssh restore [on|off]") {
+		t.Errorf("a bad argument said %q", out)
+	}
+}
+
+func TestARestoredTerminalTellsTheModelWhatCameBack(t *testing.T) {
+	base := sshterm.Info{ID: "t1", Target: "me@host:22", State: sshterm.StateConnected, Restored: true, RestoreDir: "/srv/app"}
+	for result, want := range map[string]string{
+		sshterm.RestoreReturned:    "back in /srv/app",
+		sshterm.RestoreFailed:      "could not go back to /srv/app",
+		sshterm.RestoreNotTried:    "did not go back to /srv/app",
+		sshterm.RestoreUnconfirmed: "has not said where it is",
+		"":                         "going back to /srv/app",
+	} {
+		i := base
+		i.RestoreResult = result
+		got := describeTerminal(i, "SSH panel")
+		if !strings.Contains(got, "reconnected when localcode restarted") || !strings.Contains(got, "a new shell") || !strings.Contains(got, want) {
+			t.Errorf("%q: %s", result, got)
+		}
+	}
+	none := base
+	none.RestoreDir = ""
+	if got := describeTerminal(none, "SSH panel"); !strings.Contains(got, "a new shell") || strings.Contains(got, "back") {
+		t.Errorf("no directory: %s", got)
+	}
+	ended := base
+	ended.State = sshterm.StateEnded
+	if got := describeTerminal(ended, "SSH panel"); strings.Contains(got, "restarted") {
+		t.Errorf("ended: %s", got)
+	}
+	plain := sshterm.Info{ID: "t2", Target: "me@host:22", State: sshterm.StateConnected}
+	if got := describeTerminal(plain, "SSH panel"); strings.Contains(got, "restarted") {
+		t.Errorf("not restored: %s", got)
+	}
+}
+
+func TestTheBrowserRestoreCommandTurnsItOnAndOff(t *testing.T) {
+	loop := newSmartLoop(t, "http://127.0.0.1:1")
+	var told []bool
+	loop.SetBrowserRestore = func(on bool) { told = append(told, on) }
+	closed := 0
+	loop.CloseBrowser = func() { closed++ }
+	const sid = "s1"
+	if _, err := loop.Store.CreateSession(sid, "", "general-purpose", true); err != nil {
+		t.Fatal(err)
+	}
+	loop.Config.SetBrowserRuntime(true)
+	if !loop.Config.BrowserRestoreLive() {
+		t.Fatal("restore is off before anything set it")
+	}
+	if out := replyTo(t, loop, sid, "/browser restore off"); !strings.Contains(out, "browser restore: off") {
+		t.Errorf("/browser restore off said %q", out)
+	}
+	if out := replyTo(t, loop, sid, "/browser restore"); !strings.Contains(out, "browser restore: on") || !strings.Contains(out, "browser panel") {
+		t.Errorf("/browser restore said %q", out)
+	}
+	if !loop.Config.BrowserRestoreLive() || len(told) != 2 || told[0] || !told[1] {
+		t.Errorf("setting %v, daemon told %v", loop.Config.BrowserRestoreLive(), told)
+	}
+	if !loop.Config.BrowserLive() || closed != 0 {
+		t.Errorf("browser %v, closed %d", loop.Config.BrowserLive(), closed)
+	}
+	if out := replyTo(t, loop, sid, "/browser restore maybe"); !strings.Contains(out, "usage: /browser [on|off], or /browser restore [on|off]") {
+		t.Errorf("a bad argument said %q", out)
+	}
+}

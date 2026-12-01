@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"localcode/internal/cdp"
 	"os"
 	"path/filepath"
@@ -102,6 +103,10 @@ type Manager struct {
 	// heights is the page height each conversation's panel last asked
 	// for (SetHeight): its tabs have it, and so does every tab it opens.
 	heights map[string]int
+
+	// urls is each page's address as the browser last said it (Target
+	// events), so what a restart restores is read without asking it.
+	urls map[string]string
 }
 
 // ask is one link a page asked the browser to open in a tab or a window
@@ -266,6 +271,7 @@ func (m *Manager) dropAll() {
 	m.born = map[string]string{}
 	m.asks = nil
 	m.popups, m.landings = false, map[string]int{}
+	m.urls = map[string]string{}
 }
 
 // convTabs is a conversation's pages, in the order they were opened, and
@@ -454,6 +460,7 @@ func NewManager(opts Options) *Manager {
 		born:     map[string]string{},
 		landings: map[string]int{},
 		heights:  map[string]int{},
+		urls:     map[string]string{},
 	}
 }
 
@@ -740,6 +747,89 @@ func (m *Manager) CloseTabID(ctx context.Context, conv, id string) error {
 	return nil
 }
 
+// noteURL records a page's address as the browser says it. Called in the
+// connection's read loop, and quick. A browser not yet the running one
+// (still starting) is recorded too: its pages are about to be.
+func (m *Manager) noteURL(p *process, targetID, url string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.proc != nil && m.proc != p {
+		return
+	}
+	m.urls[targetID] = url
+}
+
+// SavedTab is one tab as a restart opens it again: its address.
+type SavedTab struct {
+	URL string `json:"url"`
+}
+
+// SavedTabs is a conversation's tabs, in the order they were opened, and
+// which of them was in front.
+type SavedTabs struct {
+	Active int        `json:"active"`
+	Tabs   []SavedTab `json:"tabs"`
+}
+
+// Restorable is every conversation's tabs as a restart would open them
+// again: an http or https page each. A blank tab, and a page of the
+// browser's own, is left out; a conversation with none is too.
+func (m *Manager) Restorable() map[string]SavedTabs {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]SavedTabs{}
+	if !m.alive() {
+		return out
+	}
+	for conv, c := range m.convs {
+		var st SavedTabs
+		for i, t := range c.tabs {
+			u := m.urls[t.targetID]
+			if !reopenable(u) {
+				continue
+			}
+			if i <= c.active {
+				// The one in front, or the nearest saved one before it.
+				st.Active = len(st.Tabs)
+			}
+			st.Tabs = append(st.Tabs, SavedTab{URL: u})
+		}
+		if len(st.Tabs) > 0 {
+			out[conv] = st
+		}
+	}
+	return out
+}
+
+// reopenable is an address a restart opens again: http or https.
+func reopenable(u string) bool {
+	l := strings.ToLower(u)
+	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
+}
+
+// OpenURL opens url in a new tab of conv's, which becomes the one it
+// works in, and returns the tab's id. The page loads as one from the
+// address bar does, through Navigate and the deny rules' guard: a page a
+// rule blocks closes its tab again and is the error. A page that fails to
+// load stays, with the browser's error on it, for a reload.
+func (m *Manager) OpenURL(ctx context.Context, conv, url string) (string, error) {
+	if !reopenable(url) {
+		return "", fmt.Errorf("not an http or https address: %q", url)
+	}
+	t, err := m.NewTab(ctx, conv)
+	if err != nil {
+		return "", err
+	}
+	if err := t.Navigate(ctx, url); err != nil {
+		if errors.Is(err, ErrBlocked) {
+			_ = m.CloseTabID(ctx, conv, t.targetID)
+			return "", err
+		}
+		return t.targetID, err
+	}
+	return t.targetID, nil
+}
+
 // Existing returns conv's tab if it has one, without starting anything.
 // Nil once the browser has gone away, whatever tab it had.
 func (m *Manager) Existing(conv string) *Tab {
@@ -989,6 +1079,7 @@ func (m *Manager) watchTargets(p *process) {
 		if json.Unmarshal(params, &ev) != nil || ev.TargetInfo.Type != "page" {
 			return
 		}
+		m.noteURL(p, ev.TargetInfo.TargetID, ev.TargetInfo.URL)
 		if ev.TargetInfo.OpenerID == "" {
 			// No page opened it, as the browser tells it: one a page asked
 			// for, or not a conversation's (a tab this manager is opening,
@@ -998,11 +1089,28 @@ func (m *Manager) watchTargets(p *process) {
 		}
 		m.created(p, ev.TargetInfo.OpenerID, ev.TargetInfo.TargetID)
 	})
+	conn.On("", "Target.targetInfoChanged", func(params json.RawMessage) {
+		var ev struct {
+			TargetInfo struct {
+				TargetID string `json:"targetId"`
+				Type     string `json:"type"`
+				URL      string `json:"url"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(params, &ev) == nil && ev.TargetInfo.Type == "page" {
+			m.noteURL(p, ev.TargetInfo.TargetID, ev.TargetInfo.URL)
+		}
+	})
 	conn.On("", "Target.targetDestroyed", func(params json.RawMessage) {
 		var ev struct {
 			TargetID string `json:"targetId"`
 		}
 		if json.Unmarshal(params, &ev) == nil {
+			m.mu.Lock()
+			if m.proc == p {
+				delete(m.urls, ev.TargetID)
+			}
+			m.mu.Unlock()
 			m.destroyed(p, ev.TargetID)
 		}
 	})

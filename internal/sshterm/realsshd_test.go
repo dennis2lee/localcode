@@ -383,3 +383,70 @@ func lastRows(rows []string, n int) []string {
 	}
 	return rows
 }
+
+// The directory, through real shells: reported as the shell moves, and
+// gone back to by a restored terminal, for a name with Hangul (whose
+// UTF-8 holds the byte 0x9C), a space and a quote.
+func TestRealShellsReportAndRestoreTheDirectory(t *testing.T) {
+	shells := []string{"/bin/bash", "/bin/zsh"}
+	for _, extra := range []string{"/opt/homebrew/bin/bash", "/usr/local/bin/bash"} {
+		if _, err := os.Stat(extra); err == nil {
+			shells = append(shells, extra)
+		}
+	}
+	for _, shell := range shells {
+		t.Run(strings.ReplaceAll(strings.TrimPrefix(shell, "/"), "/", "_"), func(t *testing.T) {
+			addr, home := startRealSSHD(t, shell)
+			me, _ := user.Current()
+			// Resolved, so the shell's $PWD and the name compared are the
+			// same string where the temporary directory is under a link
+			// (/var and /private/var on macOS).
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(base, "개발 it's")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			m := testManager(t, home)
+			term, err := m.Open("c1", me.Username+"@"+addr, ByModel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := term.WaitConnected(ctx); err != nil {
+				t.Fatal(err)
+			}
+			within(t, 15*time.Second, "integration on", func() bool { return term.Info().Integrated })
+			settled(t, term)
+			// Typed as the restore types it, ASCII only: the server does
+			// not take the locale this test was started in, and readline
+			// in the C locale reads Hangul as meta keys.
+			run(t, term, "cd -- "+shellQuote(dir))
+			if term.Dir() != dir {
+				t.Fatalf("reported %q, want %q", term.Dir(), dir)
+			}
+
+			restored, err := m.Restore("c2", SavedConv{Terminals: []Saved{{ID: "t1", Spec: me.Username + "@" + addr, Opener: ByPerson, Dir: dir}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restored[0].WaitConnected(ctx); err != nil {
+				t.Fatal(err)
+			}
+			within(t, 15*time.Second, "the restore decided", func() bool {
+				r := restored[0].Info().RestoreResult
+				return r != "" && r != RestoreUnconfirmed
+			})
+			if info := restored[0].Info(); info.RestoreResult != RestoreReturned {
+				t.Fatalf("restore %+v", info)
+			}
+			settled(t, restored[0])
+			if res := run(t, restored[0], "pwd"); res.Output != dir {
+				t.Fatalf("pwd %q, want %q", res.Output, dir)
+			}
+		})
+	}
+}

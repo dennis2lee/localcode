@@ -76,7 +76,7 @@ const byId = (els, id) => els.find((e) => e.attrs.id === id);
 test('every switch in the window is one row: a name, one line, and the switch on the right', () => {
   const els = elementsOf(settingsMarkup());
   const switches = els.filter((e) => e.tag === 'input' && e.attrs.type === 'checkbox');
-  assert.equal(switches.length, 9, `expected the nine switches, found ${switches.length}`);
+  assert.equal(switches.length, 11, `expected the eleven switches, found ${switches.length}`);
   for (const box of switches) {
     const id = box.attrs.id;
     const row = box.parent;
@@ -111,7 +111,7 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
   const els = elementsOf(settingsMarkup());
   const want = {
     'settings-panel-tools': [
-      ['Panels beside the conversation', ['browser-checkbox', 'ssh-checkbox', 'powershell-checkbox']],
+      ['Panels beside the conversation', ['browser-checkbox', 'browser-restore-checkbox', 'ssh-checkbox', 'ssh-restore-checkbox', 'powershell-checkbox']],
       ['Other agents and commands', ['orchestrate-checkbox', 'model-invocable-checkbox']],
     ],
     'settings-panel-behavior': [
@@ -138,7 +138,7 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
     assert.deepEqual(got, groups, `${panelId} is not grouped as decided`);
   }
   // The rows of one group share one box.
-  for (const [a, b] of [['browser-checkbox', 'ssh-checkbox'], ['ssh-checkbox', 'powershell-checkbox'], ['orchestrate-checkbox', 'model-invocable-checkbox'],
+  for (const [a, b] of [['browser-checkbox', 'ssh-checkbox'], ['browser-checkbox', 'browser-restore-checkbox'], ['ssh-checkbox', 'ssh-restore-checkbox'], ['ssh-checkbox', 'powershell-checkbox'], ['orchestrate-checkbox', 'model-invocable-checkbox'],
     ['smart-agent-checkbox', 'repeat-limit-checkbox'], ['fold-thinking-checkbox', 'keep-going-checkbox']]) {
     const listOf = (id) => byId(els, id).ancestors.find((x) => x.classes.includes('setting-list'));
     assert.equal(listOf(a), listOf(b), `${a} and ${b} are in one group and two boxes`);
@@ -232,7 +232,7 @@ test('the switch is drawn from the checkbox with CSS only, and can be seen to ha
 });
 
 // Every note under a switch, by the setting it is under.
-const NOTES = ['smart-agent-note', 'browser-note', 'ssh-note', 'powershell-note', 'orchestrate-note', 'model-invocable-note', 'fold-thinking-note'];
+const NOTES = ['smart-agent-note', 'browser-note', 'browser-restore-note', 'ssh-note', 'ssh-restore-note', 'powershell-note', 'orchestrate-note', 'model-invocable-note', 'fold-thinking-note'];
 
 test('with every switch off, no note under one says anything', async () => {
   const off = {
@@ -377,4 +377,118 @@ test('the PowerShell row lists every PowerShell open now, and closes one', async
   assert.deepEqual(rows(), ['No PowerShell is open.']);
   // The SSH row lists SSH connections, not these.
   assert.equal(app.callsTo('DELETE', /\/ssh\//).length, 0);
+});
+
+// Restoring SSH after a restart: a row of its own under SSH, on unless the
+// daemon says it is off, and drawn as the other switches are.
+test('the SSH restore switch is on by default, posts its setting, and follows a change made elsewhere', async () => {
+  const els = elementsOf(settingsMarkup());
+  const row = byId(els, 'ssh-restore-settings');
+  assert.ok(row && row.classes.includes('setting-row'));
+  assert.equal(els.find((e) => e.tag === 'label' && inside(e, row)).text, 'Restore SSH after a restart');
+  const more = els.find((e) => e.tag === 'details' && inside(e, row));
+  assert.match(more.text, /^What comes back /);
+  assert.match(more.text, /a new shell/);
+  assert.match(more.text, /checked against the permission rules and ~\/\.ssh\/config again, without asking/);
+
+  // A daemon that does not say is one where it is on.
+  let app = await withPowerShell({ ssh: true }, {});
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('ssh-restore-checkbox').checked, true);
+
+  app = await withPowerShell({ ssh: true, ssh_restore: true }, {
+    'POST /api/settings/ssh-restore': (body) => ({ ssh_restore: body.enabled, applied: true, persisted: false, error: 'config.json is read-only' }),
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  const box = app.el('ssh-restore-checkbox');
+  const warn = app.el('ssh-restore-warn');
+  box.checked = false;
+  box.fire('change');
+  await app.settle();
+  assert.deepEqual(app.callsTo('POST', '/api/settings/ssh-restore').map((c) => c.body.enabled), [false]);
+  assert.equal(app.app.sshRestore, false);
+  assert.match(warn.textContent, /Applied, but not saved to config\.json/);
+  assert.equal(warn.hidden, false);
+  assert.equal(box.disabled, false);
+  // Turning SSH itself on or off leaves it.
+  assert.equal(app.app.ssh, true);
+
+  // "/ssh restore on" in another window: the switch follows, and the
+  // warning about this page's save goes.
+  announce(app, { ssh_restore: true });
+  await app.settle();
+  assert.equal(box.checked, true);
+  assert.equal(warn.textContent, '');
+  assert.equal(warn.hidden, true);
+});
+
+test('an SSH restore switch the daemon refuses goes back, and says so', async () => {
+  const app = await withPowerShell({ ssh: true, ssh_restore: true }, {
+    'POST /api/settings/ssh-restore': { status: 400, body: 'invalid request body' },
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  const box = app.el('ssh-restore-checkbox');
+  box.checked = false;
+  box.fire('change');
+  await app.settle();
+  assert.equal(box.checked, true);
+  assert.equal(app.app.sshRestore, true);
+  assert.match(app.el('ssh-restore-note').textContent, /^Not changed: /);
+});
+
+// Opening the browser's tabs again after a restart: a row of its own under
+// Browser, shown where that row is (the desktop window), on unless the
+// daemon says it is off.
+test('the browser restore switch is shown with the browser row, posts its setting, and follows a change made elsewhere', async () => {
+  const els = elementsOf(settingsMarkup());
+  const row = byId(els, 'browser-restore-settings');
+  assert.ok(row && row.classes.includes('setting-row'));
+  assert.ok('hidden' in row.attrs, 'shown before the page knows it is the desktop window');
+  assert.equal(els.find((e) => e.tag === 'label' && inside(e, row)).text, 'Restore tabs after a restart');
+  const more = els.find((e) => e.tag === 'details' && inside(e, row));
+  assert.match(more.text, /^What comes back /);
+  assert.match(more.text, /deny rule for "browser"/);
+
+  // Outside the desktop window there is no browser panel, and no row.
+  let app = await load({ routes: { 'GET /api/settings': { ...defaultRoutes()['GET /api/settings'], browser: true } } });
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('browser-restore-settings').hidden, true);
+
+  app = await withPowerShell({ browser: true, browser_restore: true }, {
+    'POST /api/settings/browser-restore': (body) => ({ browser_restore: body.enabled, applied: true, persisted: false, error: 'config.json is read-only' }),
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('browser-restore-settings').hidden, false);
+  const box = app.el('browser-restore-checkbox');
+  assert.equal(box.checked, true);
+  box.checked = false;
+  box.fire('change');
+  await app.settle();
+  assert.deepEqual(app.callsTo('POST', '/api/settings/browser-restore').map((c) => c.body.enabled), [false]);
+  assert.equal(app.app.browserRestore, false);
+  const warn = app.el('browser-restore-warn');
+  assert.match(warn.textContent, /Applied, but not saved to config\.json/);
+  announce(app, { browser_restore: true });
+  await app.settle();
+  assert.equal(box.checked, true);
+  assert.equal(warn.hidden, true);
+});
+
+test('a browser restore switch the daemon refuses goes back, and says so', async () => {
+  const app = await withPowerShell({ browser: true, browser_restore: true }, {
+    'POST /api/settings/browser-restore': { status: 400, body: 'invalid request body' },
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  const box = app.el('browser-restore-checkbox');
+  box.checked = false;
+  box.fire('change');
+  await app.settle();
+  assert.equal(box.checked, true);
+  assert.match(app.el('browser-restore-note').textContent, /^Not changed: /);
 });

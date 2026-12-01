@@ -99,10 +99,12 @@ func TestEveryRouteThePageCallsWorksThroughTheWindowProxy(t *testing.T) {
 		{method: "POST", path: "/api/settings/repeat-limit", body: `{"limit":0}`, ok: only(200, 204)},
 		{method: "POST", path: "/api/settings/smart-agent", body: `{"enabled":false}`, ok: only(200, 204)},
 		{method: "POST", path: "/api/settings/browser", body: `{"enabled":false}`, ok: only(200)},
+		{method: "POST", path: "/api/settings/browser-restore", body: `{"enabled":true}`, ok: only(200)},
 		// Refused with the browser off, which is the point here: the
 		// route reaches the daemon, and no profile is copied by a test.
 		{method: "POST", path: "/api/browser/import", body: `{}`, ok: only(409)},
 		{method: "POST", path: "/api/settings/ssh", body: `{"enabled":false}`, ok: only(200)},
+		{method: "POST", path: "/api/settings/ssh-restore", body: `{"enabled":true}`, ok: only(200)},
 		// Through the SSH routes' own guard as well: the window's proxy
 		// keeps the Host an address, which the guard accepts.
 		{method: "GET", path: "/api/ssh", ok: only(200)},

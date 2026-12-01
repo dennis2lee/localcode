@@ -87,6 +87,10 @@ func runDaemon(configPath, listen string) error {
 		return nil
 	}
 
+	// Serving from here: the SSH terminals and browser tabs of the last
+	// run come back.
+	d.StartRestore(0)
+
 	log.Printf("localcode daemon listening on http://%s", ln.Addr())
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
@@ -260,6 +264,9 @@ func runGUI(configPath string) error {
 		d.Handoff = func(version, binary string) error {
 			return windowHandoff(d, front, alive, cleanupOnce_, reload, version, binary)
 		}
+		// Serving from here, and only here: the branch above hands the
+		// window to a successor, which restores them itself.
+		d.StartRestore(0)
 		return front, nil
 	})
 }
@@ -438,6 +445,7 @@ func runEmbedded(configPath, listen, agentName string, listenExplicit bool) erro
 			return nil
 		}
 	}
+	d.StartRestore(0)
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(got.ln) }()
 
@@ -516,6 +524,10 @@ func runSuccessor(configPath string, in inherited) error {
 		}
 	}
 
+	// The process that started this one is the daemon it replaces: its
+	// SSH terminals and browser tabs come over when its drain releases
+	// them.
+	d.StartRestore(os.Getppid())
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(in.ln) }()
 	in.announceReady()

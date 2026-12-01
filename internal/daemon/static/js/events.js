@@ -515,10 +515,20 @@ const handlers = {
       renderBrowserPanel();
       refreshBrowserIfOpen();
     }
+    if (typeof d.browser_restore === 'boolean' && d.browser_restore !== app.browserRestore) {
+      movedElsewhere('browser_restore');
+      app.browserRestore = d.browser_restore;
+      refreshBrowserIfOpen();
+    }
     if (typeof d.ssh === 'boolean' && d.ssh !== app.ssh) {
       movedElsewhere('ssh');
       app.ssh = d.ssh;
       renderSSHPanel();
+      refreshSSHIfOpen();
+    }
+    if (typeof d.ssh_restore === 'boolean' && d.ssh_restore !== app.sshRestore) {
+      movedElsewhere('ssh_restore');
+      app.sshRestore = d.ssh_restore;
       refreshSSHIfOpen();
     }
     if (typeof d.powershell === 'boolean' && d.powershell !== app.powershell) {
@@ -593,10 +603,20 @@ const handlers = {
       renderBrowserPanel();
       refreshBrowserIfOpen();
     }
+    if (typeof d.browser_restore === 'boolean' && d.browser_restore !== app.browserRestore) {
+      movedElsewhere('browser_restore');
+      app.browserRestore = d.browser_restore;
+      refreshBrowserIfOpen();
+    }
     if (typeof d.ssh === 'boolean' && d.ssh !== app.ssh) {
       movedElsewhere('ssh');
       app.ssh = d.ssh;
       renderSSHPanel();
+      refreshSSHIfOpen();
+    }
+    if (typeof d.ssh_restore === 'boolean' && d.ssh_restore !== app.sshRestore) {
+      movedElsewhere('ssh_restore');
+      app.sshRestore = d.ssh_restore;
       refreshSSHIfOpen();
     }
     if (typeof d.powershell === 'boolean' && d.powershell !== app.powershell) {

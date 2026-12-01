@@ -47,6 +47,20 @@ type Daemon struct {
 	// PowerShell holds the conversations' PowerShell terminals, shown in
 	// the PowerShell panel. Nil where there is none (anywhere but Windows).
 	PowerShell *sshterm.Manager
+	// SSHRestoreDir and BrowserRestoreDir are where each conversation's
+	// SSH terminals and browser tabs are kept for a restart to bring back
+	// (restore.go). Empty keeps nothing of that kind.
+	SSHRestoreDir     string
+	BrowserRestoreDir string
+	restoreMu         sync.Mutex
+	restoreStarted    bool
+	sshKeeper         *restoreKeeper[sshterm.SavedConv]
+	browserKeeper     *restoreKeeper[browser.SavedTabs]
+	// browserPending is each conversation's tabs taken from a restart and
+	// not opened yet: they open when a window shows its browser panel.
+	browserPendingMu sync.Mutex
+	browserPending   map[string]browser.SavedTabs
+	browserOpening   map[string]bool
 	// ListenHost is the host name the daemon was started to listen on,
 	// which every route accepts as well as an address and localhost
 	// (RefuseOtherSites).
@@ -295,6 +309,7 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/settings/auto-delegate", d.handleSetAutoDelegate)
 	d.mux.HandleFunc("POST /api/settings/smart-agent", d.handleSetSmartAgent)
 	d.mux.HandleFunc("POST /api/settings/ssh", d.handleSetSSH)
+	d.mux.HandleFunc("POST /api/settings/ssh-restore", d.handleSetSSHRestore)
 	d.mux.HandleFunc("GET /api/ssh", d.on(sshRoutes, d.handleTermLive))
 	d.mux.HandleFunc("GET /api/sessions/{id}/ssh", d.on(sshRoutes, d.handleTermState))
 	d.mux.HandleFunc("GET /api/sessions/{id}/ssh/stream", d.on(sshRoutes, d.handleTermStream))
@@ -318,6 +333,7 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/sessions/{id}/powershell/{term}/reconnect", d.on(powershellRoutes, d.handleTermReconnect))
 	d.mux.HandleFunc("DELETE /api/sessions/{id}/powershell/{term}", d.on(powershellRoutes, d.handleTermClose))
 	d.mux.HandleFunc("POST /api/settings/browser", d.handleSetBrowser)
+	d.mux.HandleFunc("POST /api/settings/browser-restore", d.handleSetBrowserRestore)
 	d.mux.HandleFunc("POST /api/browser/import", d.handleBrowserImport)
 	d.mux.HandleFunc("GET /api/sessions/{id}/browser", d.handleBrowserState)
 	d.mux.HandleFunc("GET /api/sessions/{id}/browser/stream", d.handleBrowserStream)
@@ -465,7 +481,9 @@ func (d *Daemon) settingsSnapshot() map[string]any {
 		"auto_delegate_match":  match,
 		"smart_agent":          d.Loop.SmartAgentEnabled(),
 		"browser":              d.Loop.Config.BrowserLive(),
+		"browser_restore":      d.Loop.Config.BrowserRestoreLive(),
 		"ssh":                  d.Loop.Config.SSHLive(),
+		"ssh_restore":          d.Loop.Config.SSHRestoreLive(),
 		"powershell":           d.Loop.Config.PowerShellLive(),
 		"skip_permissions":     d.Loop.Config.PermissionsSkipped(),
 		"keep_going":           d.Loop.KeepGoingEnabled(),

@@ -38,7 +38,9 @@ const MOVED = {
   can_edit_permissions: true,
   smart_agent: true,
   browser: true,
+  browser_restore: false,
   ssh: true,
+  ssh_restore: false,
   powershell: true,
   powershell_available: true,
   orchestrate: true,
@@ -53,7 +55,9 @@ const MOVED = {
 const DAEMON_CONTROLS = [
   { id: 'smart-agent-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'browser-checkbox', read: (el) => el.checked, start: false, moved: true },
+  { id: 'browser-restore-checkbox', read: (el) => el.checked, start: true, moved: false },
   { id: 'ssh-checkbox', read: (el) => el.checked, start: false, moved: true },
+  { id: 'ssh-restore-checkbox', read: (el) => el.checked, start: true, moved: false },
   { id: 'powershell-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'orchestrate-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'model-invocable-checkbox', read: (el) => el.checked, start: false, moved: true },
@@ -96,7 +100,7 @@ test('every control the daemon holds shows its value when the window opens on a 
 test('and shows the other value when the daemon holds that', async () => {
   // The opposite of MOVED for every one of them, so a control stuck on
   // either value fails one of the two tests.
-  const back = { ...MOVED, smart_agent: false, browser: false, ssh: false, powershell: false, orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
+  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
   const app = await load({ globals: { lcGUI: true }, routes: { 'GET /api/settings': back } });
   await open(app);
   for (const c of DAEMON_CONTROLS) {
@@ -233,7 +237,9 @@ test('each of the eight switches that answer with whether they were saved keeps 
       'GET /api/settings': { ...defaultRoutes()['GET /api/settings'], powershell_available: true },
       'POST /api/settings/smart-agent': reply('smart_agent', 'reason one'),
       'POST /api/settings/browser': reply('browser', 'reason two'),
+      'POST /api/settings/browser-restore': reply('browser_restore', 'reason ten'),
       'POST /api/settings/ssh': reply('ssh', 'reason three'),
+      'POST /api/settings/ssh-restore': reply('ssh_restore', 'reason nine'),
       'POST /api/settings/powershell': reply('powershell', 'reason eight'),
       'POST /api/settings/orchestrate': reply('orchestrate', ''),
       'POST /api/settings/model-invocable': reply('model_invocable', 'reason five'),
@@ -245,7 +251,9 @@ test('each of the eight switches that answer with whether they were saved keeps 
   const switches = [
     ['smart-agent-checkbox', 'smart-agent-warn', 'reason one'],
     ['browser-checkbox', 'browser-warn', 'reason two'],
+    ['browser-restore-checkbox', 'browser-restore-warn', 'reason ten'],
     ['ssh-checkbox', 'ssh-warn', 'reason three'],
+    ['ssh-restore-checkbox', 'ssh-restore-warn', 'reason nine'],
     ['powershell-checkbox', 'powershell-warn', 'reason eight'],
     ['orchestrate-checkbox', 'orchestrate-warn', ''],
     ['model-invocable-checkbox', 'model-invocable-warn', 'reason five'],
@@ -253,9 +261,9 @@ test('each of the eight switches that answer with whether they were saved keeps 
     ['repeat-limit-checkbox', 'repeat-limit-warn', 'reason seven'],
   ];
   for (const [boxId] of switches) {
-    // Each moved off the value it opens with: keep going opens ticked,
-    // the rest do not. The repeat guard, ticked with no number typed,
-    // asks for 3.
+    // Each moved off the value it opens with: keep going and the two
+    // restore switches open ticked, the rest do not. The repeat guard, ticked with no
+    // number typed, asks for 3.
     const box = app.el(boxId);
     box.checked = !box.checked;
     box.fire('change');
@@ -267,7 +275,7 @@ test('each of the eight switches that answer with whether they were saved keeps 
   // The same values, and the reasoning switch moved, which shows the
   // announcement was read and the window drawn from it.
   assert.equal(app.el('fold-thinking-checkbox').checked, true);
-  announce(app, { smart_agent: true, ssh: true, powershell: true, browser: true, orchestrate: true, model_invocable: true, keep_going: false, repeat_limit: 3, fold_thinking: false });
+  announce(app, { smart_agent: true, browser_restore: false, ssh: true, ssh_restore: false, powershell: true, browser: true, orchestrate: true, model_invocable: true, keep_going: false, repeat_limit: 3, fold_thinking: false });
   await app.settle();
   assert.equal(app.el('fold-thinking-checkbox').checked, false, 'the announcement did not reach the settings window');
   for (const [, warnId, reason] of switches) {

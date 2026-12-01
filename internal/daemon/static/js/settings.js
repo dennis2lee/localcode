@@ -360,6 +360,45 @@ function renderBrowserSetting(outcome) {
   browserNoteEl.textContent = app.browser
     ? `Runs on its own copy of your Chrome profile, in ~/.localcode/browser.${copied ? ` ${copied}` : ''}`
     : '';
+  renderBrowserRestoreSetting();
+}
+
+// The restore switch: whether a restart opens each conversation's tabs
+// again. Shown where the browser row is (the desktop window), and usable
+// whether the browser is on or off: off now, it still says what a later
+// start does.
+let browserRestoreOut = false;
+function renderBrowserRestoreSetting(outcome) {
+  const warning = unsavedWarning('browser_restore', outcome);
+  const row = document.getElementById('browser-restore-settings');
+  if (row) row.hidden = !inGUI();
+  const box = document.getElementById('browser-restore-checkbox');
+  if (!box) return;
+  box.checked = !!app.browserRestore;
+  box.disabled = browserRestoreOut;
+  const warn = document.getElementById('browser-restore-warn');
+  if (warn) {
+    warn.textContent = warning || '';
+    warn.hidden = !warning;
+  }
+}
+
+async function toggleBrowserRestore() {
+  const box = document.getElementById('browser-restore-checkbox');
+  const enabled = box.checked;
+  browserRestoreOut = true;
+  box.disabled = true;
+  try {
+    const res = await apiClient.setBrowserRestore(enabled);
+    renderBrowserRestoreSetting(takeAnswer(res, 'browser_restore', 'browserRestore', enabled));
+  } catch (err) {
+    box.checked = !!app.browserRestore;
+    const note = document.getElementById('browser-restore-note');
+    if (note) note.textContent = `Not changed: ${err}`;
+  } finally {
+    browserRestoreOut = false;
+    box.disabled = false;
+  }
 }
 
 // refreshBrowserIfOpen redraws the switch when it was changed elsewhere.
@@ -413,6 +452,7 @@ const sshEl = (id) => document.getElementById(id);
 // announcement brings opened the switch again with the request still
 // out, as it once did for the repeat guard.
 let sshOut = false;
+let sshRestoreOut = false;
 let powershellOut = false;
 
 function renderSSHSetting(outcome) {
@@ -429,6 +469,41 @@ function renderSSHSetting(outcome) {
   const note = sshEl('ssh-note');
   if (note) note.textContent = '';
   renderSSHLive();
+  renderSSHRestoreSetting();
+}
+
+// The restore switch: whether a restart opens each conversation's
+// connections again. Drawn with the SSH row and usable whether SSH is on
+// or off: off now, it still says what a later start does.
+function renderSSHRestoreSetting(outcome) {
+  const warning = unsavedWarning('ssh_restore', outcome);
+  const box = sshEl('ssh-restore-checkbox');
+  if (!box) return;
+  box.checked = !!app.sshRestore;
+  box.disabled = sshRestoreOut || !app.sshAvailable;
+  const warn = sshEl('ssh-restore-warn');
+  if (warn) {
+    warn.textContent = warning || '';
+    warn.hidden = !warning;
+  }
+}
+
+async function toggleSSHRestore() {
+  const box = sshEl('ssh-restore-checkbox');
+  const enabled = box.checked;
+  sshRestoreOut = true;
+  box.disabled = true;
+  try {
+    const res = await apiClient.setSSHRestore(enabled);
+    renderSSHRestoreSetting(takeAnswer(res, 'ssh_restore', 'sshRestore', enabled));
+  } catch (err) {
+    box.checked = !!app.sshRestore;
+    const note = sshEl('ssh-restore-note');
+    if (note) note.textContent = `Not changed: ${err}`;
+  } finally {
+    sshRestoreOut = false;
+    box.disabled = !app.sshAvailable;
+  }
 }
 
 // renderLive draws the terminals open now under a switch: one row each,
@@ -906,6 +981,8 @@ export function initSettings() {
   browserCheckbox.addEventListener('change', toggleBrowser);
   browserImportBtn.addEventListener('click', importBrowserProfile);
   sshEl('ssh-checkbox')?.addEventListener('change', toggleSSH);
+  sshEl('ssh-restore-checkbox')?.addEventListener('change', toggleSSHRestore);
+  document.getElementById('browser-restore-checkbox')?.addEventListener('change', toggleBrowserRestore);
   sshEl('powershell-checkbox')?.addEventListener('change', togglePowerShell);
   orchestrateCheckbox.addEventListener('change', toggleOrchestrate);
   modelInvocableCheckbox.addEventListener('change', toggleModelInvocable);

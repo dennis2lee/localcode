@@ -65,10 +65,16 @@ export const app = {
   // copy of the person's profile did (from, profile, skipped), or null.
   browserAvailable: true,
   browserImport: null,
+  // Whether a restart opens each conversation's browser tabs again, as a
+  // window shows its panel. On unless set off.
+  browserRestore: true,
   // The SSH setting: whether the model may open SSH connections, shown in
   // the SSH panel. See ssh.js.
   ssh: false,
   sshAvailable: true,
+  // Whether a restart opens each conversation's SSH connections again,
+  // in the directory each shell was in. On unless set off.
+  sshRestore: true,
   // The PowerShell setting: whether the model may work in PowerShell on
   // this computer, shown in the PowerShell panel. See powershell.js.
   // Available only where the daemon has PowerShell (Windows): false until

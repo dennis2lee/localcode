@@ -410,6 +410,8 @@ func TestEverySettingsSwitchLandsInACommentedFile(t *testing.T) {
 	}{
 		{"smart_agent", func() error { return SetSmartAgentInFile(path, true) }},
 		{"ssh", func() error { return SetSSHInFile(path, true) }},
+		{"ssh_restore", func() error { return SetSSHRestoreInFile(path, false) }},
+		{"browser_restore", func() error { return SetBrowserRestoreInFile(path, false) }},
 		{"browser", func() error { return SetBrowserInFile(path, true) }},
 		{"orchestrate", func() error { return SetOrchestrateInFile(path, true) }},
 		{"model_invocable", func() error { return SetModelInvocableInFile(path, true) }},
@@ -454,6 +456,9 @@ func TestEverySettingsSwitchLandsInACommentedFile(t *testing.T) {
 	}
 	if cfg.SmartAgent == nil || !*cfg.SmartAgent {
 		t.Errorf("smart_agent did not load as true:\n%s", out)
+	}
+	if cfg.SSHRestoreLive() || cfg.BrowserRestoreLive() {
+		t.Errorf("ssh_restore or browser_restore did not load as false:\n%s", out)
 	}
 }
 

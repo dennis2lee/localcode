@@ -302,6 +302,12 @@ func (m *Manager) Reconnect(conv, id string, by Opener) (*Terminal, error) {
 			return nil, errors.New("that terminal is still connected")
 		}
 		t := newTerminal(m, conv, id, old.Spec, by)
+		if old.restored && old.dir.Load() == nil {
+			// A restart's reconnect that never reached a shell (the
+			// network was not up yet): this one finishes it, back to the
+			// same directory.
+			t.restored, t.restoreDir = true, old.restoreDir
+		}
 		c.terms[i] = t
 		c.lastUsed = t
 		m.touchLocked(conv)

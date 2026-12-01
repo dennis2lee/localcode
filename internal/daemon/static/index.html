@@ -673,6 +673,25 @@
         </div>
 
         <!--
+          Opening the browser's tabs again after a restart. Its own row
+          under Browser, shown only where that row is (the desktop window),
+          on unless set off. What comes back is fixed, so it is markup.
+        -->
+        <div class="setting-row" id="browser-restore-settings" hidden>
+          <div class="setting-text">
+            <label class="setting-name" for="browser-restore-checkbox">Restore tabs after a restart</label>
+            <p class="setting-desc">Tabs open again when a window shows the conversation's browser panel</p>
+            <p class="note" id="browser-restore-note"></p>
+            <p class="note warn" id="browser-restore-warn" hidden></p>
+            <details class="setting-more">
+              <summary>What comes back</summary>
+              <p>Each tab's address, in its order, and which one was in front: each page loads again, from the start. The browser profile keeps your sign-ins as it always does. A page a deny rule for "browser" covers is not opened. Only http and https pages come back.</p>
+            </details>
+          </div>
+          <input type="checkbox" class="setting-switch" role="switch" id="browser-restore-checkbox">
+        </div>
+
+        <!--
           SSH. In the desktop window and the Web UI, where the SSH panel is.
           How it asks is fixed, so it is markup rather than a note: the note
           is left for what the daemon says, and the list under it is every
@@ -691,6 +710,25 @@
             <div class="ssh-live" id="ssh-live"></div>
           </div>
           <input type="checkbox" class="setting-switch" role="switch" id="ssh-checkbox">
+        </div>
+
+        <!--
+          Restoring SSH after a restart. Its own row under SSH, on unless
+          set off. What comes back is fixed, so it is markup; the note is
+          for what the daemon says.
+        -->
+        <div class="setting-row" id="ssh-restore-settings">
+          <div class="setting-text">
+            <label class="setting-name" for="ssh-restore-checkbox">Restore SSH after a restart</label>
+            <p class="setting-desc">Connections open again when localcode starts, each in the directory its shell was in</p>
+            <p class="note" id="ssh-restore-note"></p>
+            <p class="note warn" id="ssh-restore-warn" hidden></p>
+            <details class="setting-more">
+              <summary>What comes back</summary>
+              <p>The connection and the working directory, and nothing else: each is a new shell, so a command that was running, the environment, and a shell nested in it (sudo -i, ssh) are gone. The directory comes back in bash and zsh. A connection the model opened is checked against the permission rules and ~/.ssh/config again, without asking. Passwords and changed host keys are asked of you in the SSH panel.</p>
+            </details>
+          </div>
+          <input type="checkbox" class="setting-switch" role="switch" id="ssh-restore-checkbox">
         </div>
 
         <!--

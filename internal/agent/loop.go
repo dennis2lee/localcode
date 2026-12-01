@@ -262,12 +262,19 @@ type Loop struct {
 	CloseSSH func()
 	// SSH holds the conversations' SSH terminals. Nil when there is none.
 	SSH *sshterm.Manager
+	// SetSSHRestore tells the daemon "/ssh restore on|off" moved the
+	// setting, so it starts or stops keeping the terminals for a restart.
+	// Nil when there is no daemon.
+	SetSSHRestore func(bool)
 	// ClosePowerShell closes every PowerShell terminal, for
 	// "/powershell off". Nil when there is no PowerShell manager.
 	ClosePowerShell func()
 	// PowerShell holds the conversations' PowerShell terminals. Nil where
 	// there is none, which is everywhere but Windows.
 	PowerShell *sshterm.Manager
+	// SetBrowserRestore tells the daemon "/browser restore on|off" moved
+	// the setting. Nil when there is no daemon.
+	SetBrowserRestore func(bool)
 	// CloseBrowser quits the browser, for "/browser off". Nil when there
 	// is none.
 	CloseBrowser func()

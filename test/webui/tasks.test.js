@@ -415,3 +415,39 @@ test('a task opened after it completed shows its last reply as the result', asyn
   assert.equal(finals.length, 1);
   assert.match(finals[0].innerHTML, /Found it\./);
 });
+
+// The instructions a task was given are often a plan with headings, lists
+// and code. They are rendered as markdown too, and long ones scroll in a
+// box of their own with a scrollbar that is always drawn, so they never
+// fill the window.
+test('a task\'s instructions are rendered as markdown, in a box that scrolls', async () => {
+  const app = await load();
+  spawnTask(app);
+  const s = await openWatching(app);
+  const body = app.el('task-modal-body');
+  s.emit({ type: 'message.user', data: { text: '# Plan\n\nRead `restore.go` and **check**:\n\n1. one\n2. two\n\n<img src=x onerror="alert(1)">' } });
+  const input = body.querySelector('.task-input');
+  assert.ok(input, 'no instructions block');
+  assert.ok(input.classList.contains('msg-user'));
+  assert.match(input.innerHTML, /<h1>Plan<\/h1>/);
+  assert.match(input.innerHTML, /<code>restore\.go<\/code>/);
+  assert.match(input.innerHTML, /<strong>check<\/strong>/);
+  assert.equal(input.innerHTML.split('<li>').length - 1, 2, input.innerHTML);
+  assert.doesNotMatch(input.innerHTML, /<img/, 'the instructions put markup of their own in the window');
+});
+
+test('the instructions box is bounded and its scrollbar is always drawn', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../internal/daemon/static/style.css'), 'utf8');
+  const rule = (sel) => {
+    const i = css.indexOf(`${sel} {`);
+    assert.ok(i >= 0, `no rule for ${sel}`);
+    return css.slice(i, css.indexOf('}', i));
+  };
+  const box = rule('#task-modal-body .msg-user');
+  assert.match(box, /max-height:\s*min\(33%,/);
+  assert.match(box, /overflow-y:\s*auto/);
+  assert.match(box, /overflow-wrap:\s*anywhere/);
+  assert.match(box, /white-space:\s*normal/, 'pre-wrap draws the newlines between rendered blocks as blank lines');
+  assert.match(rule('#task-modal-body .msg-user::-webkit-scrollbar'), /width:\s*8px/);
+  assert.match(rule('#task-modal-body .msg-user::-webkit-scrollbar-thumb'), /background:\s*var\(--border\)/);
+});

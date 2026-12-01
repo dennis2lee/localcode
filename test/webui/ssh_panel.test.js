@@ -417,3 +417,20 @@ test('the next syllable started before the composed one is sent is not sent with
   assert.deepEqual(plain(app.callsTo('POST', /\/ssh\/t1\/input$/).map((c) => c.body)), [{ text: '한' }, { text: '글' }]);
   assert.equal(input.value, '', 'emptied once nothing is composed');
 });
+
+// A terminal a restart opened again says so on its status line, and names
+// the directory it could not go back to.
+test('a restored terminal says so on its status line', async () => {
+  for (const [extra, want, not] of [
+    [{ restored: true, restore_dir: '/srv/app', restore_result: 'returned' }, /reconnected after a restart$/, /srv/],
+    [{ restored: true, restore_dir: '/srv/app', restore_result: 'failed' }, /reconnected after a restart; could not go back to \/srv\/app/, null],
+    [{ restored: true, restore_dir: '/srv/app', restore_result: 'not tried' }, /not back in \/srv\/app/, null],
+    [{ restored: true }, /reconnected after a restart$/, null],
+    [{}, null, /restart/],
+  ]) {
+    const app = await withTerminal(extra);
+    const status = app.el('ssh-status').textContent;
+    if (want) assert.match(status, want, JSON.stringify(extra));
+    if (not) assert.doesNotMatch(status, not, JSON.stringify(extra));
+  }
+});

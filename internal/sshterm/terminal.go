@@ -120,6 +120,14 @@ type Terminal struct {
 	// approved is the subject a permission question approved for this
 	// connection, "" when none was asked.
 	approved string
+	// restored marks a terminal a restart reconnected (restore.go), and
+	// restoreDir is the directory it goes back to, "" for none. Both are
+	// set before it connects and never change.
+	restored   bool
+	restoreDir string
+	// dir is the directory the shell last reported (a W mark): nil before
+	// any report, "" for a report of none. Read without mu.
+	dir atomic.Pointer[string]
 	// Epoch tells this terminal's scrollback numbering from another's
 	// under the same id (a reconnect, a restarted daemon).
 	Epoch string
@@ -147,13 +155,17 @@ type Terminal struct {
 	scroll      []Line
 	scrollFirst int
 
-	marks       markScanner
-	integrated  bool
-	running     bool
-	runStarted  time.Time
-	promptX     int
-	promptY     int
-	promptKnown bool
+	marks      markScanner
+	integrated bool
+	// restoreTyped is the integration line having carried the cd back to
+	// restoreDir, and restoreResult how that went (see Info).
+	restoreTyped  bool
+	restoreResult string
+	running       bool
+	runStarted    time.Time
+	promptX       int
+	promptY       int
+	promptKnown   bool
 	// markAt is when the shell last said a command ended, and markX and
 	// markY where that left the cursor (not yet known while markPending: the
 	// mark has been read and the output before it is still to be drawn).
@@ -591,6 +603,12 @@ func (t *Terminal) track(p []byte) (ok bool, mark int) {
 	for _, ev := range t.marks.feed(p) {
 		w := t.run
 		switch ev.kind {
+		case 'W':
+			// Not a boundary: what came before it is still the command's,
+			// and the D mark after it ends the command.
+			d := ev.dir
+			t.dir.Store(&d)
+			continue
 		case 'C':
 			if w != nil {
 				// The output starts here: what came before was the
@@ -618,6 +636,14 @@ func (t *Terminal) track(p []byte) (ok bool, mark int) {
 			t.lastPrompt = ev.prompt
 			mark = ev.end
 			t.integrated = true
+			if t.restoreTyped && (t.restoreResult == "" || t.restoreResult == RestoreUnconfirmed) {
+				// The prompt after the line that went back: the directory
+				// reported just before it says whether the cd worked.
+				t.restoreResult = RestoreFailed
+				if d := t.dir.Load(); d != nil && *d == t.restoreDir {
+					t.restoreResult = RestoreReturned
+				}
+			}
 			// The shell is at a new prompt. What was typed before the key
 			// that brought it went with the old line. What was typed since
 			// that key is on this one, and so is what the model typed ahead
@@ -1401,6 +1427,38 @@ type Info struct {
 	InputLost   bool      `json:"input_lost,omitempty"`
 	ScrollFirst int       `json:"scroll_first"`
 	ScrollNext  int       `json:"scroll_next"`
+	// Dir is the directory the shell last reported, "" while unknown.
+	Dir string `json:"dir,omitempty"`
+	// Restored is a terminal a restart reconnected: a new shell, back in
+	// RestoreDir when RestoreResult says so (RestoreReturned and the
+	// others; "" while it is still on its way).
+	Restored      bool   `json:"restored,omitempty"`
+	RestoreDir    string `json:"restore_dir,omitempty"`
+	RestoreResult string `json:"restore_result,omitempty"`
+}
+
+// How going back to a restored terminal's directory went.
+const (
+	// RestoreReturned: the shell reported the directory after the cd.
+	RestoreReturned = "returned"
+	// RestoreFailed: the shell reported another one (the cd failed).
+	RestoreFailed = "failed"
+	// RestoreNotTried: the integration line was not typed (not bash or
+	// zsh, a question on the first screen, or the person typed first), so
+	// neither was the cd.
+	RestoreNotTried = "not tried"
+	// RestoreUnconfirmed: the line was typed and the shell has reported
+	// nothing since.
+	RestoreUnconfirmed = "unconfirmed"
+)
+
+// Dir is the directory the shell last reported, "" while unknown. It
+// takes no lock.
+func (t *Terminal) Dir() string {
+	if d := t.dir.Load(); d != nil {
+		return *d
+	}
+	return ""
 }
 
 // Info reads the terminal's state.
@@ -1416,6 +1474,7 @@ func (t *Terminal) infoLocked() Info {
 		Integrated: t.integrated, Running: t.running, Alt: t.emu.IsAltScreen(), Held: t.hold,
 		Opener: t.Opener, Title: t.title, Cols: t.cols, Rows: t.rows,
 		ScrollFirst: t.scrollFirst, ScrollNext: t.scrollFirst + len(t.scroll),
+		Dir: t.Dir(), Restored: t.restored, RestoreDir: t.restoreDir, RestoreResult: t.restoreResult,
 	}
 	if t.target.Host != "" {
 		in.Target = t.target.String()

@@ -468,6 +468,7 @@ export function createTerminalPanel(cfg) {
       if (t.held) parts.push('held: the model can neither see nor type here');
       else if (t.running) parts.push('a command is running');
       if (t.input_lost) parts.push('some input was dropped: the shell was not reading');
+      if (t.restored) parts.push(restoredNote(t));
       status = parts.join(' · ');
     }
     const s = el('status');
@@ -936,4 +937,15 @@ export function createTerminalPanel(cfg) {
   }
 
   return { render, init };
+}
+
+// restoredNote is the status line's word on a terminal a restart opened
+// again: a new shell, and the directory it did not get back to when it
+// did not (a gone directory, a shell localcode does not type into).
+export function restoredNote(t) {
+  const head = 'reconnected after a restart';
+  if (!t.restore_dir) return head;
+  if (t.restore_result === 'failed') return `${head}; could not go back to ${t.restore_dir}`;
+  if (t.restore_result === 'not tried') return `${head}; not back in ${t.restore_dir}`;
+  return head;
 }

@@ -169,6 +169,22 @@ func (c *Config) SetBrowserRuntime(v bool) {
 	c.Browser = &v
 }
 
+// BrowserRestoreLive reports whether browser tabs are opened again after
+// a restart. Unset is on.
+func (c *Config) BrowserRestoreLive() bool {
+	c.permMu.RLock()
+	defer c.permMu.RUnlock()
+	return c.BrowserRestore == nil || *c.BrowserRestore
+}
+
+// SetBrowserRestoreRuntime changes the live setting. The in-memory
+// counterpart to SetBrowserRestoreInFile.
+func (c *Config) SetBrowserRestoreRuntime(v bool) {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	c.BrowserRestore = &v
+}
+
 // SSHLive reports whether SSH is on right now.
 func (c *Config) SSHLive() bool {
 	c.permMu.RLock()
@@ -182,6 +198,22 @@ func (c *Config) SetSSHRuntime(v bool) {
 	c.permMu.Lock()
 	defer c.permMu.Unlock()
 	c.SSH = &v
+}
+
+// SSHRestoreLive reports whether SSH terminals are restored after a
+// restart. Unset is on.
+func (c *Config) SSHRestoreLive() bool {
+	c.permMu.RLock()
+	defer c.permMu.RUnlock()
+	return c.SSHRestore == nil || *c.SSHRestore
+}
+
+// SetSSHRestoreRuntime changes the live setting. The in-memory
+// counterpart to SetSSHRestoreInFile.
+func (c *Config) SetSSHRestoreRuntime(v bool) {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	c.SSHRestore = &v
 }
 
 // PowerShellLive reports whether the PowerShell panel is on right now.

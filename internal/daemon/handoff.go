@@ -448,6 +448,20 @@ func (d *Daemon) Retire(ctx context.Context, newVersion string, newPID int) bool
 	// dropped without a word.
 	turnsDone := d.waitForTurns(ctx)
 
+	// The SSH terminals and browser tabs go to the successor now, and not
+	// before: a turn that was draining may have been working in one.
+	// Released first, so the successor's watch takes them, then closed,
+	// so the two daemons do not hold the same shells for longer than it
+	// takes to reconnect, and the successor can start its own browser on
+	// the profile this one's holds.
+	d.ReleaseRestore()
+	if d.SSH != nil {
+		d.SSH.CloseAll("localcode restarted for an update", true)
+	}
+	if d.Browser != nil {
+		d.Browser.Close()
+	}
+
 	close(stopWatch)
 	wg.Wait()
 	if err := d.publishOwned(); err != nil {

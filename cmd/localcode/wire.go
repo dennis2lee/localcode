@@ -362,6 +362,11 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	d.Browser = browserManager
 	loop.BrowserViewing = d.BrowserViewing
 	loop.CloseBrowser = browserManager.Close
+	// Where each conversation's tabs are kept for a restart to open again.
+	// Nothing is read or written until the daemon begins serving
+	// (StartRestore).
+	d.BrowserRestoreDir = filepath.Join(e.home, ".localcode", "restore", "browser")
+	loop.SetBrowserRestore = d.SetBrowserRestore
 
 	// SSH connections the model and the person work in, shown in the SSH
 	// panel. Registered unconditionally and hidden per turn: it is offered
@@ -396,6 +401,12 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	d.SSH = sshManager
 	loop.SSH = sshManager
 	loop.CloseSSH = func() { sshManager.CloseAll("SSH was turned off", false) }
+	// Where each conversation's terminals are kept for a restart to bring
+	// back. Nothing is read or written until the daemon begins serving
+	// (StartRestore), so a daemon built and thrown away for a startup
+	// update leaves it alone.
+	d.SSHRestoreDir = filepath.Join(e.home, ".localcode", "restore", "ssh")
+	loop.SetSSHRestore = d.SetSSHRestore
 
 	// PowerShell on this computer, shown in the PowerShell panel. The
 	// same terminals as SSH's, started under a pseudo console instead of
@@ -578,6 +589,10 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 		if loop.Schedules != nil {
 			loop.Schedules.Disarm()
 		}
+		// The browser's tabs and the SSH connections are written down
+		// first, released, for the next daemon to bring back: closed
+		// first, there would be nothing left to write.
+		d.ReleaseRestore()
 		// The browser is a child process, and one left running holds its
 		// profile directory locked against the next daemon's.
 		browserManager.Close()

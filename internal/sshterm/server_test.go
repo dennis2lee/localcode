@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -42,6 +43,10 @@ type testServer struct {
 	promptDelay    time.Duration
 	interruptDelay time.Duration
 	noInterrupt    bool
+	// home is where a shell starts ("/home/me" when empty), and gone the
+	// directories a cd fails on.
+	home string
+	gone map[string]bool
 
 	mu       sync.Mutex
 	received []byte // every byte a shell was sent
@@ -285,6 +290,10 @@ type fakeShell struct {
 	// the mark and the prompt.
 	ps1     string
 	drawing atomicBool
+	// dir is the shell's directory, and reported the last one its W mark
+	// said, as __lc_w reports it: before the D mark, when it changed.
+	dir      string
+	reported string
 }
 
 func (f *fakeShell) write(s string) {
@@ -309,6 +318,10 @@ func (f *fakeShell) prompt(status int) {
 		return
 	}
 	mark := f.mark("D", status)
+	if mark != "" && f.dir != f.reported {
+		f.reported = f.dir
+		mark = "\x1b]133;W;" + hex.EncodeToString([]byte(f.dir)) + ";lc=" + f.nonce + "\x07" + mark
+	}
 	if d := f.s.promptDelay; d > 0 && mark != "" {
 		// The mark, then whatever else the person's shell does before a
 		// prompt, then the prompt.
@@ -342,6 +355,10 @@ func (f *fakeShell) run() {
 			}
 		}
 	}()
+	f.dir = f.s.home
+	if f.dir == "" {
+		f.dir = "/home/me"
+	}
 	f.write("Welcome to the test server\r\n")
 	f.prompt(0)
 	for {
@@ -360,7 +377,11 @@ func (f *fakeShell) run() {
 			if i := strings.IndexByte(n, ';'); i > 0 {
 				f.nonce = n[:i]
 			}
-			f.prompt(0)
+			status := 0
+			if _, cd, ok := strings.Cut(line, "; fi; builtin cd -- "); ok {
+				status = f.cd(unquote(cd))
+			}
+			f.prompt(status)
 			continue
 		}
 		f.write(f.mark("C", 0))
@@ -458,6 +479,12 @@ func (f *fakeShell) exec(line string) (int, bool) {
 		return 0, false
 	}
 	switch fields[0] {
+	case "cd":
+		if len(fields) == 2 {
+			return f.cd(fields[1]), false
+		}
+	case "pwd":
+		f.write(f.dir + "\r\n")
 	case "echo":
 		f.write(strings.Join(fields[1:], " ") + "\r\n")
 	case "false":
@@ -541,6 +568,30 @@ func (f *fakeShell) exec(line string) (int, bool) {
 		return 127, false
 	}
 	return 0, false
+}
+
+// cd goes to dir, or says it cannot.
+func (f *fakeShell) cd(dir string) int {
+	if f.s.gone[dir] {
+		f.write("bash: cd: " + dir + ": No such file or directory\r\n")
+		return 1
+	}
+	f.dir = dir
+	return 0
+}
+
+// unquote reads what shellQuote writes: '...' with '\” for a quote, or
+// $'...' with every byte as \xHH.
+func unquote(s string) string {
+	if rest, ok := strings.CutPrefix(s, "$'"); ok {
+		var b []byte
+		for _, h := range strings.Split(strings.TrimSuffix(rest, "'"), `\x`)[1:] {
+			v, _ := hex.DecodeString(h)
+			b = append(b, v...)
+		}
+		return string(b)
+	}
+	return strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(s, "'"), "'"), `'\''`, "'")
 }
 
 // testHome is a home directory for a test: .ssh with the user's key and,

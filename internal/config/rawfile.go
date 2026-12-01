@@ -362,6 +362,18 @@ func SetSSHInFile(path string, enabled bool) error {
 	})
 }
 
+// SetBrowserRestoreInFile writes the top-level "browser_restore" key,
+// leaving every other key untouched.
+func SetBrowserRestoreInFile(path string, enabled bool) error {
+	return setBoolInFile(path, "browser_restore", enabled)
+}
+
+// SetSSHRestoreInFile writes the top-level "ssh_restore" key, leaving
+// every other key untouched.
+func SetSSHRestoreInFile(path string, enabled bool) error {
+	return setBoolInFile(path, "ssh_restore", enabled)
+}
+
 // SetPowerShellInFile writes the top-level "powershell" key, leaving every
 // other key untouched.
 func SetPowerShellInFile(path string, enabled bool) error {

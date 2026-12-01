@@ -199,6 +199,12 @@ type Config struct {
 	// settings window and "/browser on|off". See internal/browser.
 	Browser *bool `json:"browser,omitempty"`
 
+	// BrowserRestore opens each conversation's browser tabs again when
+	// localcode starts again, as a window shows its browser panel. Nil
+	// means unset, which is ON. Toggled from the settings window and
+	// "/browser restore on|off". See internal/daemon's restore.go.
+	BrowserRestore *bool `json:"browser_restore,omitempty"`
+
 	// BrowserPath is the browser to run instead of the Chrome or Edge
 	// localcode finds in the usual places.
 	BrowserPath string `json:"browser_path,omitempty"`
@@ -208,6 +214,13 @@ type Config struct {
 	// watch and type too. Off unless set; toggled from the settings window
 	// and "/ssh on|off". See internal/sshterm.
 	SSH *bool `json:"ssh,omitempty"`
+
+	// SSHRestore brings each conversation's SSH terminals back when
+	// localcode starts again: the connections, each in the directory its
+	// shell was in. Nil means unset, which is ON. Toggled from the
+	// settings window and "/ssh restore on|off". See internal/daemon's
+	// restore.go.
+	SSHRestore *bool `json:"ssh_restore,omitempty"`
 
 	// PowerShell gives the model PowerShell terminals on this computer to
 	// work in, shown in the PowerShell panel, where the person can watch

@@ -485,8 +485,14 @@ func (c *Config) merge(other *Config) {
 	if other.Browser != nil {
 		c.Browser = other.Browser
 	}
+	if other.BrowserRestore != nil {
+		c.BrowserRestore = other.BrowserRestore
+	}
 	if other.SSH != nil {
 		c.SSH = other.SSH
+	}
+	if other.SSHRestore != nil {
+		c.SSHRestore = other.SSHRestore
 	}
 	if other.PowerShell != nil {
 		c.PowerShell = other.PowerShell

@@ -430,7 +430,9 @@ Two limits worth knowing. A provider's `whitelist` or `blacklist`, and `enabled_
 | `auto_delegate` | Sends matching prompts to a cheaper agent. See [Auto delegation](#auto-delegation). |
 | `smart_agent` | Turns on the work-order prompt, enhanced tools, fallback, the turn log, cache markers and credential-path checks. It delegates nothing. Off unless set to true; also `/config smart_agent` and the settings window. See [Smart Agent](#smart-agent). |
 | `browser` | Gives the model a web browser, shown in the desktop window's browser panel. Off unless set to true; also `/browser` and the settings window. See [Browser](#browser). |
+| `browser_restore` | Opens each conversation's browser tabs again after localcode starts, when a desktop window shows the conversation's browser panel. On unless set to false; also `/browser restore` and the settings window. See [Restoring after a restart](#restoring-after-a-restart). |
 | `ssh` | Gives the model SSH connections to work in, shown in the SSH panel of the desktop window and the Web UI. Off unless set to true; also `/ssh` and the settings window. See [SSH](#ssh). |
+| `ssh_restore` | Opens each conversation's SSH connections again when localcode starts, each in the directory its shell was in. On unless set to false; also `/ssh restore` and the settings window. See [Restoring after a restart](#restoring-after-a-restart). |
 | `browser_path` | The browser to run instead of the Chrome or Edge found in the usual places. |
 | `powershell` | Gives the model PowerShell terminals on this computer to work in, shown in the PowerShell panel. Windows only. Off unless set to true; also `/powershell` and the settings window. See [PowerShell](#powershell). |
 | `powershell_path` | The shell the PowerShell panel starts: `powershell.exe` (Windows PowerShell, the default), `pwsh.exe` (PowerShell 7), or a full path to either. |
@@ -1827,7 +1829,9 @@ The following daemon commands work in both clients.
 |---|---|---|
 | `/smart-agent` | `smart_agent` | The work-order prompt, the enhanced tools (paged reads, `update_plan`, `ask_user`), the fallback chain, the trace, the prompt cache markers and the guards. It delegates nothing. See [Smart Agent](#smart-agent). |
 | `/browser` | `browser` | The web browser shown in the desktop window's browser panel, for the model to work in. See [Browser](#browser). |
+| `/browser restore` | `browser_restore` | Whether a restart opens each conversation's browser tabs again. See [Restoring after a restart](#restoring-after-a-restart). |
 | `/ssh` | `ssh` | SSH connections for the model to work in, shown in the SSH panel. Off closes every connection. See [SSH](#ssh). |
+| `/ssh restore` | `ssh_restore` | Whether a restart opens each conversation's SSH connections again. See [Restoring after a restart](#restoring-after-a-restart). |
 | `/powershell` | `powershell` | PowerShell terminals on this computer for the model to work in, shown in the PowerShell panel. Windows only. Off closes every PowerShell terminal. See [PowerShell](#powershell). |
 | `/orchestrate` | `orchestrate` | Delegation: the specialist roster, `Task`, the background pair, the delegation policy and the Orchestrate tool. Reports the agents it can delegate to, or says why there are none. See [Orchestration](#orchestration). |
 | `/auto-delegate` | `auto_delegate` | Sends matching prompts to a cheaper agent. See [Auto delegation](#auto-delegation). |
@@ -1958,7 +1962,7 @@ Group membership is kept too, though an archived session shows in no group while
 
 SSH connections are not kept either. Archiving or deleting a conversation closes its SSH connections. See [SSH](#ssh).
 
-Browser tabs are not kept. Archiving closes the conversation's tabs, and those of its background tasks, the browser panel opens none while it is archived, and retrieving it starts with none, as a new conversation does. Deleting a conversation closes its tabs too.
+Browser tabs are not kept on the shelf. Archiving closes the conversation's tabs, and those of its background tasks, the browser panel opens none while it is archived, and retrieving it starts with none, as a new conversation does. Deleting a conversation closes its tabs too.
 
 The log continues accepting completion and missed-schedule events. Archived sessions cannot start new work.
 
@@ -3001,7 +3005,7 @@ The model can work a web page the way a person does, in a browser shown in the d
 | Page size | 1280 pixels wide, and as tall as fills the panel below its address bar: the panel sends the room it has when it shows a conversation and whenever that changes (the window, the panel's width, the panels beside it), and the conversation's tabs, and the tabs it opens after, take that height. From 320 to 2,560 pixels: past those the picture keeps the page's proportions inside the panel. 800 pixels until a panel says. The width stays 1280 at any panel size, so a page is laid out the same and a point read off a screenshot is where it was. A screenshot says its size. |
 | Addresses | `http` and `https` only, and `about:blank`. A `file:`, `javascript:` or `data:` address is refused. |
 | localcode itself | Every request the browser sends carries `LocalcodeBrowser` in its User-Agent, and the daemon refuses every request that does. A page the model opens cannot reach localcode's own API on any port a daemon listens on. |
-| Ending | The browser starts at its first use and quits when the setting is turned off, when the window closes, or when localcode exits. The first start on a machine can take over a minute. A request that stops waiting first (the panel waits 45 seconds, the `browser` tool 60) is told the browser is still starting, and the start goes on for the next request. A browser not listening within 3 minutes is stopped, and the request says so. A browser a crashed run left on the profile is closed by the next start. A second localcode on the same machine cannot use the browser while the first one runs it: the tool says which process holds it. |
+| Ending | The browser starts at its first use and quits when the setting is turned off, when the window closes, or when localcode exits. With `browser_restore` on (the default), each conversation's tabs open again after a restart: see [Restoring after a restart](#restoring-after-a-restart). The first start on a machine can take over a minute. A request that stops waiting first (the panel waits 45 seconds, the `browser` tool 60) is told the browser is still starting, and the start goes on for the next request. A browser not listening within 3 minutes is stopped, and the request says so. A browser a crashed run left on the profile is closed by the next start. A second localcode on the same machine cannot use the browser while the first one runs it: the tool says which process holds it. |
 
 Everything the copied profile is signed in to is reachable by the model. Use the browser setting where that is acceptable, and deny the sites it must not touch.
 
@@ -3040,7 +3044,7 @@ The model can open SSH connections and work in them, and you can work in the sam
 |---|---|
 | Turning it on | The SSH switch on the settings window's Tools tab, `/ssh on`, or `"ssh": true` in config.json. Off unless set. Turning it off closes every connection. |
 | Where it works | The panel is in the desktop window and in the Web UI. The model is offered the `ssh` tool while the setting is on, in any turn but a scheduled run (nobody would answer a host key or a password) and a delegated sub-agent's (its terminals would be in a session no panel shows). A turn started from the TUI has the tool; its questions are answered in the panel of a desktop window or Web UI. |
-| Lifetime | A connection ends when you close it, when the model closes one it opened, when the remote shell exits, when the server misses 3 keepalives (30 seconds apart, or `ServerAliveInterval` and `ServerAliveCountMax` from `~/.ssh/config`), when the conversation is archived or deleted, when the setting is turned off, or when localcode stops. Closing the desktop window stops localcode. `/update` and the settings window's Install button, with connections open, name them and update only when asked again within two minutes. A remote that sends output the terminal cannot draw ends that terminal, with the reason, and nothing else. Nothing else ends one: there is no idle timeout. Work that must outlive localcode belongs in `tmux` or `screen` on the remote. |
+| Lifetime | A connection ends when you close it, when the model closes one it opened, when the remote shell exits, when the server misses 3 keepalives (30 seconds apart, or `ServerAliveInterval` and `ServerAliveCountMax` from `~/.ssh/config`), when the conversation is archived or deleted, when the setting is turned off, or when localcode stops. Closing the desktop window stops localcode. With `ssh_restore` on (the default), a start opens the connections of the last run again: see [Restoring after a restart](#restoring-after-a-restart). `/update` and the settings window's Install button, with connections open, name them and update only when asked again within two minutes. A remote that sends output the terminal cannot draw ends that terminal, with the reason, and nothing else. Nothing else ends one: there is no idle timeout. Work that must outlive localcode belongs in `tmux` or `screen` on the remote. |
 | Limits | 8 open connections per conversation and 32 in all. An ended terminal stays in the panel with its last screen until it is closed; a conversation keeps at most 8, the oldest going first. |
 | `~/.ssh/config` | Read on every connect. Used: `Host`, `Match` with `all`, `host`, `originalhost`, `user` and `localuser`, `Include`, `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`, `IdentityAgent`, `CertificateFile`, `ProxyJump`, `UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`, `ServerAliveInterval`, `ServerAliveCountMax`, `ConnectTimeout`. A `Match` with any other criterion never matches; `Match exec` is never run. `/etc/ssh/ssh_config` is read after it. |
 | Not supported | `ProxyCommand` (it runs a local command; use `ProxyJump`), agent forwarding, X11, port forwarding, and keys held by a security key unless your SSH agent holds them. |
@@ -3064,7 +3068,7 @@ The model can open SSH connections and work in them, and you can work in the sam
 
 The terminal takes the size of the smallest panel showing it, so no window cuts off what another shows. A hidden panel does not count. Output already on the screen is not reflowed when the size changes.
 
-**Knowing when a command ends.** After the first prompt, localcode types one line into a bash or zsh shell, once, where you can see it: ` __lc_n=...; __lc_p(){ ... }; ...`. It has the shell print an invisible mark before each prompt carrying the exit status, and one as each command starts, both with a number that only this terminal knows, so output that prints a mark is not taken for one. The line starts with a space, which keeps it out of the history where `HISTCONTROL=ignorespace` or zsh's `HIST_IGNORE_SPACE` is set. It keeps `$?` for prompt commands after it. It is typed only when the login shell is bash or zsh and the first screen ends in a prompt.
+**Knowing when a command ends.** After the first prompt, localcode types one line into a bash or zsh shell, once, where you can see it: ` __lc_n=...; __lc_p(){ ... }; ...`. It has the shell print an invisible mark before each prompt carrying the exit status, and one as each command starts, both with a number that only this terminal knows, so output that prints a mark is not taken for one. The line starts with a space, which keeps it out of the history where `HISTCONTROL=ignorespace` or zsh's `HIST_IGNORE_SPACE` is set. It keeps `$?` for prompt commands after it. It also has the shell report its working directory in a third mark, before the prompt, whenever the directory changed: that is the directory a restart goes back to. It is typed only when the login shell is bash or zsh and the first screen ends in a prompt.
 
 | Case | What `run` does |
 |---|---|
@@ -3138,7 +3142,7 @@ What remote output can do is limited to the screen. A remote program's title is 
 **Limits.**
 
 * The daemon has no authentication. A program running as you on this computer, a command the model runs through `bash` included, can call the SSH panel's routes as the window does. It could also run `ssh` itself with the same keys: the boundary is `bash`'s permission rules. The routes refuse requests from another website and from a name pointed at this computer.
-* Connections do not survive localcode stopping, an update, the computer sleeping long enough for the server to drop it, or a network change. Use `tmux` or `screen` on the remote for work that must.
+* Connections do not survive localcode stopping, an update, the computer sleeping long enough for the server to drop it, or a network change. `ssh_restore` opens them again when localcode starts, as new shells in the same directories, and nothing that ran in them comes back. Use `tmux` or `screen` on the remote for work that must.
 * A key held only by a security key (FIDO) works only through your SSH agent.
 * The model's grants for remote commands are not per host. Deny the hosts the model must not reach with `ssh_connect`.
 * `ssh_connect` sees the connections localcode makes. A `ssh` the model runs inside a terminal to reach another host is a command: deny it with an `ssh` rule (`{"match": "ssh *", "decision": "deny"}`).
@@ -3146,6 +3150,36 @@ What remote output can do is limited to the screen. A remote program's title is 
 * "Something waits for input" is read from the cursor's line. A running command whose output stops at a line ending like a prompt or a question takes a line from the model; if it does not read it, the shell runs it after the command ends.
 * The SSH panel answers a daemon reached by an address or `localhost`. Reached by another name (`http://devbox.local:4096`), the panel says it cannot reach its terminals; use the address.
 * The terminal is xterm-like. Mouse reporting is not supported.
+
+#### Restoring after a restart
+
+When localcode starts again, each conversation's SSH connections are opened again, each in the directory its shell was in, and its browser tabs open again when a desktop window shows its browser panel. Each is a setting of its own, on unless set to false: `"ssh_restore"` and `"browser_restore"` in config.json, the "Restore SSH after a restart" and "Restore tabs after a restart" switches on the settings window's Tools tab, and `/ssh restore on|off` and `/browser restore on|off`.
+
+SSH:
+
+| Item | Behavior |
+|---|---|
+| What comes back | Each connection that was open or connecting, under its terminal id (`t1`, `t2`), and which one the model used last. Each is a new connection and a new shell: a command that was running, the shell's variables, and a shell nested in it (`sudo -i`, `ssh`) are gone. `list` and `read` tell the model so, and the panel's status line says "reconnected after a restart". An ended terminal is not restored. |
+| The directory | The one the shell last reported (see "Knowing when a command ends" under [SSH](#ssh)): bash and zsh only. The restored terminal types `builtin cd -- '<dir>'` at the end of its integration line, so only when that line is typed: bash or zsh, the first screen ending in a prompt, and nobody typing first. A name that is not printable ASCII is typed as `$'\xHH...'`, one escape per byte. `list` and `read` say whether the shell got back there. A directory that is gone leaves the shell where it starts, with `cd`'s error on the screen. A name longer than 1024 bytes, or one holding a control character, is not reported, and the shell starts where it starts. A restored connection that fails (the network not up yet) goes back to the directory when you press Reconnect. |
+| Permissions | A connection the model opened is not asked about again. It is checked as when it was made: a deny rule for `ssh_connect`, or a `~/.ssh/config` that now sends it somewhere else, refuses it, and the terminal ends with the reason. Host keys, passwords and passphrases are asked in the SSH panel as on any connect, and wait 5 minutes for you. |
+
+Browser:
+
+| Item | Behavior |
+|---|---|
+| What comes back | Each tab's address, in their order, and which one was in front. Each page loads again from the start: what was typed into a form, and where a page was scrolled, are not kept. Sign-ins are the browser profile's, as always. Only `http` and `https` pages: a blank tab is not kept. |
+| When | When a desktop window shows the conversation's browser panel, not at startup: the browser is used only from a window, and starting it for every conversation that had a tab would load every page with nobody to look at them. Until then the tabs are kept as this localcode's, so a stop before then keeps them for the next start. While the browser is still starting (a first start can take over a minute), the tabs wait for it as long as the panel is shown. |
+| Rules | A page a deny rule for `browser` covers is not opened. |
+
+Both:
+
+| Item | Behavior |
+|---|---|
+| When it is written | While localcode runs, one file per conversation (mode 0600) in `~/.localcode/restore/ssh` and `~/.localcode/restore/browser`, rewritten within a second of a change. Kept current rather than written at the end, so a stop that runs nothing (a crash, a quit from the Dock, a terminal tab closed under the TUI) still leaves it. A clean stop writes it once more. The SSH file holds each terminal's target, id, opener, the subject a permission question approved, and the directory; the browser file, each tab's address. Neither holds a password, a passphrase, a key or a cookie. |
+| When it is read | When localcode begins serving. Dropped instead of restored: a conversation that was archived or deleted, and everything of a kind when it, or its restore setting, is off at that start. |
+| Two localcodes at once | Each file names the process that wrote it. A start takes only files no running localcode holds. |
+| `/update` | The old version keeps its connections and tabs while its turns finish, since a turn may be working in one, then hands them over: the new version opens them again. Until then the new version's panels do not show them. |
+| Turning one off | Removes what this localcode has kept of that kind. Nothing of it is opened again at the next start. |
 
 ### PowerShell
 
@@ -3664,7 +3698,7 @@ Click a task in the right panel to view its complete session:
 | What | Shown as |
 |---|---|
 | Its replies | Rendered as markdown (headings, lists, code blocks, tables), each in a block of its own in the reading face, apart from the instructions, tool calls and status lines around it. The last reply of a task that completed is marked **Result**. |
-| Its instructions | The prompt it was given, muted, at the top. A long one scrolls in its own box. |
+| Its instructions | The prompt it was given, muted, at the top, rendered as markdown. A long one scrolls in its own box, at most a third of the window or 12 lines, with its scrollbar always drawn. |
 | Tool calls | One line per call, folded: `✓` or `✗` and the size of the result when it ends. Click the line for the arguments and the output, and again to fold it. |
 | A permission it is blocked on | `⏸ waiting for permission`, naming the tool and what it wants to do. Answer it in the session that spawned the task, which is where the prompt appears. The answer belongs to the task that asked: "allow for this session" there covers the task, not your conversation. |
 | Work it delegates itself | A line per sub-task it spawns and per status that comes back. |

@@ -614,7 +614,30 @@ func describeTerminal(i sshterm.Info, panel string) string {
 	if i.Opener == sshterm.ByPerson {
 		parts = append(parts, "opened by the user")
 	}
+	if i.Restored && i.State != sshterm.StateEnded {
+		parts = append(parts, restoredNote(i))
+	}
 	return strings.Join(parts, ", ")
+}
+
+// restoredNote says what a terminal a restart reconnected brought back:
+// a new shell, and its directory or why not.
+func restoredNote(i sshterm.Info) string {
+	const head = "reconnected when localcode restarted (a new shell: nothing that ran in the old one is running"
+	if i.RestoreDir == "" {
+		return head + ")"
+	}
+	switch i.RestoreResult {
+	case sshterm.RestoreReturned:
+		return fmt.Sprintf("%s; back in %s)", head, i.RestoreDir)
+	case sshterm.RestoreFailed:
+		return fmt.Sprintf("%s; it could not go back to %s)", head, i.RestoreDir)
+	case sshterm.RestoreNotTried:
+		return fmt.Sprintf("%s; it did not go back to %s: the shell is not bash or zsh at a prompt, or the user typed first)", head, i.RestoreDir)
+	case sshterm.RestoreUnconfirmed:
+		return fmt.Sprintf("%s; a cd back to %s was typed, and the shell has not said where it is)", head, i.RestoreDir)
+	}
+	return fmt.Sprintf("%s; going back to %s)", head, i.RestoreDir)
 }
 
 func formatScreen(r sshterm.ReadResult) string {

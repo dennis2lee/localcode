@@ -2,7 +2,9 @@ package sshterm
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
@@ -39,14 +41,16 @@ const maxMarkPayload = 4096
 // carries, well inside maxMarkPayload with the rest of the mark.
 const maxPromptPayload = 3000
 
-// markEvent is a mark: its kind ('C' or 'D'), the index in the read just
-// after it, the status a D mark carries, and the prompt a local shell's D
-// mark carries too (local.go), as text.
+// markEvent is a mark: its kind ('C', 'D' or 'W'), the index in the read
+// just after it, the status a D mark carries, the prompt a local shell's D
+// mark carries too (local.go), as text, and the directory a W mark
+// reports ("" when it says none, or one that cannot be gone back to).
 type markEvent struct {
 	kind   byte
 	end    int
 	status string
 	prompt string
+	dir    string
 }
 
 func (s *markScanner) feed(p []byte) []markEvent {
@@ -112,6 +116,8 @@ func (s *markScanner) parse() (markEvent, bool) {
 		return markEvent{kind: 'C'}, true
 	case parts[1] == "D" && len(parts) == 4:
 		return markEvent{kind: 'D', status: parts[2]}, true
+	case parts[1] == "W" && len(parts) == 4:
+		return markEvent{kind: 'W', dir: reportedDir(parts[2])}, true
 	case parts[1] == "D" && len(parts) == 5 && strings.HasPrefix(parts[3], "p="):
 		b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(parts[3], "p="))
 		if err != nil || !utf8.Valid(b) {
@@ -281,4 +287,21 @@ func skipEscape(p []byte, i int, csi func(final byte, params string)) int {
 		}
 		return min(j+1, len(p))
 	}
+}
+
+// reportedDir is the directory a W mark's hex names, or "" when it names
+// none a reconnect could type a cd to: not hex, not UTF-8, not absolute,
+// or holding a control character (C0, DEL, or a C1 code point; UTF-8
+// continuation bytes are not code points, so Hangul passes).
+func reportedDir(h string) string {
+	b, err := hex.DecodeString(h)
+	if err != nil || len(b) == 0 || b[0] != '/' || !utf8.Valid(b) {
+		return ""
+	}
+	for _, r := range string(b) {
+		if unicode.IsControl(r) {
+			return ""
+		}
+	}
+	return string(b)
 }

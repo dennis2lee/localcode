@@ -261,9 +261,14 @@ func TestUpdatingWithOpenConnectionsAsksTwice(t *testing.T) {
 	}
 	d.SSH.Open(id, silentServer(t), sshterm.ByPerson)
 	err := d.sshUpdateRefusal(now)
-	if err == nil || !strings.Contains(err.Error(), "1 SSH connection") {
+	if err == nil || !strings.Contains(err.Error(), "1 SSH connection") || !strings.Contains(err.Error(), "opened again after the update") {
 		t.Fatalf("first /update: %v", err)
 	}
+	d.Loop.Config.SetSSHRestoreRuntime(false)
+	if err := d.sshUpdateRefusal(now.Add(3 * time.Minute)); err == nil || strings.Contains(err.Error(), "opened again") {
+		t.Fatalf("with restore off: %v", err)
+	}
+	now = now.Add(3 * time.Minute)
 	if err := d.sshUpdateRefusal(now.Add(time.Minute)); err != nil {
 		t.Fatalf("asked again within two minutes: %v", err)
 	}

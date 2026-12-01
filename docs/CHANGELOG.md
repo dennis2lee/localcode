@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.185.0
+
+SSH connections and browser tabs come back after a restart, and a background task's instructions read as markdown.
+
+**Added**
+
+* SSH restore: when localcode starts again, each conversation's SSH connections opened again under their terminal ids, each in the directory its shell was in; on by default, `"ssh_restore": false` to turn it off
+* Browser restore: each conversation's tabs opened again, in their order and with the same one in front, when a desktop window shows the conversation's browser panel; on by default, `"browser_restore": false` to turn it off
+* "Restore SSH after a restart" and "Restore tabs after a restart" switches on the settings window's Tools tab, and `/ssh restore [on|off]` and `/browser restore [on|off]`
+* bash and zsh report their working directory to localcode as it changes, in an invisible mark beside the end-of-command mark
+* The model told in `list` and `read` that a terminal was reconnected after a restart, as a new shell, and whether it got back to its directory; the SSH panel's status line says so too
+* `/update` with SSH connections open says they are opened again after the update
+* Web UI: a background task's instructions rendered as markdown, in a box with an always-drawn scrollbar, at most a third of the window
+
+**Changed**
+
+* What a restart restores kept current in `~/.localcode/restore` while localcode runs, so a crash or a quit that runs nothing still leaves it
+* An update hands its SSH connections and browser tabs to the new version once its turns have finished
+
 ## v0.184.0
 
 Identical permission requests take one answer, a replaced file shows what changed, and the terminal can find a word in the conversation.

@@ -83,9 +83,12 @@ func (l *Loop) routeBrowser(sessionID, text string) (bool, error) {
 	}
 	l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
 
+	if first, rest, _ := strings.Cut(arg, " "); strings.EqualFold(first, "restore") {
+		return true, l.browserRestore(sessionID, rest)
+	}
 	want, valid := toggleArg(arg, l.Config.BrowserLive())
 	if !valid {
-		return true, l.replyText(sessionID, "usage: /browser [on|off]")
+		return true, l.replyText(sessionID, browserUsage)
 	}
 	l.Config.SetBrowserRuntime(want)
 	if !want && l.CloseBrowser != nil {
@@ -104,7 +107,32 @@ func (l *Loop) routeBrowser(sessionID, text string) (bool, error) {
 	return true, l.replyText(sessionID, b.String())
 }
 
-// routeSSH answers "/ssh [on|off]".
+const browserUsage = "usage: /browser [on|off], or /browser restore [on|off]"
+
+// browserRestore answers "/browser restore [on|off]": whether a restart
+// opens each conversation's browser tabs again.
+func (l *Loop) browserRestore(sessionID, arg string) error {
+	want, valid := toggleArg(arg, l.Config.BrowserRestoreLive())
+	if !valid {
+		return l.replyText(sessionID, browserUsage)
+	}
+	l.Config.SetBrowserRestoreRuntime(want)
+	if l.SetBrowserRestore != nil {
+		l.SetBrowserRestore(want)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "browser restore: %s", onOff(want))
+	if want {
+		b.WriteString("\nWhen localcode starts again, each conversation's browser tabs open again when a desktop window shows its browser panel.")
+	} else {
+		b.WriteString("\nBrowser tabs end with localcode and are not opened again when it starts.")
+	}
+	b.WriteString(l.persist(func(path string) error { return config.SetBrowserRestoreInFile(path, want) }))
+	l.announceConfig(sessionID)
+	return l.replyText(sessionID, b.String())
+}
+
+// routeSSH answers "/ssh [on|off]" and "/ssh restore [on|off]".
 func (l *Loop) routeSSH(sessionID, text string) (bool, error) {
 	arg, ok := matchToggleCommand(text, "/ssh")
 	if !ok {
@@ -112,9 +140,12 @@ func (l *Loop) routeSSH(sessionID, text string) (bool, error) {
 	}
 	l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
 
+	if first, rest, _ := strings.Cut(arg, " "); strings.EqualFold(first, "restore") {
+		return true, l.sshRestore(sessionID, rest)
+	}
 	want, valid := toggleArg(arg, l.Config.SSHLive())
 	if !valid {
-		return true, l.replyText(sessionID, "usage: /ssh [on|off]")
+		return true, l.replyText(sessionID, sshUsage)
 	}
 	l.Config.SetSSHRuntime(want)
 	if !want && l.CloseSSH != nil {
@@ -134,6 +165,31 @@ func (l *Loop) routeSSH(sessionID, text string) (bool, error) {
 
 	l.announceConfig(sessionID)
 	return true, l.replyText(sessionID, b.String())
+}
+
+const sshUsage = "usage: /ssh [on|off], or /ssh restore [on|off]"
+
+// sshRestore answers "/ssh restore [on|off]": whether a restart brings
+// each conversation's SSH terminals back.
+func (l *Loop) sshRestore(sessionID, arg string) error {
+	want, valid := toggleArg(arg, l.Config.SSHRestoreLive())
+	if !valid {
+		return l.replyText(sessionID, sshUsage)
+	}
+	l.Config.SetSSHRestoreRuntime(want)
+	if l.SetSSHRestore != nil {
+		l.SetSSHRestore(want)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "ssh restore: %s", onOff(want))
+	if want {
+		b.WriteString("\nWhen localcode starts again, each conversation's SSH connections are opened again, each in the directory its shell was in.")
+	} else {
+		b.WriteString("\nSSH connections end with localcode and are not opened again when it starts.")
+	}
+	b.WriteString(l.persist(func(path string) error { return config.SetSSHRestoreInFile(path, want) }))
+	l.announceConfig(sessionID)
+	return l.replyText(sessionID, b.String())
 }
 
 // routePowerShell answers "/powershell [on|off]".
@@ -408,7 +464,9 @@ func (l *Loop) announceConfig(sessionID string) {
 		"smart_agent":          l.SmartAgentEnabled(),
 		"orchestrate":          l.OrchestrateEnabled(),
 		"browser":              l.Config.BrowserLive(),
+		"browser_restore":      l.Config.BrowserRestoreLive(),
 		"ssh":                  l.Config.SSHLive(),
+		"ssh_restore":          l.Config.SSHRestoreLive(),
 		"powershell":           l.Config.PowerShellLive(),
 	})
 	l.announceSettings()
@@ -477,8 +535,8 @@ func SlashCommands() []SlashCommand {
 		{Name: "memory", Description: "show what memory holds and where; tidy asks the model to merge, correct and retire notes", Usage: "[tidy]"},
 		{Name: "config", Description: "show settings, or change one with /config <name> on|off", Usage: "[<name> on|off]"},
 		{Name: "smart-agent", Description: "turn the Smart Agent bundle on or off", Usage: "[on|off]"},
-		{Name: "browser", Description: "let the model use the web browser shown in the desktop window's browser panel", Usage: "[on|off]"},
-		{Name: "ssh", Description: "let the model open SSH connections and work in them, shown in the SSH panel", Usage: "[on|off]"},
+		{Name: "browser", Description: "let the model use the web browser shown in the desktop window's browser panel; /browser restore on|off says whether a restart opens its tabs again", Usage: "[on|off|restore [on|off]]"},
+		{Name: "ssh", Description: "let the model open SSH connections and work in them, shown in the SSH panel; /ssh restore on|off says whether a restart opens them again", Usage: "[on|off|restore [on|off]]"},
 		{Name: "powershell", Description: "let the model work in PowerShell on this computer, shown in the PowerShell panel (Windows)", Usage: "[on|off]"},
 		{Name: "orchestrate", Description: "turn delegation on or off: the specialists, Task, TaskBackground, TaskCollect and Orchestrate", Usage: "[on|off]"},
 		{Name: "workflow", Description: "saved orchestration plans: list them, show one, run one by name, resume a run, save the last plan, delete one", Usage: "[list|show <name>|run <name> [args]|resume [run]|save <name>|delete <name>]"},

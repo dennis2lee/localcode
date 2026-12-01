@@ -1,6 +1,7 @@
 package sshterm
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"strings"
@@ -36,10 +37,50 @@ import (
 //   - It adds itself once, survives set -u and zsh's NO_UNSET.
 //   - It turns history expansion off ("set +H", zsh's "nobanghist"), so
 //     "!" and "^" cannot turn the line run approved into another one.
+//   - __lc_w reports the working directory, from __lc_p before the D
+//     mark, whenever $PWD differs from the last one reported: a W mark,
+//     "OSC 133;W;hex;lc=N", with $PWD's bytes in hex. Hex because the
+//     emulator ends an OSC at byte 0x9C, which is in the UTF-8 of many
+//     Hangul syllables, so a name sent as it is would spill onto the
+//     screen. Pure shell, byte by byte (bash under LC_ALL=C, zsh with
+//     multibyte off, both only inside the function), so no process
+//     starts at a prompt. Over 1024 bytes is reported empty: not known.
+//     A restart's reconnect goes back to the last one (restore.go).
 
 // integrationLine is the line for nonce.
 func integrationLine(nonce string) string {
-	return ` __lc_n=` + nonce + `; __lc_p(){ local s=$?; printf '\033]133;D;%s;lc=%s\007' "$s" "$__lc_n"; return $s; }; __lc_c(){ printf '\033]133;C;lc=%s\007' "$__lc_n"; }; if [ -n "${ZSH_VERSION-}" ]; then setopt nobanghist; typeset -ga precmd_functions preexec_functions; precmd_functions=(__lc_p ${precmd_functions:#__lc_p}); preexec_functions=(__lc_c ${preexec_functions:#__lc_c}); else set +H; case ";${PROMPT_COMMAND-};" in *";__lc_p;"*) ;; *) PROMPT_COMMAND="__lc_p${PROMPT_COMMAND:+;$PROMPT_COMMAND}";; esac; PS0="$(__lc_c)${PS0-}"; fi`
+	return ` __lc_n=` + nonce + `; __lc_p(){ local s=$?; [ "$PWD" = "${__lc_d-}" ] || { __lc_d=$PWD; __lc_w; }; printf '\033]133;D;%s;lc=%s\007' "$s" "$__lc_n"; return $s; }; __lc_c(){ printf '\033]133;C;lc=%s\007' "$__lc_n"; }; if [ -n "${ZSH_VERSION-}" ]; then __lc_w(){ emulate -L zsh; setopt nomultibyte; local d=$PWD h= c x=0123456789abcdef; local -i i n; (( ${#d} <= 1024 )) || d=; for (( i=1; i<=${#d}; i++ )); do c=${d[i]}; (( n = #c )); h+=${x[n/16+1]}${x[n%16+1]}; done; printf '\033]133;W;%s;lc=%s\007' "$h" "$__lc_n"; }; setopt nobanghist; typeset -ga precmd_functions preexec_functions; precmd_functions=(__lc_p ${precmd_functions:#__lc_p}); preexec_functions=(__lc_c ${preexec_functions:#__lc_c}); else __lc_w(){ local LC_ALL=C d=$PWD h= c i; [ ${#d} -le 1024 ] || d=; for ((i=0;i<${#d};i++)); do printf -v c %d "'${d:i:1}"; printf -v c %02x $(( c & 255 )); h+=$c; done; printf '\033]133;W;%s;lc=%s\007' "$h" "$__lc_n"; }; set +H; case ";${PROMPT_COMMAND-};" in *";__lc_p;"*) ;; *) PROMPT_COMMAND="__lc_p${PROMPT_COMMAND:+;$PROMPT_COMMAND}";; esac; PS0="$(__lc_c)${PS0-}"; fi`
+}
+
+// cdLine is what the integration line ends with in a terminal a restart
+// reconnected: back to the directory the shell was in. builtin, so a cd
+// of the person's (a function, an alias) is not what runs; the path is
+// absolute, so CDPATH is not consulted. Typed as ASCII only: a name that
+// is not printable ASCII goes as $'\xHH' for every byte, which bash and
+// zsh both read, so neither the locale nor readline's meta handling can
+// change what arrives.
+func cdLine(dir string) string {
+	return "; builtin cd -- " + shellQuote(dir)
+}
+
+func shellQuote(s string) string {
+	plain := true
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	var b strings.Builder
+	b.WriteString("$'")
+	for i := 0; i < len(s); i++ {
+		fmt.Fprintf(&b, `\x%02x`, s[i])
+	}
+	b.WriteString("'")
+	return b.String()
 }
 
 var shellPath = regexp.MustCompile(`^/[^\s]*$`)
@@ -83,7 +124,10 @@ func (t *Terminal) integrate() {
 	}
 	if !typeIt || t.state != StateConnected || t.integrated || t.personTyped || !t.lastPerson.IsZero() {
 		// Not a shell this line is for, or the person got there first:
-		// their line is not ours to type into.
+		// their line is not ours to type into, and neither is a cd.
+		if t.restoreDir != "" {
+			t.restoreResult = RestoreNotTried
+		}
 		t.notify()
 		t.mu.Unlock()
 		return
@@ -91,7 +135,12 @@ func (t *Terminal) integrate() {
 	t.running = true
 	t.runStarted = time.Now()
 	t.integrating = true
-	t.emu.SendText(integrationLine(t.marks.nonce) + "\r")
+	typed := integrationLine(t.marks.nonce)
+	if t.restoreDir != "" {
+		typed += cdLine(t.restoreDir)
+		t.restoreTyped = true
+	}
+	t.emu.SendText(typed + "\r")
 	t.notify()
 	t.mu.Unlock()
 	defer func() {
@@ -119,6 +168,9 @@ func (t *Terminal) integrate() {
 	t.mu.Lock()
 	if !t.integrated {
 		t.running = false
+		if t.restoreTyped && t.restoreResult == "" {
+			t.restoreResult = RestoreUnconfirmed
+		}
 		t.notify()
 	}
 	t.mu.Unlock()

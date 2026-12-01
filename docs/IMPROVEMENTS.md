@@ -9,7 +9,7 @@ The work this table tracked is closed as of v0.184.0. Item 35's edit-time syntax
 | Orchestration | Item 36 closed in v0.184.0. Concurrent permission display: identical requests take one answer. Child-session retention: decided, children are kept with no cleanup policy. |
 | Client behavior | The UI ideas below are done as of v0.184.0, except the light theme and mobile layout, which were declined. |
 | Coverage | Item 64 verified in v0.182.0 on a macOS runner. |
-| SSH terminals | Item 67's four open cases accepted as limits in v0.182.0. |
+| SSH terminals | Item 67's four open cases accepted as limits in v0.182.0. Item 69, connections and browser tabs restored after a restart, done in v0.185.0. |
 
 The summary said these four areas were open until v0.184.0. Items 64 and 67 had been closed in v0.182.0 without this table following.
 
@@ -657,6 +657,14 @@ Completed findings remain in this list to preserve item numbers and release hist
     * Found by review of how a scheduled prompt is shown, and reproduced with a probe of `Describe` and of the TUI modal. It predates the author mark on scheduled prompts and is not part of it. `Subject`, the text permission rules match against, shares `promptSummary` and must not change with the confirmation.
     * `/permission-skip-tools` removes the `Schedule` confirmation altogether. This item is about the case where it is asked.
     * A fix, where the request is drawn so that a tool added later is covered: draw control and bidirectional characters as visible escapes, keep line breaks, show a bounded preview with the exact count of what is left out, give a way to read the whole text before answering, and wrap and scroll in both clients. USAGE says what the confirmation shows until then.
+69. **SSH terminals and browser tabs: a restart closed them all, and nothing brought them back. Done in v0.185.0.**
+
+    * Asked for by the user: keep what a restart needs at the end, and restore the SSH connections and their working directories at the start, behind a setting that is on by default; then "the browser too". The settings are `ssh_restore` and `browser_restore`, toggled from the settings window, `/ssh restore` and `/browser restore`.
+    * Browser tabs open again when a window shows the conversation's browser panel, not at startup: the browser is only used from a window. Each tab's address comes from the browser's own target events (`Target.targetInfoChanged`), so keeping them asks the browser nothing.
+    * The working directory was not tracked. The integration line now has bash and zsh report `$PWD` in a W mark before the D mark, whenever it changed, as hex: the emulator ends an OSC at byte 0x9C, which is in the UTF-8 of many Hangul syllables. A restored terminal goes back with `builtin cd --` at the end of its integration line, typed as ASCII only (`$'\xHH'` per byte for any other name). `TestRealShellsReportAndRestoreTheDirectory` holds both through bash 3.2 and zsh behind a real sshd.
+    * Kept on disk while the daemon runs, not written at the end: a quit from the Dock, a terminal tab closed under the TUI and a crash run no cleanup. One file per conversation and kind in `~/.localcode/restore`, naming the process that wrote it, so a start takes only what no running daemon holds (`internal/daemon/restore.go`).
+    * Design consulted with codex before it was built. Its points taken: a model's connection is restored as the model's, held to the subject approved for it, and refused when no approval is on record; a W mark is not a capture boundary; only ASCII is typed; `builtin cd` passes over a person's `cd` function; an update hands the connections over once the old daemon's drain is over.
+    * Accepted limits. A crash followed by another process taking the same pid leaves that conversation's file held until that process ends. During an update's drain, the new version's panels do not show the old version's connections and tabs. A terminal or tab opened in the old version in the moment before the new one serves can be missed until the next start. A page loads again from its address: form input and scroll position are not kept.
 
 ## UI ideas
 

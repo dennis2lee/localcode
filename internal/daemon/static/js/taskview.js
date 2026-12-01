@@ -80,6 +80,20 @@ function reply(text) {
   return div;
 }
 
+// instructions draws what the task was given, as markdown, as the
+// replies are: a task's instructions are often a plan with headings,
+// lists and code, and drawn as text they showed every # and * as typed.
+// Long ones scroll inside a box of their own (style.css, "The task
+// window"), whose scrollbar is always drawn: an overlay one, which shows
+// only while scrolling, made a cut-off box look like the whole of it.
+function instructions(text) {
+  const div = document.createElement('div');
+  div.className = 'msg-user task-input';
+  div.innerHTML = renderMarkdown(text);
+  follower.keeping(() => taskModalBody.appendChild(div));
+  return div;
+}
+
 function drawReply(el, text) {
   follower.keeping(() => { el.innerHTML = renderMarkdown(text); });
 }
@@ -181,7 +195,7 @@ function applyTaskEvent(ev) {
       // New work: what came before it is not its answer.
       lastReplyEl = null;
       turnDone = false;
-      if (typeof d.text === 'string') line('msg-user', d.text);
+      if (typeof d.text === 'string') instructions(d.text);
       break;
     case 'message.part.delta':
       if (typeof d.text !== 'string') return;

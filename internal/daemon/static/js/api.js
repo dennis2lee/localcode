@@ -171,6 +171,8 @@ export const setAutoDelegate = (patch) => api('POST', '/api/settings/auto-delega
 export const setSmartAgent = (enabled) => api('POST', '/api/settings/smart-agent', { enabled });
 export const setBrowser = (enabled) => api('POST', '/api/settings/browser', { enabled });
 export const setSSH = (enabled) => api('POST', '/api/settings/ssh', { enabled });
+export const setSSHRestore = (enabled) => api('POST', '/api/settings/ssh-restore', { enabled });
+export const setBrowserRestore = (enabled) => api('POST', '/api/settings/browser-restore', { enabled });
 export const listSSH = () => api('GET', '/api/ssh');
 export const closeSSH = (session, terminal) => api('DELETE', `/api/sessions/${encodeURIComponent(session)}/ssh/${encodeURIComponent(terminal)}`, {});
 export const setPowerShell = (enabled) => api('POST', '/api/settings/powershell', { enabled });

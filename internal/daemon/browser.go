@@ -183,6 +183,9 @@ func (d *Daemon) handleBrowserStream(w http.ResponseWriter, r *http.Request) {
 	}
 	d.browserViewers.add(id, 1)
 	defer d.browserViewers.add(id, -1)
+	// A window shows the panel: the tabs a restart took for this
+	// conversation open now (restore.go).
+	go d.openBrowserPending(id)
 
 	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary="+frameBoundary)
 	w.Header().Set("Cache-Control", "no-store")
@@ -526,6 +529,33 @@ var snapshotFile = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9]{3,}\.png$`)
 
 // handleSnapshot serves a capture the browser tool saved, for the
 // transcript to show under the call that took it.
+// handleSetBrowserRestore turns opening the browser's tabs again after a
+// restart on or off live, and persists it. Off removes what this daemon
+// kept for it, and the tabs still waiting to be opened.
+func (d *Daemon) handleSetBrowserRestore(w http.ResponseWriter, r *http.Request) {
+	if !d.sameSiteGuard(w, r, "the browser setting") {
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(jsonBody(w, r)).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	d.Loop.Config.SetBrowserRestoreRuntime(req.Enabled)
+	d.SetBrowserRestore(req.Enabled)
+	seq, held := d.settingsChanged()
+	resp := map[string]any{"browser_restore": held["browser_restore"], "seq": seq, "epoch": d.settingsEpoch, "applied": true, "persisted": true}
+	if d.Broker.ConfigPath != "" {
+		if err := config.SetBrowserRestoreInFile(d.Broker.ConfigPath, req.Enabled); err != nil {
+			resp["persisted"] = false
+			resp["error"] = notPersisted(err)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // recordedSnapshot is the path a tool.end in the conversation's log gives
 // for the snapshot called name, or "". Only a path in a .localcode
 // snapshots directory, which is the only place the tool saves.
