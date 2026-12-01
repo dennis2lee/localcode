@@ -61,6 +61,11 @@ type serverEntry struct {
 	session *mcpsdk.ClientSession // nil once disconnected
 	status  Status
 	detail  string
+	// retrying is set while a Retry of this server dials, so a second one
+	// is refused rather than run beside it: two would each take the
+	// other's listing as theirs to replace. RetryMCP serializes them
+	// already; this keeps the manager right on its own.
+	retrying bool
 	// tools is the registry names of the tools this server's last listing
 	// produced, so Retry can say which to take out before it puts the new
 	// listing in. Kept here rather than worked out from the mcp__<server>__
@@ -112,9 +117,13 @@ func newManager() *Manager {
 
 // OnStatusChange registers the callback fired when any server's status
 // changes. Safe to call before or after Connect; only one is kept.
+//
+// Ignored once the manager is closed: it reports nothing again.
 func (m *Manager) OnStatusChange(fn func([]ServerState)) {
 	m.mu.Lock()
-	m.onChange = fn
+	if !m.closed {
+		m.onChange = fn
+	}
 	m.mu.Unlock()
 }
 
@@ -186,9 +195,9 @@ const healthTimeout = 5 * time.Second
 // slow to react during a turn, which is why both feed the same status.
 func (m *Manager) StartHealthChecks(ctx context.Context) {
 	m.mu.Lock()
-	if m.stopHealth != nil {
+	if m.stopHealth != nil || m.closed {
 		m.mu.Unlock()
-		return // already running
+		return // already running, or stopped for good
 	}
 	stop := make(chan struct{})
 	m.stopHealth = stop
@@ -245,6 +254,12 @@ func (m *Manager) probe(ctx context.Context, name string) bool {
 // reconnect, replaced it), nothing is changed, so a probe of a session
 // already closed never clears or darkens the one that replaced it.
 func (m *Manager) probeSession(ctx context.Context, name string, session *mcpsdk.ClientSession) bool {
+	m.mu.Lock()
+	closed := m.closed
+	m.mu.Unlock()
+	if closed {
+		return false
+	}
 	if session == nil {
 		// Already known to be down. Deliberately not re-dialed here: a
 		// server that is down because its command is missing would have
@@ -465,7 +480,7 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 // retry, may have connected while this one failed, and the server is up.
 func (m *Manager) failedDial(name string, err error) {
 	m.mu.Lock()
-	if e := m.servers[name]; e != nil && e.session == nil {
+	if e := m.servers[name]; e != nil && e.session == nil && !m.closed {
 		m.setStatus(name, StatusDisconnected, err.Error())
 	}
 	m.mu.Unlock()
@@ -513,18 +528,30 @@ func (m *Manager) Retry(ctx context.Context, name string) (RetryResult, error) {
 		}
 		return RetryResult{}, fmt.Errorf("no MCP server is named %q (running: %s)", name, strings.Join(names, ", "))
 	}
+	if e.retrying {
+		m.mu.Unlock()
+		return RetryResult{}, fmt.Errorf("a retry of mcp server %q is already running", name)
+	}
 	sc, old, stale := e.config, e.session, e.tools
 	e.session, e.tools = nil, nil
+	e.retrying = true
 	m.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
 	}
 
 	fresh, warnings := m.dial(ctx, name, sc)
-	m.notify()
 	m.mu.Lock()
+	e.retrying = false
+	if m.closed {
+		// Stopped while this dialled: dial took nothing in, and the
+		// answer is the stop's.
+		m.mu.Unlock()
+		return RetryResult{}, errClosed(name)
+	}
 	state := ServerState{Name: name, Status: e.status, Detail: e.detail}
 	m.mu.Unlock()
+	m.notify()
 	return RetryResult{Tools: fresh, Stale: stale, State: state, Warnings: warnings}, nil
 }
 
@@ -794,14 +821,14 @@ func (m *Manager) markDegraded(server string, session *mcpsdk.ClientSession, err
 // whose tools RetryMCP has just taken away. See serverEntry.tools.
 func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.ClientSession) (*mcpsdk.ClientSession, error) {
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, errClosed(server)
+	}
 	e, ok := m.servers[server]
 	var sc config.MCPServerConfig
 	var old *mcpsdk.ClientSession
 	if ok {
-		if m.closed {
-			m.mu.Unlock()
-			return nil, errClosed(server)
-		}
 		if e.session != nil && e.session != dead {
 			current := e.session
 			m.mu.Unlock()
@@ -911,12 +938,13 @@ func (m *Manager) Close() {
 		close(m.stopHealth)
 		m.stopHealth = nil
 	}
-	for _, e := range m.servers {
+	for name, e := range m.servers {
 		if e.session != nil {
 			_ = e.session.Close()
 			e.session = nil
 		}
 		e.tools = nil
+		m.setStatus(name, StatusDisconnected, "stopped")
 	}
 	m.mu.Unlock()
 }

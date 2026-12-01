@@ -490,28 +490,46 @@ func (d *Daemon) settingsSnapshot() map[string]any {
 // mid-run, and the new one needs the same wiring or the indicator stops
 // moving exactly when somebody is watching it.
 func (d *Daemon) watchMCP(m *mcp.Manager) {
-	m.OnStatusChange(func(states []mcp.ServerState) {
-		d.daemonEvents.send(events.Event{
-			Type: events.TypeMCPStatus,
-			Data: map[string]any{"servers": states},
-		})
+	m.OnStatusChange(func([]mcp.ServerState) { d.forwardMCPStatus(m) })
+}
+
+// forwardMCPStatus tells every client what m reports now, while m is the
+// manager this daemon serves.
+//
+// A manager "/reset-mcp" has replaced can still report: its callback was
+// read before it was closed, and runs after. What it says then is about
+// servers that are stopped, and a client would show it until the next
+// change, which for a healthy new manager may never come. So it is
+// dropped. The check and the send are under the lock SwapMCP announces
+// under, so a report that passed the check is out before the new
+// manager's announcement. And the state sent is read here rather than
+// taken from the callback, so two reports racing each other both carry
+// the newest state, and an older one cannot arrive last.
+func (d *Daemon) forwardMCPStatus(m *mcp.Manager) {
+	d.mcpMu.Lock()
+	defer d.mcpMu.Unlock()
+	if d.MCP != m || m == nil {
+		return
+	}
+	d.daemonEvents.send(events.Event{
+		Type: events.TypeMCPStatus,
+		Data: map[string]any{"servers": m.States()},
 	})
 }
 
 // SwapMCP replaces the manager "/reset-mcp" just rebuilt, wires its
 // status changes to clients, and announces the new state so every
-// indicator moves without being asked.
+// indicator moves without being asked. Wired before it is current, so a
+// change in between is not lost: it is forwarded once it is current, by
+// the announcement made here under the same lock.
 func (d *Daemon) SwapMCP(m *mcp.Manager) {
+	if m != nil {
+		d.watchMCP(m)
+	}
 	d.mcpMu.Lock()
 	d.MCP = m
 	d.mcpMu.Unlock()
-	if m != nil {
-		d.watchMCP(m)
-		d.daemonEvents.send(events.Event{
-			Type: events.TypeMCPStatus,
-			Data: map[string]any{"servers": m.States()},
-		})
-	}
+	d.forwardMCPStatus(m)
 }
 
 // mcpManager reads the current manager under the same lock SwapMCP

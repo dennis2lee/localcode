@@ -12,6 +12,14 @@ Identical permission requests take one answer, a replaced file shows what change
 * Web UI: a bar beside the context percentage in the status line
 * `/reset-mcp <server>`: one MCP server reconnected with the configuration it is running, its tools replaced, the others left connected; a **retry** button on each degraded or disconnected row of the Web UI's MCP panel
 
+**Fixed**
+
+* TUI: a diff row's control characters drawn as escapes, so a file's text never acts on the terminal
+* Diffs: no row drawn for the line end after a file's last line, or for an empty file
+* MCP: a call in flight during `/reset-mcp` no longer reconnects into the stopped servers, leaving a session nothing stops
+* MCP: the stopped servers' last status no longer reaching clients after `/reset-mcp`, where it stayed until the next change
+* MCP: a late call failure, health check or reconnect no longer darkens a server a newer session has brought back
+
 **Changed**
 
 * `docs/IMPROVEMENTS.md` summary brought up to date: items 64 and 67 closed in v0.182.0, item 36 closed, child sessions kept with no cleanup policy by decision
