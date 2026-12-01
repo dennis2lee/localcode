@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -21,56 +20,40 @@ import (
 // A reconnect whose dial fails after a retry connected keeps the retry's
 // session and hands it back.
 func TestAFailedReconnectKeepsASessionARetryInstalled(t *testing.T) {
-	bin := buildEchoServer(t)
+	// The reconnect's session start is held, so it is still dialling when
+	// the retry finishes, and then fails. Over HTTP rather than a stdio
+	// command that hangs, which not every platform has.
+	release := make(chan struct{})
+	srv, started := newHeldServer(t, map[int32]chan struct{}{2: release}, map[int32]bool{2: true})
 	ctx := context.Background()
-	m, _, _ := Connect(ctx, map[string]config.MCPServerConfig{"s": {Command: bin}}, "", nil)
+	m, _, warnings := Connect(ctx, map[string]config.MCPServerConfig{
+		"s": {Type: config.MCPTransportHTTP, URL: srv.URL},
+	}, "", nil)
 	defer m.Close()
-	dead := m.session("s")
-	if dead == nil {
-		t.Fatal("no live session after connect")
+	if len(warnings) != 0 {
+		t.Fatalf("connect warnings: %v", warnings)
 	}
-
-	// The reconnect alone dials a command that hangs, so it is still
-	// dialling when the retry finishes.
-	m.mu.Lock()
-	m.servers["s"].config = config.MCPServerConfig{Command: "sleep", Args: []string{"30"}}
-	m.mu.Unlock()
-	rctx, cancel := context.WithCancel(ctx)
+	dead := m.session("s")
 	type result struct {
 		s   *mcpsdk.ClientSession
 		err error
 	}
 	rdone := make(chan result, 1)
 	go func() {
-		s, err := m.reconnect(rctx, "s", dead)
+		s, err := m.reconnect(ctx, "s", dead)
 		rdone <- result{s, err}
 	}()
-	deadline := time.Now().Add(10 * time.Second)
-	for m.session("s") != nil && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if m.session("s") != nil {
-		cancel()
-		t.Fatal("the reconnect never cleared the entry")
-	}
+	<-started[2]
 
-	m.mu.Lock()
-	m.servers["s"].config = config.MCPServerConfig{Command: bin}
-	m.mu.Unlock()
 	res, err := m.Retry(ctx, "s")
 	if err != nil || res.State.Status != StatusConnected {
-		cancel()
+		close(release)
 		t.Fatalf("retry: %+v, %v", res.State, err)
 	}
 	fresh := m.session("s")
 
-	cancel()
-	var got result
-	select {
-	case got = <-rdone:
-	case <-time.After(90 * time.Second):
-		t.Fatal("the reconnect did not return after its context was cancelled")
-	}
+	close(release)
+	got := <-rdone
 	if now := m.session("s"); now != fresh {
 		t.Fatalf("the entry holds %p after the failed reconnect, want the retry's %p", now, fresh)
 	}
