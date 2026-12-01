@@ -98,6 +98,12 @@ type Manager struct {
 	// stopHealth closes to stop the background health checker. nil when
 	// none is running.
 	stopHealth chan struct{}
+
+	// closed is set by Close: "/reset-mcp" has replaced this manager, or
+	// localcode is stopping. Nothing installs a session in it again, and
+	// it reports no status, so a call that was in flight cannot bring a
+	// server back into a manager nobody holds.
+	closed bool
 }
 
 func newManager() *Manager {
@@ -386,15 +392,6 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 		version = init.ServerInfo.Version
 	}
 
-	// Nothing else installs a session while this dial runs: at startup
-	// nothing is calling the server yet, and during a Retry a reconnect
-	// does not install without a listing on record (see serverEntry.tools).
-	m.mu.Lock()
-	e := m.servers[name]
-	e.session = session
-	e.status, e.detail = StatusConnected, ""
-	m.mu.Unlock()
-
 	// The trust audit. A changed surface is a warning, not a refusal:
 	// tool descriptions are instructions to the model, so the person who
 	// did not upgrade this server needs to hear that what it tells the
@@ -444,8 +441,21 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 	for _, t := range out {
 		names = append(names, t.Name())
 	}
+	// The session and its listing go in together, under one lock, so the
+	// entry never holds a session with no listing on record. Nothing else
+	// installs a session while this dial runs: at startup nothing is
+	// calling the server yet, during a Retry a reconnect does not install
+	// without a listing, and a closed manager takes none.
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		_ = session.Close()
+		return nil, append(warnings, errClosed(name))
+	}
+	e := m.servers[name]
+	e.session = session
 	e.tools = names
+	e.status, e.detail = StatusConnected, ""
 	m.mu.Unlock()
 	return out, warnings
 }
@@ -486,6 +496,10 @@ type RetryResult struct {
 // An unknown name is an error naming the servers there are.
 func (m *Manager) Retry(ctx context.Context, name string) (RetryResult, error) {
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return RetryResult{}, errClosed(name)
+	}
 	e, ok := m.servers[name]
 	if !ok {
 		names := make([]string, 0, len(m.servers))
@@ -784,6 +798,10 @@ func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.Cli
 	var sc config.MCPServerConfig
 	var old *mcpsdk.ClientSession
 	if ok {
+		if m.closed {
+			m.mu.Unlock()
+			return nil, errClosed(server)
+		}
 		if e.session != nil && e.session != dead {
 			current := e.session
 			m.mu.Unlock()
@@ -818,6 +836,17 @@ func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.Cli
 			m.mu.Unlock()
 			return winner, nil
 		}
+		// Stopped, or a retry started while this dialled: what the server
+		// looks like is theirs to say, and a retry's reason for failing is
+		// the one worth reading.
+		if m.closed {
+			m.mu.Unlock()
+			return nil, errClosed(server)
+		}
+		if e.tools == nil {
+			m.mu.Unlock()
+			return nil, errRetrying(server)
+		}
 		changed := m.setStatus(server, StatusDisconnected, err.Error())
 		m.mu.Unlock()
 		if changed {
@@ -827,6 +856,11 @@ func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.Cli
 	}
 
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		_ = session.Close()
+		return nil, errClosed(server)
+	}
 	if e.session != nil {
 		// Another caller redialled while this one was connecting. Theirs
 		// is already in place and in use; this one would be dropped on
@@ -851,6 +885,11 @@ func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.Cli
 	return session, nil
 }
 
+// errClosed is a call's answer when its manager has been stopped.
+func errClosed(server string) error {
+	return fmt.Errorf("mcp server %q was stopped (by /reset-mcp, or localcode stopping); make the call again", server)
+}
+
 // errRetrying is a call's answer while its server has no listing on record.
 func errRetrying(server string) error {
 	return fmt.Errorf("mcp server %q is being retried, or its last retry failed; /reset-mcp %s tries again", server, server)
@@ -858,8 +897,16 @@ func errRetrying(server string) error {
 
 // Close shuts down every connected MCP server session and stops the
 // health checker.
+//
+// The manager stays closed: a call in flight that finds its session gone
+// does not reconnect into it, its listings are dropped (the registry's
+// tools were taken out by whoever closed it), and it tells nobody about
+// its status again, since a newer manager may be reporting for the same
+// servers.
 func (m *Manager) Close() {
 	m.mu.Lock()
+	m.closed = true
+	m.onChange = nil
 	if m.stopHealth != nil {
 		close(m.stopHealth)
 		m.stopHealth = nil
@@ -869,6 +916,7 @@ func (m *Manager) Close() {
 			_ = e.session.Close()
 			e.session = nil
 		}
+		e.tools = nil
 	}
 	m.mu.Unlock()
 }
