@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/ansi/parser"
 )
 
 // Finding a word in the conversation: Ctrl+F, as in the Web UI.
@@ -31,16 +32,19 @@ import (
 type findState struct {
 	query   string
 	matches []findMatch
-	// at is the current match's place, kept across a redraw so a
-	// streaming reply does not move the reader to another match. Nil
-	// before the first match is chosen, which picks the newest.
-	at *findMatch
+	// cur is the current match's place in matches, or -1 before one is
+	// chosen, which picks the newest. A place in the list rather than a
+	// row and column: the transcript is drawn again at another width (the
+	// scrollbar takes a column once the text overflows, a resize, a
+	// streaming reply), which moves rows, and the n-th match is still the
+	// n-th. A reply streaming in below adds matches after it.
+	cur int
 }
 
-// findMatch is one occurrence: the transcript row, and the cells it takes
-// on that row.
+// findMatch is one occurrence: the transcript row, and the runes it takes
+// on that row as visibleRunes counts them.
 type findMatch struct {
-	line, col, width int
+	line, start, end int
 }
 
 // The marks: every match underlined, the current one reversed. Each turns
@@ -56,7 +60,7 @@ const (
 
 // openFind starts a find with nothing typed.
 func (m *Model) openFind() {
-	m.find = &findState{}
+	m.find = &findState{cur: -1}
 	m.resizeLayout()
 	m.refreshViewport()
 }
@@ -105,7 +109,7 @@ func (m Model) handleFindKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // setFindQuery searches for q from the newest end.
 func (m *Model) setFindQuery(q string) {
 	m.find.query = q
-	m.find.at = nil
+	m.find.cur = -1
 	m.refreshViewport()
 	m.showFindMatch()
 }
@@ -118,54 +122,62 @@ func (m *Model) stepFind(dir int) {
 	if n == 0 {
 		return
 	}
-	i := f.index()
-	i = ((i+dir)%n + n) % n
-	at := f.matches[i]
-	f.at = &at
+	f.cur = ((f.index()+dir)%n + n) % n
 	m.refreshViewport()
 	m.showFindMatch()
 }
 
-// index is the current match's place in matches.
+// index is the current match's place in matches: the newest before one is
+// chosen, and the last when the matches have become fewer than it.
 func (f *findState) index() int {
-	if f.at == nil {
+	if f.cur < 0 || f.cur >= len(f.matches) {
 		return len(f.matches) - 1
 	}
-	for i, mt := range f.matches {
-		if mt == *f.at {
-			return i
-		}
-	}
-	return len(f.matches) - 1
+	return f.cur
 }
 
 // apply finds the query in content, as the viewport is about to show it,
-// keeps the current match where it was when it is still there (the newest
-// one at or before it when it is not), and returns content with every
-// match underlined and the current one reversed.
+// keeps the current match's place, and returns content with every match
+// underlined and the current one reversed.
 func (f *findState) apply(content string) string {
 	f.matches = findMatches(content, f.query)
 	if len(f.matches) == 0 {
-		f.at = nil
 		return content
 	}
-	if f.at != nil {
-		keep := -1
-		for i, mt := range f.matches {
-			if mt.line < f.at.line || (mt.line == f.at.line && mt.col <= f.at.col) {
-				keep = i
-			}
+	f.cur = f.index()
+	return highlightMatches(content, f.matches, f.cur)
+}
+
+// visibleRunes is what a drawn row shows, rune by rune, with the byte
+// offsets each rune starts and ends at in the row. It walks the row with
+// the state machine ansi.Strip uses, so what it calls visible is what
+// Strip keeps: printable characters, control characters such as a tab,
+// and whole UTF-8 runes, with escape sequences skipped. Matching and
+// marking both count in these runes. Cell widths are not used: a tab is
+// no cells wide to ansi.StringWidth and is still a byte of the row, which
+// is how measuring in cells and cutting in bytes came apart.
+func visibleRunes(row string) (runes []rune, starts, ends []int) {
+	pstate := parser.GroundState
+	for i := 0; i < len(row); {
+		state, action := parser.Table.Transition(pstate, row[i])
+		switch {
+		case state == parser.Utf8State:
+			r, size := utf8.DecodeRuneInString(row[i:])
+			runes = append(runes, r)
+			starts = append(starts, i)
+			ends = append(ends, i+size)
+			i += size
+			pstate = parser.GroundState
+			continue
+		case action == parser.PrintAction || action == parser.ExecuteAction:
+			runes = append(runes, rune(row[i]))
+			starts = append(starts, i)
+			ends = append(ends, i+1)
 		}
-		if keep < 0 {
-			keep = len(f.matches) - 1
-		}
-		at := f.matches[keep]
-		f.at = &at
-	} else {
-		at := f.matches[len(f.matches)-1]
-		f.at = &at
+		pstate = state
+		i++
 	}
-	return highlightMatches(content, f.matches, *f.at)
+	return runes, starts, ends
 }
 
 // findMatches is every occurrence of query in content's rows, case
@@ -179,14 +191,13 @@ func findMatches(content, query string) []findMatch {
 	}
 	var out []findMatch
 	for li, row := range strings.Split(content, "\n") {
-		text := []rune(ansi.Strip(row))
+		text, _, _ := visibleRunes(row)
 		folded := foldRunes(string(text))
 		for i := 0; i+len(q) <= len(folded); i++ {
 			if !runesEqual(folded[i:i+len(q)], q) {
 				continue
 			}
-			col := ansi.StringWidth(string(text[:i]))
-			out = append(out, findMatch{line: li, col: col, width: ansi.StringWidth(string(text[i : i+len(q)]))})
+			out = append(out, findMatch{line: li, start: i, end: i + len(q)})
 			i += len(q) - 1
 		}
 	}
@@ -210,31 +221,42 @@ func runesEqual(a, b []rune) bool {
 	return true
 }
 
-// highlightMatches draws the marks into content's rows. The text of a
-// match is drawn in the style the row had where it starts; what follows
-// it keeps its own, because TruncateLeft keeps every escape it passes.
-func highlightMatches(content string, matches []findMatch, current findMatch) string {
+// highlightMatches puts the marks into content's rows, around the bytes
+// each match takes, which stay as they were: the row's own escapes are all
+// kept, so what follows a mark has the style it had, and nothing is reset.
+// An escape inside a match (a style changing within the word) is kept too,
+// with the mark put back after it, in case it ended the mark's attribute.
+func highlightMatches(content string, matches []findMatch, current int) string {
 	rows := strings.Split(content, "\n")
-	byLine := map[int][]findMatch{}
-	for _, mt := range matches {
-		byLine[mt.line] = append(byLine[mt.line], mt)
+	byLine := map[int][]int{}
+	for i, mt := range matches {
+		byLine[mt.line] = append(byLine[mt.line], i)
 	}
-	for li, ms := range byLine {
+	for li, idx := range byLine {
 		row := rows[li]
-		plain := ansi.Strip(row)
-		// From the right, so the cells of the matches to the left are
-		// where they were found.
-		for k := len(ms) - 1; k >= 0; k-- {
-			mt := ms[k]
+		_, starts, ends := visibleRunes(row)
+		var b strings.Builder
+		prev := 0
+		for _, i := range idx {
+			mt := matches[i]
 			on, off := findMarkOn, findMarkOff
-			if mt == current {
+			if i == current {
 				on, off = findCurrentOn, findCurrentOff
 			}
-			word := ansi.Cut(plain, mt.col, mt.col+mt.width)
-			row = ansi.Truncate(row, mt.col, "") + on + word + off + ansi.TruncateLeft(row, mt.col+mt.width, "")
-			plain = ansi.Strip(row)
+			b.WriteString(row[prev:starts[mt.start]])
+			b.WriteString(on)
+			for k := mt.start; k < mt.end; k++ {
+				if k > mt.start && starts[k] > ends[k-1] {
+					b.WriteString(row[ends[k-1]:starts[k]])
+					b.WriteString(on)
+				}
+				b.WriteString(row[starts[k]:ends[k]])
+			}
+			b.WriteString(off)
+			prev = ends[mt.end-1]
 		}
-		rows[li] = row
+		b.WriteString(row[prev:])
+		rows[li] = b.String()
 	}
 	return strings.Join(rows, "\n")
 }
@@ -243,15 +265,16 @@ func highlightMatches(content string, matches []findMatch, current findMatch) st
 // off screen, a third of the way down, so the lines before it show too.
 func (m *Model) showFindMatch() {
 	f := m.find
-	if f == nil || f.at == nil {
+	if f == nil || len(f.matches) == 0 {
 		return
 	}
+	line := f.matches[f.index()].line
 	top := m.viewport.YOffset()
 	h := m.viewport.Height()
-	if f.at.line >= top && f.at.line < top+h {
+	if line >= top && line < top+h {
 		return
 	}
-	m.viewport.SetYOffset(max(0, f.at.line-h/3))
+	m.viewport.SetYOffset(max(0, line-h/3))
 }
 
 // findLine is the row the find takes under the prompt box.

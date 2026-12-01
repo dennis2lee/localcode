@@ -57,8 +57,8 @@ const fileDiffMaxLines = 400
 // diffFileLines in static/js/diff.js. Nil past the bound, or with no
 // change.
 func diffFileLines(oldText, newText string) []toolDiffLine {
-	a := strings.Split(oldText, "\n")
-	b := strings.Split(newText, "\n")
+	a := fileLines(oldText)
+	b := fileLines(newText)
 	if len(a) > fileDiffMaxLines || len(b) > fileDiffMaxLines {
 		return nil
 	}
@@ -92,6 +92,17 @@ func diffFileLines(oldText, newText string) []toolDiffLine {
 		}
 	}
 	return diffHunks(ops)
+}
+
+// fileLines is a file's lines. An empty file has none, and the line end
+// after the last line ends that line rather than starting another, so
+// neither is drawn as a line nobody wrote. Two files that differ only in
+// that last line end have the same lines, and show no diff.
+func fileLines(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
 // diffHunks keeps each change with one shared line on either side, drops

@@ -224,7 +224,15 @@ func (m *Manager) CheckHealth(ctx context.Context) {
 
 // probe checks one server and reports whether its status changed.
 func (m *Manager) probe(ctx context.Context, name string) bool {
-	session := m.session(name)
+	return m.probeSession(ctx, name, m.session(name))
+}
+
+// probeSession checks session, the one the entry held when the probe
+// started. Its answer is about that session only: when the entry holds
+// another by the time the answer comes (a retry, or a tool call's
+// reconnect, replaced it), nothing is changed, so a probe of a session
+// already closed never clears or darkens the one that replaced it.
+func (m *Manager) probeSession(ctx context.Context, name string, session *mcpsdk.ClientSession) bool {
 	if session == nil {
 		// Already known to be down. Deliberately not re-dialed here: a
 		// server that is down because its command is missing would have
@@ -241,6 +249,9 @@ func (m *Manager) probe(ctx context.Context, name string) bool {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if e := m.servers[name]; e == nil || e.session != session {
+		return false
+	}
 	if err == nil {
 		return m.setStatus(name, StatusConnected, "")
 	}
@@ -249,9 +260,7 @@ func (m *Manager) probe(ctx context.Context, name string) bool {
 	// real call, and swinging the light to dead on one slow probe would
 	// make it flicker for no reason.
 	if errors.Is(err, mcpsdk.ErrConnectionClosed) {
-		if e := m.servers[name]; e != nil {
-			e.session = nil
-		}
+		m.servers[name].session = nil
 		return m.setStatus(name, StatusDisconnected, err.Error())
 	}
 	return m.setStatus(name, StatusDegraded, err.Error())
@@ -348,18 +357,14 @@ func (m *Manager) add(ctx context.Context, name string, sc config.MCPServerConfi
 func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConfig) (out []tools.Tool, warnings []error) {
 	session, err := connectOne(ctx, sc)
 	if err != nil {
-		m.mu.Lock()
-		m.setStatus(name, StatusDisconnected, err.Error())
-		m.mu.Unlock()
+		m.failedDial(name, err)
 		return nil, []error{fmt.Errorf("mcp server %q: %w — skipping, its tools won't be available", name, err)}
 	}
 
 	result, err := session.ListTools(ctx, &mcpsdk.ListToolsParams{})
 	if err != nil {
 		_ = session.Close()
-		m.mu.Lock()
-		m.setStatus(name, StatusDisconnected, err.Error())
-		m.mu.Unlock()
+		m.failedDial(name, err)
 		return nil, []error{fmt.Errorf("mcp server %q: list tools: %w — skipping", name, err)}
 	}
 
@@ -429,6 +434,8 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 			inputSchema: schema,
 		})
 	}
+	// Never nil, even for a server that lists no tools: Retry reads nil as
+	// "this dial listed nothing".
 	names := make([]string, 0, len(out))
 	for _, t := range out {
 		names = append(names, t.Name())
@@ -437,6 +444,17 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 	e.tools = names
 	m.mu.Unlock()
 	return out, warnings
+}
+
+// failedDial records a dial that did not bring the server up, unless the
+// entry has a session by now: a tool call's reconnect, running beside a
+// retry, may have connected while this one failed, and the server is up.
+func (m *Manager) failedDial(name string, err error) {
+	m.mu.Lock()
+	if e := m.servers[name]; e != nil && e.session == nil {
+		m.setStatus(name, StatusDisconnected, err.Error())
+	}
+	m.mu.Unlock()
 }
 
 // RetryResult is what one server's Retry produced: the tools to register,
@@ -488,6 +506,16 @@ func (m *Manager) Retry(ctx context.Context, name string) (RetryResult, error) {
 	m.notify()
 	m.mu.Lock()
 	state := ServerState{Name: name, Status: e.status, Detail: e.detail}
+	listed := e.tools != nil
+	if !listed && e.session != nil {
+		// This dial failed, and a tool call's reconnect brought the server
+		// up meanwhile. The tools registered before are that server's and
+		// still work through the reconnect's session: nothing to replace,
+		// and nothing to take away.
+		e.tools = stale
+		m.mu.Unlock()
+		return RetryResult{State: state, Warnings: warnings}, nil
+	}
 	m.mu.Unlock()
 	return RetryResult{Tools: fresh, Stale: stale, State: state, Warnings: warnings}, nil
 }
@@ -736,15 +764,25 @@ func (m *Manager) markDegraded(server string, err error) {
 	}
 }
 
-// reconnect re-dials server using its original config, replacing whatever
-// (dead) session is on file for it. Used by mcpTool.Execute after a call
-// fails with ErrConnectionClosed.
-func (m *Manager) reconnect(ctx context.Context, server string) (*mcpsdk.ClientSession, error) {
+// reconnect re-dials server using its original config, in place of dead,
+// the session a call just found closed. Used by mcpTool.Execute after a
+// call fails with ErrConnectionClosed.
+//
+// The entry may hold another session by now: a retry closes the session
+// every call in flight is using and installs a new one, and another
+// call's reconnect may have finished first. That one is live and in use,
+// so it is returned as it is, and neither closed nor dialled over.
+func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.ClientSession) (*mcpsdk.ClientSession, error) {
 	m.mu.Lock()
 	e, ok := m.servers[server]
 	var sc config.MCPServerConfig
 	var old *mcpsdk.ClientSession
 	if ok {
+		if e.session != nil && e.session != dead {
+			current := e.session
+			m.mu.Unlock()
+			return current, nil
+		}
 		sc, old = e.config, e.session
 		// Cleared here, under the same lock: the entry must not still
 		// name a session that is about to be closed, or a second caller
@@ -762,7 +800,14 @@ func (m *Manager) reconnect(ctx context.Context, server string) (*mcpsdk.ClientS
 	session, err := connectOne(ctx, sc)
 	if err != nil {
 		m.mu.Lock()
-		e.session = nil
+		if e.session != nil {
+			// Connected by someone else while this dial failed: a retry,
+			// or another call's reconnect. The server is up, and the
+			// session is theirs to keep.
+			winner := e.session
+			m.mu.Unlock()
+			return winner, nil
+		}
 		changed := m.setStatus(server, StatusDisconnected, err.Error())
 		m.mu.Unlock()
 		if changed {
@@ -859,7 +904,7 @@ func (t mcpTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		// bring it back up before giving up on this call. reconnect moves
 		// the status either way, so an indicator reacts at the moment the
 		// break is discovered rather than at the next health check.
-		newSession, rerr := t.manager.reconnect(ctx, t.server)
+		newSession, rerr := t.manager.reconnect(ctx, t.server, session)
 		if rerr != nil {
 			return tools.Result{Content: fmt.Sprintf("mcp server %q disconnected and reconnect failed: %v", t.server, rerr), IsError: true}
 		}

@@ -160,20 +160,19 @@ func TestTheFindScrollsToAMatchOffScreen(t *testing.T) {
 	m = findKey(t, m, ctrlF)
 	m = typeText(t, m, "needle")
 	top := m.viewport.YOffset()
-	at := m.find.at.line
+	at := m.find.matches[m.find.index()].line
 	if at < top || at >= top+m.viewport.Height() {
 		t.Errorf("the match on row %d is not on screen (rows %d to %d)", at, top, top+m.viewport.Height()-1)
 	}
 }
 
-// A wide character before a match moves its mark by its width in cells,
-// not by its count of runes or bytes.
+// A wide character before a match leaves the mark on the word.
 func TestAMatchAfterWideCharactersIsMarkedWhereItIsDrawn(t *testing.T) {
 	got := findMatches("한글 Needle", "needle")
-	if len(got) != 1 || got[0].col != 5 || got[0].width != 6 {
-		t.Fatalf("matches %+v, want one at cell 5, 6 wide", got)
+	if len(got) != 1 || got[0].start != 3 || got[0].end != 9 {
+		t.Fatalf("matches %+v, want one at runes 3 to 9", got)
 	}
-	row := highlightMatches("한글 Needle", got, got[0])
+	row := highlightMatches("한글 Needle", got, 0)
 	if ansi.Strip(row) != "한글 Needle" {
 		t.Errorf("marking changed the text: %q", ansi.Strip(row))
 	}
@@ -182,14 +181,85 @@ func TestAMatchAfterWideCharactersIsMarkedWhereItIsDrawn(t *testing.T) {
 	}
 }
 
-// What follows a mark on its row keeps the style it had.
-func TestTextAfterAMarkKeepsItsStyle(t *testing.T) {
-	row := "\x1b[1mbold needle tail\x1b[m"
-	ms := findMatches(row, "needle")
-	out := highlightMatches(row, ms, ms[0])
-	after := out[strings.Index(out, "needle")+len("needle"):]
-	if !strings.Contains(after, "\x1b[1m") || !strings.Contains(after, " tail") {
-		t.Errorf("the text after the mark lost its bold: %q", out)
+// The marks go around the row's own bytes and reset nothing, so the word
+// and what follows it keep the row's style. A style change inside the
+// word is kept, and the mark is put back after it. Found in the v0.184.0
+// review: the marks were cut in with ansi.Truncate, which ends what it
+// returns with a full reset.
+func TestAMarkKeepsTheRowsStyle(t *testing.T) {
+	for _, tc := range []struct{ name, row, query, want string }{
+		{"bold row", "\x1b[1mbold needle tail\x1b[m", "needle",
+			"\x1b[1mbold " + findCurrentOn + "needle" + findCurrentOff + " tail\x1b[m"},
+		{"coloured row", "\x1b[31mhello world\x1b[0m", "world",
+			"\x1b[31mhello " + findCurrentOn + "world" + findCurrentOff + "\x1b[0m"},
+		{"a reset inside the word", "nee\x1b[0mdle", "needle",
+			findCurrentOn + "nee\x1b[0m" + findCurrentOn + "dle" + findCurrentOff},
+	} {
+		ms := findMatches(tc.row, tc.query)
+		if got := highlightMatches(tc.row, ms, len(ms)-1); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A tab is a byte of the row like any other: the mark lands on the word,
+// and nothing is drawn twice. Found in the v0.184.0 review: a tab is no
+// cells wide to ansi.StringWidth, and ansi.Truncate and ansi.Cut still
+// counted it, so a row with a leading tab got its tabs twice. A diff of Go
+// source in the transcript has them on every line.
+func TestATabBeforeAMatchIsDrawnOnce(t *testing.T) {
+	for _, tc := range []struct{ row, query, want string }{
+		{"\tfoo bar", "foo", "\t" + findCurrentOn + "foo" + findCurrentOff + " bar"},
+		{"\t\tfoo bar", "foo", "\t\t" + findCurrentOn + "foo" + findCurrentOff + " bar"},
+		{"foo\tbar", "bar", "foo\t" + findCurrentOn + "bar" + findCurrentOff},
+		{"\tfoo\tfoo", "foo", "\t" + findMarkOn + "foo" + findMarkOff + "\t" + findCurrentOn + "foo" + findCurrentOff},
+		{"- \tfoo", "\tfoo", "- " + findCurrentOn + "\tfoo" + findCurrentOff},
+	} {
+		ms := findMatches(tc.row, tc.query)
+		if got := highlightMatches(tc.row, ms, len(ms)-1); got != tc.want {
+			t.Errorf("highlightMatches(%q, %q) = %q, want %q", tc.row, tc.query, got, tc.want)
+		}
+	}
+}
+
+// With the scrollbar on, an overflowing transcript is drawn at the full
+// width and again a column narrower, and a line that fits the one wraps
+// at the other. The current match is a place in the list, so the second
+// drawing keeps it, and Enter and Down reach every match. Found in the
+// v0.184.0 review: it was a row and column, which the narrower drawing
+// moved, and the newest match could not be reached.
+func TestTheScrollbarsSecondDrawingKeepsTheCurrentMatch(t *testing.T) {
+	m := newTestModel()
+	m.mouseEnabled = true
+	upd, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+	m = upd.(Model)
+	m.appendLocal("needle-early")
+	m.appendEntry(entryModel, strings.Repeat("a", 40))
+	for i := range 12 {
+		m.appendLocal(fmt.Sprintf("filler %d", i))
+	}
+	m.appendLocal("needle-newest")
+	m.refreshViewport()
+	m = findKey(t, m, ctrlF)
+	m = typeText(t, m, "needle")
+	if len(m.find.matches) != 2 {
+		t.Fatalf("matches %+v, want 2", m.find.matches)
+	}
+	for _, step := range []struct {
+		key  tea.KeyPressMsg
+		want string
+	}{
+		{tea.KeyPressMsg{}, "needle-newest"},
+		{enterKey, "needle-early"},
+		{downKey, "needle-newest"},
+		{downKey, "needle-early"},
+	} {
+		if step.key.Code != 0 {
+			m = findKey(t, m, step.key)
+		}
+		if row := currentRow(m); !strings.Contains(row, step.want) {
+			t.Errorf("the current match is on %q, want %q", row, step.want)
+		}
 	}
 }
 

@@ -243,7 +243,6 @@ func TestAReplacedFileShowsTheLinesThatChanged(t *testing.T) {
 		"  line 7",
 		"- func b() {}",
 		"+ func b() int { return 2 }",
-		"  ",
 	}, "\n")
 	if got := m.transcriptText(); !strings.Contains(got, want) {
 		t.Errorf("transcript = %q, want the file diff:\n%s", got, want)
@@ -285,12 +284,28 @@ func TestDiffFileLinesMatchesLinesAcrossARewrite(t *testing.T) {
 	if rows := diffFileLines("same\n", "same\n"); rows != nil {
 		t.Errorf("no change gave rows %v", rows)
 	}
-	long := strings.Repeat("x\n", fileDiffMaxLines)
+	long := strings.Repeat("x\n", fileDiffMaxLines+1)
 	if rows := diffFileLines(long, "x"); rows != nil {
 		t.Errorf("a file past %d lines was diffed", fileDiffMaxLines)
 	}
-	if rows := diffFileLines(strings.Repeat("x\n", fileDiffMaxLines-1), "y"); rows == nil {
+	if rows := diffFileLines(strings.Repeat("x\n", fileDiffMaxLines), "y"); rows == nil {
 		t.Errorf("a file of %d lines was not diffed", fileDiffMaxLines)
+	}
+	// No line nobody wrote: an empty file has none, and the line end after
+	// the last line is not one. Found in the v0.184.0 review.
+	for _, tc := range []struct{ old, now, want string }{
+		{"", "hello", "add"},
+		{"", "hello\n", "add"},
+		{"a", "", "del"},
+		{"a\n", "", "del"},
+		{"a\nb\n", "a\nc\n", "ctx,del,add"},
+	} {
+		if got := kinds(diffFileLines(tc.old, tc.now)); got != tc.want {
+			t.Errorf("diffFileLines(%q, %q) = %s, want %s", tc.old, tc.now, got, tc.want)
+		}
+	}
+	if rows := diffFileLines("a\n", "a"); rows != nil {
+		t.Errorf("a file that lost only its last line end diffed as %v", rows)
 	}
 	// One shared line between two kept ones is shown rather than
 	// counted, and two are counted.

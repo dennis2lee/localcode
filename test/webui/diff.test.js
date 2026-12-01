@@ -154,7 +154,6 @@ test('a replaced file shows the lines that changed, with the unchanged run betwe
     '  line 7',
     '- func b() {}',
     '+ func b() int { return 2 }',
-    '  ',
   ]);
   assert.equal(diff.querySelector('.diff-more').textContent, '⋯ 2 unchanged lines');
 });
@@ -187,6 +186,15 @@ test('diffFileLines matches lines across a rewrite and stays inside its bound', 
     ['del', 'add', 'ctx', 'ctx', 'ctx', 'del', 'add']);
   assert.deepEqual(Array.from(diffFileLines('a\nb\nc\nd\ne\nf', 'A\nb\nc\nd\ne\nF'), (r) => r.text),
     ['a', 'A', 'b', '⋯ 2 unchanged lines', 'e', 'f', 'F']);
+  // No line nobody wrote: an empty file has none, and the line end after
+  // the last line is not one. Found in the v0.184.0 review.
+  for (const [old, now, want] of [
+    ['', 'hello', ['add']], ['', 'hello\n', ['add']], ['a', '', ['del']], ['a\n', '', ['del']],
+    ['a\nb\n', 'a\nc\n', ['ctx', 'del', 'add']],
+  ]) {
+    assert.deepEqual(Array.from(diffFileLines(old, now), (r) => r.kind), want, `${JSON.stringify(old)} -> ${JSON.stringify(now)}`);
+  }
+  assert.deepEqual(Array.from(diffFileLines('a\n', 'a')), []);
   const tooLong = Array.from({ length: diffMaxInputLines + 1 }, (_, i) => `${i}`).join('\n');
   assert.equal(diffFileLines(tooLong, 'x'), null);
   assert.equal(diffFileLines('x', tooLong), null);

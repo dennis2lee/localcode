@@ -69,8 +69,8 @@ export function diffLines(oldText, newText) {
 // context on each side, as diffLines does, and a run of shared lines
 // between two changes is one 'gap' row saying how many there are.
 export function diffFileLines(oldText, newText) {
-  const a = String(oldText ?? '').split('\n');
-  const b = String(newText ?? '').split('\n');
+  const a = fileLines(oldText);
+  const b = fileLines(newText);
   if (a.length > diffMaxInputLines || b.length > diffMaxInputLines) return null;
   const w = b.length + 1;
   // lcs[i*w+j] is the length of the longest common subsequence of
@@ -96,6 +96,17 @@ export function diffFileLines(oldText, newText) {
     }
   }
   return hunks(ops);
+}
+
+// fileLines is a file's lines. An empty file has none, and the line end
+// after the last line ends that line rather than starting another, so
+// neither is drawn as a line nobody wrote. Two files that differ only in
+// that last line end have the same lines, and show no diff. Mirrors
+// fileLines in internal/tui/diff.go.
+function fileLines(text) {
+  const s = String(text ?? '');
+  if (s === '') return [];
+  return (s.endsWith('\n') ? s.slice(0, -1) : s).split('\n');
 }
 
 // hunks keeps each change with one shared line on either side, drops the
