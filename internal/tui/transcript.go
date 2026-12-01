@@ -414,17 +414,14 @@ func (m *Model) refreshViewport() {
 		// carry this.
 		m.renderCache = &transcriptRenderCache{}
 	}
-	render := func(width int) {
+	render := func(width int) string {
 		m.viewport.SetWidth(width)
 		content := m.renderCache.content(m.transcript, width)
-		// The find's marks, drawn over what is shown and never stored.
-		if m.find != nil {
-			content = m.find.apply(content)
-		}
 		m.viewport.SetContent(content)
+		return content
 	}
 	atBottom := m.viewport.AtBottom()
-	render(w)
+	content := render(w)
 	// The scrollbar stands in the transcript's last column rather than
 	// over it, so a transcript that overflows gives up one column while
 	// the switch is on. Decided at the full width every time, which is
@@ -432,7 +429,15 @@ func (m *Model) refreshViewport() {
 	// so a scrollbar earned at full width is still earned one narrower.
 	if m.mouseEnabled && full > 1 && m.viewport.Height() > 0 && m.viewport.TotalLineCount() > m.viewport.Height() {
 		w = full - 1
-		render(w)
+		content = render(w)
+	}
+	// The find's marks, drawn over what is shown and never stored. On the
+	// drawing that stays only: a match found at a width that is then given
+	// up is not one on screen, and counting it moved the current match.
+	// The marks take no cells, so the line count the scrollbar was decided
+	// on holds.
+	if m.find != nil {
+		m.viewport.SetContent(m.find.apply(content))
 	}
 	if atBottom {
 		m.viewport.GotoBottom()

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -125,5 +126,46 @@ func TestAProbeOfAReplacedSessionChangesNothing(t *testing.T) {
 	}
 	if st := m.States(); st[0].Status != StatusConnected {
 		t.Errorf("status %+v after probing the closed session", st[0])
+	}
+}
+
+// A probe that found the entry empty, answered after a retry or a
+// reconnect connected, changes nothing either. Found in the second
+// v0.184.0 review: the empty branch marked a live server disconnected.
+func TestAProbeThatFoundNoSessionLeavesOneInstalledSince(t *testing.T) {
+	bin := buildEchoServer(t)
+	ctx := context.Background()
+	m, _, _ := Connect(ctx, map[string]config.MCPServerConfig{"s": {Command: bin}}, "", nil)
+	defer m.Close()
+	live := m.session("s")
+	if changed := m.probeSession(ctx, "s", nil); changed {
+		t.Error("a probe that found no session moved the status of a live server")
+	}
+	if m.session("s") != live || m.States()[0].Status != StatusConnected {
+		t.Errorf("after the probe: session kept %v, state %+v", m.session("s") == live, m.States()[0])
+	}
+}
+
+// A call failure is marked on the session it failed on. One a retry has
+// replaced, or a server with no session, is left as it is. Found in the
+// second v0.184.0 review: a late failure turned a disconnected server
+// "degraded" and darkened the session a retry had just installed.
+func TestACallFailureIsMarkedOnItsOwnSessionOnly(t *testing.T) {
+	bin := buildEchoServer(t)
+	ctx := context.Background()
+	m, _, _ := Connect(ctx, map[string]config.MCPServerConfig{"s": {Command: bin}}, "", nil)
+	defer m.Close()
+	old := m.session("s")
+	if _, err := m.Retry(ctx, "s"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	m.markDegraded("s", old, errors.New("late failure on the replaced session"))
+	m.markDegraded("s", nil, errors.New("no session"))
+	if st := m.States()[0]; st.Status != StatusConnected {
+		t.Errorf("a failure on another session moved the status: %+v", st)
+	}
+	m.markDegraded("s", m.session("s"), errors.New("this session's failure"))
+	if st := m.States()[0]; st.Status != StatusDegraded {
+		t.Errorf("a failure on the entry's own session: %+v, want degraded", st)
 	}
 }

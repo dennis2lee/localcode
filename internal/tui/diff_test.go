@@ -318,3 +318,40 @@ func TestDiffFileLinesMatchesLinesAcrossARewrite(t *testing.T) {
 		t.Errorf("two shared lines between two changes: %+v", two)
 	}
 }
+
+// A created file's lines are counted as a replaced file's are: the line
+// end after the last line is no line, a blank line inside the file is
+// one, and past the bound there is no diff, as in the Web UI. Found in
+// the second v0.184.0 review.
+func TestACreatedFileIsCountedAsAReplacedOneIs(t *testing.T) {
+	for _, tc := range []struct{ content, want string }{
+		{"hello\n", "+ hello"},
+		{"hello", "+ hello"},
+		{"package main\n\nfunc main() {}\n", "+ package main\n+ \n+ func main() {}"},
+	} {
+		input, _ := json.Marshal(map[string]string{"path": "n.go", "content": tc.content})
+		rows := editToolDiff("write_file", string(input), "created n.go", nil)
+		if got := renderToolDiff(rows); got != tc.want {
+			t.Errorf("created %q: %q, want %q", tc.content, got, tc.want)
+		}
+	}
+	input, _ := json.Marshal(map[string]string{"path": "n.go", "content": strings.Repeat("x\n", fileDiffMaxLines+1)})
+	if rows := editToolDiff("write_file", string(input), "created n.go", nil); rows != nil {
+		t.Errorf("a created file past %d lines got %d rows", fileDiffMaxLines, len(rows))
+	}
+}
+
+// A diff row is file text on the terminal: an escape sequence in the file
+// is drawn as its escape, never sent to act, and a CRLF line end is not
+// drawn at all. Found in the second v0.184.0 review, which also showed
+// the find's marks breaking inside such a sequence.
+func TestADiffRowNeverActsOnTheTerminal(t *testing.T) {
+	rows := diffFileLines("keep\nold \x1b[2J line\r\n", "keep\nnew line\r\n")
+	got := renderToolDiff(rows)
+	if strings.ContainsAny(got, "\x1b\r") {
+		t.Fatalf("a raw control reached the drawn diff: %q", got)
+	}
+	if !strings.Contains(got, `- old \x1b[2J line`) || !strings.Contains(got, "+ new line") {
+		t.Errorf("the rows do not show the text: %q", got)
+	}
+}

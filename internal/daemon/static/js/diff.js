@@ -162,7 +162,8 @@ export function editDiffForTool(name, inputJSON, result, before) {
     // replaced file whose old text was not carried (too large, not text,
     // or a log from before v0.184.0) gets no diff.
     if (!/^created /.test(String(result ?? ''))) return null;
-    const lines = input.content.split('\n');
+    // The file's lines, as a replaced file's are counted.
+    const lines = fileLines(input.content);
     if (lines.length > diffMaxInputLines) return null;
     return lines.map((text) => ({ kind: 'add', text }));
   }

@@ -199,3 +199,13 @@ test('diffFileLines matches lines across a rewrite and stays inside its bound', 
   assert.equal(diffFileLines(tooLong, 'x'), null);
   assert.equal(diffFileLines('x', tooLong), null);
 });
+
+// A created file's lines are counted as a replaced file's are: the line
+// end after the last line is no line, and a blank line inside the file is
+// one. Found in the second v0.184.0 review.
+test('a created file draws no row for the line end after its last line', async () => {
+  const app = await load();
+  const rows = (content) => Array.from(app.editDiffForTool('write_file', JSON.stringify({ path: 'n.go', content }), 'created n.go'), (r) => `${r.kind}:${r.text}`);
+  assert.deepEqual(rows('hello\n'), ['add:hello']);
+  assert.deepEqual(rows('package main\n\nfunc main() {}\n'), ['add:package main', 'add:', 'add:func main() {}']);
+});

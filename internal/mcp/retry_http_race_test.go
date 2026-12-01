@@ -14,7 +14,7 @@ import (
 )
 
 // newHTTPMCPHandler is an MCP server over streamable HTTP with one tool,
-// echo, so a test can make a chosen initialize fail.
+// echo, so a test can hold or fail a chosen initialize.
 func newHTTPMCPHandler() http.Handler {
 	return mcpsdk.NewStreamableHTTPHandler(func(*http.Request) *mcpsdk.Server {
 		srv := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "test", Version: "1.0.0"}, nil)
@@ -31,74 +31,130 @@ func newHTTPMCPHandler() http.Handler {
 	}, nil)
 }
 
-// A retry whose dial fails after a tool call's reconnect connected leaves
-// the reconnect's session in place and the server lit. Found in the
-// v0.184.0 review (agy): the failed dial marked the server disconnected
-// while its session was live. RetryMCP reads the state it returns.
-func TestAFailedRetryKeepsASessionAReconnectInstalled(t *testing.T) {
-	base := newHTTPMCPHandler()
-	var attempts atomic.Int32
-	retryStarted := make(chan struct{})
-	releaseRetry := make(chan struct{})
+// heldServer is an MCP server whose n-th session start (initialize) is
+// held until its release channel closes and then fails or goes on.
+type heldServer struct {
+	*httptest.Server
+	attempts atomic.Int32
+}
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func newHeldServer(t *testing.T, hold map[int32]chan struct{}, fail map[int32]bool) (*heldServer, map[int32]chan struct{}) {
+	t.Helper()
+	started := map[int32]chan struct{}{}
+	for n := range hold {
+		started[n] = make(chan struct{})
+	}
+	h := &heldServer{}
+	base := newHTTPMCPHandler()
+	h.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" {
-			n := attempts.Add(1)
-			if n == 2 {
-				// 2nd initialize: from Retry/dial. Pause until reconnect succeeds, then fail.
-				close(retryStarted)
-				<-releaseRetry
-				http.Error(w, "transient retry failure", http.StatusServiceUnavailable)
+			n := h.attempts.Add(1)
+			if ch, ok := hold[n]; ok {
+				close(started[n])
+				<-ch
+			}
+			if fail[n] {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
 				return
 			}
 		}
 		base.ServeHTTP(w, r)
 	}))
-	defer ts.Close()
+	t.Cleanup(h.Close)
+	return h, started
+}
 
-	m, _, warnings := Connect(context.Background(), map[string]config.MCPServerConfig{
-		"s": {Type: config.MCPTransportHTTP, URL: ts.URL},
+// While a retry runs, a call's reconnect leaves it to the retry: it does
+// not dial, and returns at once. A retry that fails leaves the server
+// disconnected with no session and its tools handed back to remove, so a
+// connected server always has its tools. Found in the second v0.184.0
+// review (agy): a reconnect that finished after a failed retry left a
+// connected server with no tools, and the Web UI no retry button for it.
+func TestAReconnectDuringARetryLeavesItToTheRetry(t *testing.T) {
+	release := make(chan struct{})
+	srv, started := newHeldServer(t, map[int32]chan struct{}{2: release}, map[int32]bool{2: true})
+	ctx := context.Background()
+	m, tools, warnings := Connect(ctx, map[string]config.MCPServerConfig{
+		"s": {Type: config.MCPTransportHTTP, URL: srv.URL},
+	}, "", nil)
+	defer m.Close()
+	if len(warnings) != 0 || len(tools) != 1 {
+		t.Fatalf("connect: %d tools, warnings %v", len(tools), warnings)
+	}
+	old := m.session("s")
+
+	done := make(chan RetryResult, 1)
+	go func() {
+		res, _ := m.Retry(ctx, "s")
+		done <- res
+	}()
+	<-started[2]
+
+	got, err := m.reconnect(ctx, "s", old)
+	if got != nil || err == nil || !strings.Contains(err.Error(), "/reset-mcp s") {
+		t.Errorf("a reconnect during the retry returned %p, %v; want an error naming /reset-mcp s", got, err)
+	}
+	if n := srv.attempts.Load(); n != 2 {
+		t.Errorf("%d session starts, want 2: the reconnect dialled beside the retry", n)
+	}
+
+	close(release)
+	res := <-done
+	if res.State.Status != StatusDisconnected || m.session("s") != nil {
+		t.Fatalf("after the failed retry: %+v, session %p; want disconnected with none", res.State, m.session("s"))
+	}
+	if strings.Join(res.Stale, ",") != "mcp__s__echo" || len(res.Tools) != 0 {
+		t.Errorf("the failed retry hands back stale %v and tools %v, want the echo tool to remove and none to add", res.Stale, res.Tools)
+	}
+
+	// Still not a reconnect's to bring back: only a retry lists the tools.
+	if got, err := m.reconnect(ctx, "s", nil); got != nil || err == nil {
+		t.Errorf("a reconnect after the failed retry returned %p, %v; want a refusal", got, err)
+	}
+	again, err := m.Retry(ctx, "s")
+	if err != nil || again.State.Status != StatusConnected || len(again.Tools) != 1 {
+		t.Errorf("the next retry: %+v, %d tools, %v; want connected with the echo tool", again.State, len(again.Tools), err)
+	}
+}
+
+// A reconnect that was dialling when a retry started does not install
+// what it connected: the retry has taken the listing away, and its own
+// dial decides. Without this, a retry that failed meanwhile left a
+// connected server with no tools.
+func TestAReconnectDiallingWhenARetryStartsDoesNotInstall(t *testing.T) {
+	release := make(chan struct{})
+	srv, started := newHeldServer(t, map[int32]chan struct{}{2: release}, map[int32]bool{3: true})
+	ctx := context.Background()
+	m, _, warnings := Connect(ctx, map[string]config.MCPServerConfig{
+		"s": {Type: config.MCPTransportHTTP, URL: srv.URL},
 	}, "", nil)
 	defer m.Close()
 	if len(warnings) != 0 {
-		t.Fatalf("Connect warnings: %v", warnings)
+		t.Fatalf("connect warnings: %v", warnings)
 	}
+	old := m.session("s")
 
-	// Start Retry() in background; it clears e.session and blocks in dial/connectOne (attempt #2).
-	retryDone := make(chan RetryResult, 1)
+	type result struct {
+		s   *mcpsdk.ClientSession
+		err error
+	}
+	rec := make(chan result, 1)
 	go func() {
-		res, _ := m.Retry(context.Background(), "s")
-		retryDone <- res
+		s, err := m.reconnect(ctx, "s", old)
+		rec <- result{s, err}
 	}()
-	<-retryStarted
+	<-started[2]
 
-	// While Retry is blocked in dial, reconnect() succeeds (attempt #3) and installs a live session.
-	liveSess, err := m.reconnect(context.Background(), "s", nil)
-	if err != nil {
-		t.Fatalf("reconnect: %v", err)
+	res, err := m.Retry(ctx, "s")
+	if err != nil || res.State.Status != StatusDisconnected {
+		t.Fatalf("retry: %+v, %v; want it to fail", res.State, err)
 	}
-	if liveSess == nil || m.session("s") != liveSess {
-		t.Fatal("reconnect did not install live session")
+	close(release)
+	got := <-rec
+	if got.s != nil || got.err == nil {
+		t.Errorf("the reconnect returned %p, %v after the retry failed; want a refusal", got.s, got.err)
 	}
-
-	// Now Retry's dial fails.
-	close(releaseRetry)
-	res := <-retryDone
-
-	gotSession := m.session("s")
-	states := m.States()
-	if gotSession != liveSess {
-		t.Fatalf("the entry holds %p after the failed retry, want the reconnect's %p", gotSession, liveSess)
-	}
-	if states[0].Status != StatusConnected || res.State.Status != StatusConnected {
-		t.Fatalf("the failed retry darkened a server with a live session: %+v (retry said %+v)", states[0], res.State)
-	}
-	// And its tools stay: they work through the reconnect's session, and a
-	// retry that brought nothing up has nothing to replace them with.
-	if len(res.Stale) != 0 || len(res.Tools) != 0 {
-		t.Errorf("the failed retry hands back stale %v and tools %v, want neither", res.Stale, res.Tools)
-	}
-	if again, err := m.Retry(context.Background(), "s"); err != nil || strings.Join(again.Stale, ",") != "mcp__s__echo" {
-		t.Errorf("the next retry has stale %v (%v), want the server's echo tool still on record", again.Stale, err)
+	if m.session("s") != nil || m.States()[0].Status != StatusDisconnected {
+		t.Errorf("the reconnect installed a session beside the failed retry: %p, %+v", m.session("s"), m.States()[0])
 	}
 }

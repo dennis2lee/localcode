@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"localcode/internal/events"
 )
 
 // A diff for edit and write_file tool results, for the terminal.
@@ -242,7 +244,12 @@ func editToolDiff(name, inputJSON, result string, before *string) []toolDiffLine
 		if !strings.HasPrefix(result, "created ") {
 			return nil
 		}
-		lines := strings.Split(*input.Content, "\n")
+		// The file's lines, as a replaced file's are counted, and the same
+		// bound as the Web UI's.
+		lines := fileLines(*input.Content)
+		if len(lines) > fileDiffMaxLines {
+			return nil
+		}
 		out := make([]toolDiffLine, 0, len(lines))
 		for _, t := range lines {
 			out = append(out, toolDiffLine{kind: "add", text: t})
@@ -266,15 +273,22 @@ func renderToolDiff(rows []toolDiffLine) string {
 	}
 	out := make([]string, 0, len(shown)+1)
 	for _, r := range shown {
+		// A row is a file's text, and goes to the terminal as it is drawn:
+		// an escape sequence in the file would act there, clearing the
+		// screen or moving the cursor. So every character a screen acts
+		// on is drawn as its escape, as a permission prompt draws one
+		// (events.VisibleText). A carriage return ending a line is the
+		// file's CRLF line end, and is dropped.
+		text := events.VisibleText(strings.TrimSuffix(r.text, "\r"))
 		switch r.kind {
 		case "del":
-			out = append(out, "- "+r.text)
+			out = append(out, "- "+text)
 		case "add":
-			out = append(out, "+ "+r.text)
+			out = append(out, "+ "+text)
 		case "gap":
 			out = append(out, r.text)
 		default:
-			out = append(out, "  "+r.text)
+			out = append(out, "  "+text)
 		}
 	}
 	if more > 0 {

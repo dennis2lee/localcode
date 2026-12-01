@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -330,8 +329,15 @@ func TestStatusChangeCallbackFiresOnlyOnRealChanges(t *testing.T) {
 		t.Errorf("callback fired %d times with no status change, want 0", n)
 	}
 
-	// A real transition does fire, with the whole list.
-	m.markDegraded("broken", errors.New("something went wrong"))
+	// A real transition does fire, with the whole list. Made directly:
+	// markDegraded only moves a server whose session a call failed on,
+	// and this one has none.
+	m.mu.Lock()
+	changed := m.setStatus("broken", StatusDegraded, "something went wrong")
+	m.mu.Unlock()
+	if changed {
+		m.notify()
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if len(calls) != 1 {

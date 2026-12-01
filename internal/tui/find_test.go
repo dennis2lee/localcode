@@ -308,3 +308,40 @@ func TestAPasteWithTheFindOpenIsTheWord(t *testing.T) {
 		t.Errorf("the paste reached the prompt box: %q", m.input.Value())
 	}
 }
+
+// The scrollbar's first drawing, at the width it then gives up, is not
+// what the find counts: a match that only the narrower drawing has (a
+// word the wider one wraps through) is reached, and the current match is
+// not moved by the drawing thrown away. Found in the second v0.184.0
+// review: the first drawing clamped the current match to the one match
+// it found, and the newest could not be reached.
+func TestTheFindCountsOnlyTheDrawingThatStays(t *testing.T) {
+	m := newTestModel()
+	m.mouseEnabled = true
+	upd, _ := m.Update(tea.WindowSizeMsg{Width: 40, Height: 12})
+	m = upd.(Model)
+	m.appendLocal("needle-early")
+	for i := range 12 {
+		m.appendLocal(fmt.Sprintf("filler %d", i))
+	}
+	// A prompt's block leaves 38 columns at width 40 and 37 at 39: the
+	// word is cut across two rows at 40 and whole at 39.
+	m.appendEntry(entryUser, strings.Repeat("a", 37)+"needle")
+	m.refreshViewport()
+	m = findKey(t, m, ctrlF)
+	m = typeText(t, m, "needle")
+	if len(m.find.matches) != 2 {
+		t.Fatalf("matches %+v, want 2 at the scrollbar's width", m.find.matches)
+	}
+	for i, step := range []struct {
+		key  tea.KeyPressMsg
+		want int
+	}{{tea.KeyPressMsg{}, 1}, {downKey, 0}, {downKey, 1}, {enterKey, 0}, {enterKey, 1}} {
+		if step.key.Code != 0 {
+			m = findKey(t, m, step.key)
+		}
+		if got := m.find.index(); got != step.want {
+			t.Errorf("step %d: match %d, want %d (%s)", i, got, step.want, ansi.Strip(m.findLine()))
+		}
+	}
+}

@@ -152,7 +152,10 @@ func (f *findState) apply(content string) string {
 // offsets each rune starts and ends at in the row. It walks the row with
 // the state machine ansi.Strip uses, so what it calls visible is what
 // Strip keeps: printable characters, control characters such as a tab,
-// and whole UTF-8 runes, with escape sequences skipped. Matching and
+// and whole UTF-8 runes, with escape sequences skipped. (On bytes that
+// are not UTF-8 the two part: Strip collects a rune's length of bytes
+// blindly. The transcript holds none, since every event arrives as JSON.)
+// Matching and
 // marking both count in these runes. Cell widths are not used: a tab is
 // no cells wide to ansi.StringWidth and is still a byte of the row, which
 // is how measuring in cells and cutting in bytes came apart.
