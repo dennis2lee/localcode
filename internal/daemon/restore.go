@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,8 +28,10 @@ import (
 // daemon runs: for SSH, where each terminal connects, who opened it, what
 // was approved for it and the directory its shell last reported
 // (sshterm.SavedConv); for the browser, each tab's address and which one
-// is in front (browser.SavedTabs). One file per conversation and kind, in
-// that kind's directory, rewritten within a second of a change. Kept
+// is in front (browser.SavedTabs). One file per conversation, kind and
+// daemon, in that kind's directory, rewritten within a second of a
+// change: two daemons with terminals in one conversation never write
+// over each other (see the names below). Kept
 // current rather than written at the end, because the end is not always
 // one that runs anything: a quit from the Dock, a terminal tab closed
 // under the TUI, a crash. A clean stop writes each file one last time,
@@ -52,8 +55,10 @@ import (
 // An update's successor starts while the old daemon still runs, and the
 // old one keeps its terminals and tabs while it drains, since a turn in
 // flight may be working in one. Retire releases and closes them once the
-// drain is over; the successor watches its predecessor's files and takes
-// them then.
+// drain is over, and marks that it has; the successor watches its
+// predecessor's files, takes them as they are released, and stops at the
+// mark. A take runs under the keeper's lock, so a stop waits for one under
+// way and writes down what it brought back.
 
 // restoreKeepEvery is how often the files are brought up to date; a test
 // shortens it.
@@ -82,12 +87,24 @@ type restoreOwner struct {
 	Released bool `json:"released,omitempty"`
 }
 
-// restoreConvFile is a conversation id that can be a file name: the
-// store's own ids are, and anything else is not written.
-var restoreConvFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
-
-// restoreTakenSuffix marks a file a daemon has renamed to take it.
-const restoreTakenSuffix = ".taken."
+// The files in a keeper's directory, by name:
+//
+//   - <conv>.<writer>.json: what daemon <writer> (its token) has for
+//     conversation <conv>. Each daemon writes its own, so two daemons
+//     with terminals in one conversation never write over each other.
+//   - <conv>.<writer>.json.taken.<pid>.<taker>: such a file a daemon has
+//     renamed to take it, named for the taker's process: it is the
+//     taker's until that process has gone.
+//   - released.<pid>: daemon <pid> has released everything of this kind
+//     it will (Retire, a clean stop). Its successor stops watching at it.
+var (
+	restoreRecordName = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.([0-9a-f]{16})\.json$`)
+	restoreTakenName  = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_-]{0,127})\.([0-9a-f]{16})\.json\.taken\.([0-9]+)\.([0-9a-f]{16})$`)
+	restoreMarkerName = regexp.MustCompile(`^released\.([0-9]+)$`)
+	// restoreConvFile is a conversation id that can be in a file name: the
+	// store's own ids are, and anything else is not written.
+	restoreConvFile = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+)
 
 // restoreKeeper keeps one daemon's files of one kind.
 type restoreKeeper[T any] struct {
@@ -95,11 +112,10 @@ type restoreKeeper[T any] struct {
 	token string
 	pid   int
 	// snapshot is what this daemon has now, by conversation; restore
-	// brings a taken file's state back; merge puts another daemon's state
-	// beside this one's, for a file this one writes over at its stop.
+	// brings a taken file's state back. restore is called with mu held,
+	// so a release waits for one under way and writes what it brought.
 	snapshot func() map[string]T
 	restore  func(string, T)
-	merge    func(ours, theirs T) T
 
 	// keepEvery, watchEvery and watchFor are the clocks above, read once
 	// when the keeper is made, so its goroutines never read a variable a
@@ -114,12 +130,12 @@ type restoreKeeper[T any] struct {
 	stop    chan struct{}
 }
 
-func newRestoreKeeper[T any](dir string, snapshot func() map[string]T, restore func(string, T), merge func(T, T) T) *restoreKeeper[T] {
+func newRestoreKeeper[T any](dir string, snapshot func() map[string]T, restore func(string, T)) *restoreKeeper[T] {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	return &restoreKeeper[T]{
 		dir: dir, token: hex.EncodeToString(b[:]), pid: os.Getpid(),
-		snapshot: snapshot, restore: restore, merge: merge,
+		snapshot: snapshot, restore: restore,
 		keepEvery: restoreKeepEvery, watchEvery: restoreWatchEvery, watchFor: restoreWatchFor,
 		written: map[string][]byte{}, stop: make(chan struct{}),
 	}
@@ -129,7 +145,9 @@ func newRestoreKeeper[T any](dir string, snapshot func() map[string]T, restore f
 // now on when on, and, given the daemon this one replaced, takes its
 // files as it releases them.
 func (k *restoreKeeper[T]) start(on bool, predecessor int) {
+	k.mu.Lock()
 	k.take(k.free)
+	k.mu.Unlock()
 	k.setEnabled(on)
 	go k.loop()
 	if predecessor > 0 && predecessor != k.pid {
@@ -138,16 +156,30 @@ func (k *restoreKeeper[T]) start(on bool, predecessor int) {
 }
 
 // watch takes the files of the daemon this one replaced as it releases
-// them, until none of its files is still held, it is gone, or the drain's
-// limit has passed.
+// them, until it says it has released all it will (its marker), it is
+// gone, or the drain's limit has passed. Not until it holds no file: one
+// it opens while it drains, or opened a moment before the update and has
+// not written yet, comes to disk only at its release.
 func (k *restoreKeeper[T]) watch(pred int) {
 	deadline := time.Now().Add(k.watchFor)
+	marker := filepath.Join(k.dir, "released."+strconv.Itoa(pred))
 	for {
+		// Looked at before the files: a release writes the files, then the
+		// marker, so files the marker follows are there to take.
+		_, err := os.Stat(marker)
+		done := err == nil
 		alive := pidAlive(pred)
+		k.mu.Lock()
+		if k.released {
+			k.mu.Unlock()
+			return
+		}
 		k.take(func(o restoreOwner) bool {
 			return o.PID == pred && (o.Released || !alive)
 		})
-		if !alive || !k.holds(pred) || time.Now().After(deadline) {
+		k.mu.Unlock()
+		if done || !alive || time.Now().After(deadline) {
+			_ = os.Remove(marker)
 			return
 		}
 		select {
@@ -172,26 +204,19 @@ func (k *restoreKeeper[T]) free(o restoreOwner) bool {
 	}
 }
 
-// holds reports whether daemon pid still holds a file it has not released.
-func (k *restoreKeeper[T]) holds(pid int) bool {
-	entries, err := os.ReadDir(k.dir)
-	if err != nil {
-		return false
+// gone is a process that no longer runs as the daemon it was: not alive,
+// or this process under another token (before an exec).
+func (k *restoreKeeper[T]) gone(pid int, token string) bool {
+	if pid == k.pid {
+		return token != k.token
 	}
-	for _, e := range entries {
-		conv, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !restoreConvFile.MatchString(conv) {
-			continue
-		}
-		if rec, err := k.read(filepath.Join(k.dir, e.Name())); err == nil && rec.Owner.PID == pid && !rec.Owner.Released {
-			return true
-		}
-	}
-	return false
+	return !pidAlive(pid)
 }
 
-// take takes every file want accepts, and every file a daemon took and
-// never finished with, and restores each.
+// take takes every file want accepts, among the files written and the
+// files a taker that has gone left half taken, and restores each. A
+// released marker of a process that has gone goes too. Called with mu
+// held.
 func (k *restoreKeeper[T]) take(want func(restoreOwner) bool) {
 	entries, err := os.ReadDir(k.dir)
 	if err != nil {
@@ -200,15 +225,26 @@ func (k *restoreKeeper[T]) take(want func(restoreOwner) bool) {
 	for _, e := range entries {
 		name := e.Name()
 		path := filepath.Join(k.dir, name)
-		if conv, _, ok := strings.Cut(name, ".json"+restoreTakenSuffix); ok && restoreConvFile.MatchString(conv) {
-			// Taken by a daemon that stopped before it removed it.
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Minute {
-				k.takeOne(conv, path, func(restoreOwner) bool { return true })
+		if m := restoreMarkerName.FindStringSubmatch(name); m != nil {
+			if pid, _ := strconv.Atoi(m[1]); pid != k.pid && !pidAlive(pid) {
+				_ = os.Remove(path)
 			}
 			continue
 		}
-		conv, ok := strings.CutSuffix(name, ".json")
-		if !ok || !restoreConvFile.MatchString(conv) {
+		var conv, base string
+		if m := restoreTakenName.FindStringSubmatch(name); m != nil {
+			// Taken by a daemon that stopped before it finished; one still
+			// running is still at it, however old the file.
+			if pid, _ := strconv.Atoi(m[3]); !k.gone(pid, m[4]) {
+				continue
+			}
+			conv, base = m[1], m[1]+"."+m[2]
+		} else if m := restoreRecordName.FindStringSubmatch(name); m != nil {
+			if m[2] == k.token {
+				continue
+			}
+			conv, base = m[1], m[1]+"."+m[2]
+		} else {
 			continue
 		}
 		rec, err := k.read(path)
@@ -217,16 +253,16 @@ func (k *restoreKeeper[T]) take(want func(restoreOwner) bool) {
 		}
 		// Unreadable is taken too, and dropped: nothing else would ever
 		// remove it.
-		k.takeOne(conv, path, want)
+		k.takeOne(conv, base, path, want)
 	}
 }
 
 // takeOne renames a file to take it, reads it, removes it, and restores
 // it when want still accepts it. Lost to another daemon's rename, it does
-// nothing; rewritten by its owner between the read and the rename, it is
-// put back.
-func (k *restoreKeeper[T]) takeOne(conv, path string, want func(restoreOwner) bool) {
-	taken := filepath.Join(k.dir, conv+".json"+restoreTakenSuffix+k.token)
+// nothing; no longer wanted once read (its writer rewrote it), it is put
+// back.
+func (k *restoreKeeper[T]) takeOne(conv, base, path string, want func(restoreOwner) bool) {
+	taken := filepath.Join(k.dir, base+".json.taken."+strconv.Itoa(k.pid)+"."+k.token)
 	if err := os.Rename(path, taken); err != nil {
 		return
 	}
@@ -255,6 +291,11 @@ func (k *restoreKeeper[T]) read(path string) (restoreRecord[T], error) {
 		return rec, err
 	}
 	return rec, nil
+}
+
+// own is the path of this daemon's file for conv.
+func (k *restoreKeeper[T]) own(conv string) string {
+	return filepath.Join(k.dir, conv+"."+k.token+".json")
 }
 
 // loop brings the files up to date until the keeper is released.
@@ -289,12 +330,13 @@ func (k *restoreKeeper[T]) setEnabled(on bool) {
 		return
 	}
 	for conv := range k.written {
-		k.removeOwn(conv)
+		_ = os.Remove(k.own(conv))
 	}
 	k.written = map[string][]byte{}
 }
 
-// release writes the files one last time, released, and stops.
+// release writes the files one last time, released, says so in its
+// marker for a successor watching, and stops.
 func (k *restoreKeeper[T]) release() {
 	k.mu.Lock()
 	if k.released {
@@ -305,12 +347,15 @@ func (k *restoreKeeper[T]) release() {
 		k.sync(true)
 	}
 	k.released = true
+	if os.MkdirAll(k.dir, 0o700) == nil {
+		_ = writeFileAtomic(filepath.Join(k.dir, "released."+strconv.Itoa(k.pid)), nil)
+	}
 	k.mu.Unlock()
 	close(k.stop)
 }
 
-// sync writes each conversation whose state changed, and removes the file
-// of one that has none left. Called with mu held.
+// sync writes each conversation whose state changed, and removes this
+// daemon's file of one that has none left. Called with mu held.
 func (k *restoreKeeper[T]) sync(released bool) {
 	snap := k.snapshot()
 	if len(snap) > 0 || len(k.written) > 0 {
@@ -322,21 +367,10 @@ func (k *restoreKeeper[T]) sync(released bool) {
 		if !restoreConvFile.MatchString(conv) {
 			continue
 		}
-		path := filepath.Join(k.dir, conv+".json")
-		rec, rerr := k.read(path)
-		switch {
-		case rerr == nil && rec.Owner.Token != k.token && k.free(rec.Owner):
-			// Another daemon released this conversation's file, or left
-			// it behind, and this one is about to write over it. Its state
-			// is kept rather than lost: brought back here while this
-			// daemon runs, written beside this one's own at its stop.
-			if released {
-				state = k.merge(state, rec.State)
-			} else {
-				k.takeOne(conv, path, k.free)
-			}
-			delete(k.written, conv)
-		case errors.Is(rerr, os.ErrNotExist):
+		path := k.own(conv)
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			// Not there (a first write, or removed under this daemon):
+			// written whatever was written before.
 			delete(k.written, conv)
 		}
 		data, err := json.Marshal(restoreRecord[T]{
@@ -352,17 +386,9 @@ func (k *restoreKeeper[T]) sync(released bool) {
 	}
 	for conv := range k.written {
 		if _, ok := snap[conv]; !ok {
-			k.removeOwn(conv)
+			_ = os.Remove(k.own(conv))
 			delete(k.written, conv)
 		}
-	}
-}
-
-// removeOwn removes a conversation's file if this daemon wrote it last.
-func (k *restoreKeeper[T]) removeOwn(conv string) {
-	path := filepath.Join(k.dir, conv+".json")
-	if rec, err := k.read(path); err == nil && rec.Owner.Token == k.token {
-		_ = os.Remove(path)
 	}
 }
 
@@ -407,11 +433,11 @@ func (d *Daemon) StartRestore(predecessor int) {
 	var ssh *restoreKeeper[sshterm.SavedConv]
 	var tabs *restoreKeeper[browser.SavedTabs]
 	if d.SSH != nil && d.SSHRestoreDir != "" {
-		ssh = newRestoreKeeper(d.SSHRestoreDir, d.SSH.Restorable, d.restoreSSHConv, mergeSSH)
+		ssh = newRestoreKeeper(d.SSHRestoreDir, d.SSH.Restorable, d.restoreSSHConv)
 		d.sshKeeper = ssh
 	}
 	if d.Browser != nil && d.BrowserRestoreDir != "" {
-		tabs = newRestoreKeeper(d.BrowserRestoreDir, d.browserRestorable, d.queueBrowserConv, mergeTabs)
+		tabs = newRestoreKeeper(d.BrowserRestoreDir, d.browserRestorable, d.queueBrowserConv)
 		d.browserKeeper = tabs
 	}
 	d.restoreMu.Unlock()
@@ -480,11 +506,6 @@ func (d *Daemon) restoreSSHConv(conv string, sc sshterm.SavedConv) {
 	}
 }
 
-func mergeSSH(ours, theirs sshterm.SavedConv) sshterm.SavedConv {
-	ours.Terminals = append(ours.Terminals, theirs.Terminals...)
-	return ours
-}
-
 func mergeTabs(ours, theirs browser.SavedTabs) browser.SavedTabs {
 	if len(ours.Tabs) == 0 {
 		return theirs
@@ -531,23 +552,26 @@ func (d *Daemon) queueBrowserConv(conv string, st browser.SavedTabs) {
 }
 
 // dropBrowserPending forgets every tab waiting to be opened: the setting
-// was turned off.
+// was turned off. The generation moves, so an open under way takes
+// nothing more off a list that is now another one.
 func (d *Daemon) dropBrowserPending() {
 	d.browserPendingMu.Lock()
 	d.browserPending = nil
+	d.browserGen++
 	d.browserPendingMu.Unlock()
 }
 
 // openBrowserPending opens a conversation's tabs taken from a restart,
 // one at a time, in their order, and puts the one that was in front in
-// front again. Each stays waiting until its tab is open, so a stop in the
-// middle keeps the rest. A tab a deny rule blocks, or whose address is
-// not one to open, is dropped; a browser that will not start leaves them
-// all waiting for the next time a window shows the panel.
+// front again. Each is read off the list as it is opened, so tabs queued
+// while this runs are opened too, and each stays on the list until its
+// tab is open, so a stop in the middle keeps the rest. A tab a deny rule
+// blocks, or whose address is not one to open, is dropped; a browser that
+// will not start leaves them all waiting for the next time a window shows
+// the panel.
 func (d *Daemon) openBrowserPending(conv string) {
 	d.browserPendingMu.Lock()
-	st, ok := d.browserPending[conv]
-	if !ok || d.browserOpening[conv] {
+	if d.browserOpening[conv] || len(d.browserPending[conv].Tabs) == 0 {
 		d.browserPendingMu.Unlock()
 		return
 	}
@@ -556,41 +580,57 @@ func (d *Daemon) openBrowserPending(conv string) {
 	}
 	d.browserOpening[conv] = true
 	d.browserPendingMu.Unlock()
-	defer func() {
-		d.browserPendingMu.Lock()
-		delete(d.browserOpening, conv)
-		d.browserPendingMu.Unlock()
-	}()
 
 	front := ""
-	for i, tab := range st.Tabs {
-		if !d.Loop.Config.BrowserLive() || !d.Loop.Config.BrowserRestoreLive() {
-			return
+	for {
+		on := d.Loop.Config.BrowserLive() && d.Loop.Config.BrowserRestoreLive()
+		d.browserPendingMu.Lock()
+		st := d.browserPending[conv]
+		if !on || len(st.Tabs) == 0 {
+			// Ended under the same lock that queues: a tab queued after
+			// this finds nothing opening, and starts another.
+			delete(d.browserOpening, conv)
+			d.browserPendingMu.Unlock()
+			break
+		}
+		tab, isFront, gen := st.Tabs[0], st.Active == 0, d.browserGen
+		d.browserPendingMu.Unlock()
+
+		if restoredTabBarrier != nil {
+			restoredTabBarrier(tab.URL)
 		}
 		id, err := d.openRestoredTab(conv, tab.URL)
 		if err != nil && id == "" && !errors.Is(err, browser.ErrBlocked) && browserReopenable(tab.URL) {
 			// No tab at all: the browser did not start, or went away.
 			fmt.Fprintf(os.Stderr, "browser restore, conversation %s: %v\n", conv, err)
+			d.browserPendingMu.Lock()
+			delete(d.browserOpening, conv)
+			d.browserPendingMu.Unlock()
 			return
 		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "browser restore, conversation %s, %s: %v\n", conv, tab.URL, err)
 		}
-		if i == st.Active && id != "" {
+		if isFront && id != "" {
 			front = id
 		}
 		d.browserPendingMu.Lock()
-		cur, ok := d.browserPending[conv]
-		if !ok || len(cur.Tabs) == 0 {
-			d.browserPendingMu.Unlock()
-			return
-		}
-		cur.Tabs = cur.Tabs[1:]
-		cur.Active = max(cur.Active-1, 0)
-		if len(cur.Tabs) == 0 {
-			delete(d.browserPending, conv)
-		} else {
-			d.browserPending[conv] = cur
+		if cur := d.browserPending[conv]; d.browserGen == gen && len(cur.Tabs) > 0 {
+			// The same list: nothing but this takes from its front, and
+			// what was queued since is behind it.
+			cur.Tabs = cur.Tabs[1:]
+			switch {
+			case isFront:
+				// Opened: none of the rest is the one in front (-1).
+				cur.Active = -1
+			case cur.Active > 0:
+				cur.Active--
+			}
+			if len(cur.Tabs) == 0 {
+				delete(d.browserPending, conv)
+			} else {
+				d.browserPending[conv] = cur
+			}
 		}
 		d.browserPendingMu.Unlock()
 	}
@@ -598,6 +638,10 @@ func (d *Daemon) openBrowserPending(conv string) {
 		_ = d.Browser.ActivateTab(conv, front)
 	}
 }
+
+// restoredTabBarrier is test-only. It runs as a restored tab is about to
+// be opened, after it was read off the list.
+var restoredTabBarrier func(url string)
 
 // browserStartWait is how long a restored tab waits for a browser that is
 // still starting, while a window shows the panel: a first start on a

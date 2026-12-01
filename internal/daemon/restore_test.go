@@ -2,10 +2,14 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -39,31 +43,87 @@ func restoreDaemon(t *testing.T, dir string) *Daemon {
 // sshRec is an SSH file.
 type sshRec = restoreRecord[sshterm.SavedConv]
 
-func readRecord(t *testing.T, dir, conv string) (sshRec, bool) {
+// recordFiles are the files written for conv, by any daemon.
+func recordFiles(t *testing.T, dir, conv string) []string {
 	t.Helper()
-	var rec sshRec
-	data, err := os.ReadFile(filepath.Join(dir, conv+".json"))
-	if err == nil {
-		err = json.Unmarshal(data, &rec)
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range entries {
+		if m := restoreRecordName.FindStringSubmatch(e.Name()); m != nil && m[1] == conv {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
 	}
-	if os.IsNotExist(err) {
-		return rec, false
+	return out
+}
+
+// readFile reads one file into rec.
+func readFile(t *testing.T, path string, rec any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, rec)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	return rec, true
 }
 
-func writeRecord(t *testing.T, dir, conv string, rec any) {
+// readOne reads conv's one file into rec; false when there is none, or
+// it went between the listing and the read (the keeper removed it).
+func readOne(t *testing.T, dir, conv string, rec any) bool {
+	t.Helper()
+	files := recordFiles(t, dir, conv)
+	if len(files) == 0 {
+		return false
+	}
+	if len(files) > 1 {
+		t.Fatalf("%d files for %s: %v", len(files), conv, files)
+	}
+	data, err := os.ReadFile(files[0])
+	if os.IsNotExist(err) {
+		return false
+	}
+	if err == nil {
+		err = json.Unmarshal(data, rec)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return true
+}
+
+// readRecord is conv's one file; false when there is none.
+func readRecord(t *testing.T, dir, conv string) (sshRec, bool) {
+	t.Helper()
+	var rec sshRec
+	ok := readOne(t, dir, conv, &rec)
+	return rec, ok
+}
+
+// fileToken is the token in the name of a file a test writes for owner
+// token tok: tok itself when it can be one, a hash of it otherwise.
+func fileToken(tok string) string {
+	if regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(tok) {
+		return tok
+	}
+	sum := sha256.Sum256([]byte("token " + tok))
+	return hex.EncodeToString(sum[:8])
+}
+
+// writeRecord writes rec as its owner would have, and returns its path.
+func writeRecord(t *testing.T, dir, conv string, rec any) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(rec)
-	if err := os.WriteFile(filepath.Join(dir, conv+".json"), data, 0o600); err != nil {
+	var owner struct{ Owner restoreOwner }
+	json.Unmarshal(data, &owner)
+	path := filepath.Join(dir, conv+"."+fileToken(owner.Owner.Token)+".json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return path
 }
 
 // goneProcess is the pid of a process that has exited.
@@ -113,7 +173,11 @@ func TestTheTerminalsAreKeptOnDiskWhileTheDaemonRuns(t *testing.T) {
 	if rec.Owner.PID != os.Getpid() || rec.Owner.Released || len(rec.State.Terminals) != 1 || rec.State.Terminals[0].ID != term.ID {
 		t.Fatalf("record %+v", rec)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "s1.json")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+	files := recordFiles(t, dir, "s1")
+	if len(files) != 1 || filepath.Base(files[0]) != "s1."+d.sshKeeper.token+".json" {
+		t.Fatalf("files %v", files)
+	}
+	if info, err := os.Stat(files[0]); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v %v", info.Mode(), err)
 	}
 	// Closed, the conversation has none left, and its file goes.
@@ -225,25 +289,31 @@ func TestAStartTakesWhatAnotherStartLeftHalfTaken(t *testing.T) {
 	fastRestoreKeeping(t)
 	dir := filepath.Join(t.TempDir(), "restore")
 	addr := silentServer(t)
-	writeRecord(t, dir, "s1", sshRec{Owner: restoreOwner{PID: goneProcess(t)}, State: savedOne(addr)})
-	taken := filepath.Join(dir, "s1.json"+restoreTakenSuffix+"deadbeef")
-	if err := os.Rename(filepath.Join(dir, "s1.json"), taken); err != nil {
+	path := writeRecord(t, dir, "s1", sshRec{Owner: restoreOwner{PID: goneProcess(t), Token: "crashed"}, State: savedOne(addr)})
+	// Taken by a start that is still running, however old the file: left
+	// alone. The time is the file's own, which a rename keeps.
+	live := fmt.Sprintf("%s.taken.%d.%s", path, liveProcess(t), fileToken("taker"))
+	if err := os.Rename(path, live); err != nil {
 		t.Fatal(err)
 	}
-	// A moment ago it is a start still at work, and left alone.
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(live, old, old)
 	d := restoreDaemon(t, dir)
 	d.StartRestore(0)
 	if len(d.SSH.List("s1")) != 0 {
-		t.Fatal("took a file another start is reading")
+		t.Fatal("took a file another running start is reading")
 	}
-	old := time.Now().Add(-2 * time.Minute)
-	os.Chtimes(taken, old, old)
+	// Its taker gone, it is taken.
+	dead := fmt.Sprintf("%s.taken.%d.%s", path, goneProcess(t), fileToken("taker"))
+	if err := os.Rename(live, dead); err != nil {
+		t.Fatal(err)
+	}
 	next := restoreDaemon(t, dir)
 	next.StartRestore(0)
 	if len(next.SSH.List("s1")) != 1 {
 		t.Fatal("not restored")
 	}
-	if _, err := os.Stat(taken); !os.IsNotExist(err) {
+	if _, err := os.Stat(dead); !os.IsNotExist(err) {
 		t.Fatalf("left behind: %v", err)
 	}
 }
@@ -251,11 +321,11 @@ func TestAStartTakesWhatAnotherStartLeftHalfTaken(t *testing.T) {
 func TestAnUnreadableFileIsDropped(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "restore")
 	os.MkdirAll(dir, 0o700)
-	os.WriteFile(filepath.Join(dir, "s1.json"), []byte("{not json"), 0o600)
+	os.WriteFile(filepath.Join(dir, "s1.0123456789abcdef.json"), []byte("{not json"), 0o600)
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("left alone"), 0o600)
 	d := restoreDaemon(t, dir)
 	d.StartRestore(0)
-	if _, err := os.Stat(filepath.Join(dir, "s1.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "s1.0123456789abcdef.json")); !os.IsNotExist(err) {
 		t.Fatalf("still there: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "notes.txt")); err != nil {
@@ -431,29 +501,34 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// A conversation this daemon has terminals in, whose file another daemon
-// released: the other daemon's terminals are opened here, not written
-// over.
-func TestARunningDaemonTakesAReleasedFileBeforeWritingOverIt(t *testing.T) {
+// Two daemons with terminals in one conversation each keep their own
+// file: neither writes over the other's, and a running daemon takes no
+// file while it runs. From the v0.185.0 review, where one file per
+// conversation let a successor write over its draining predecessor's.
+func TestARunningDaemonNeverWritesOverAnotherDaemonsFile(t *testing.T) {
 	fastRestoreKeeping(t)
 	dir := filepath.Join(t.TempDir(), "restore")
 	addr := silentServer(t)
 	d := restoreDaemon(t, dir)
 	d.StartRestore(0)
+	other := writeRecord(t, dir, "s1", sshRec{Owner: restoreOwner{PID: liveProcess(t), Token: "other"}, State: savedOne(addr)})
+	before, _ := os.ReadFile(other)
 	if _, err := d.SSH.Open("s1", "me@"+addr, sshterm.ByPerson); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "written", func() bool { _, ok := readRecord(t, dir, "s1"); return ok })
-	writeRecord(t, dir, "s1", sshRec{Owner: restoreOwner{PID: 1, Token: "other", Released: true}, State: savedOne(addr)})
-	waitUntil(t, "the other daemon's terminal opened here", func() bool { return len(d.SSH.List("s1")) == 2 })
-	waitUntil(t, "both written as this daemon's", func() bool {
-		rec, ok := readRecord(t, dir, "s1")
-		return ok && rec.Owner.Token == d.sshKeeper.token && len(rec.State.Terminals) == 2
-	})
+	waitUntil(t, "both files there", func() bool { return len(recordFiles(t, dir, "s1")) == 2 })
+	time.Sleep(5 * restoreKeepEvery)
+	if after, err := os.ReadFile(other); err != nil || string(after) != string(before) {
+		t.Fatalf("the other daemon's file changed: %v\n%s", err, after)
+	}
+	if n := len(d.SSH.List("s1")); n != 1 {
+		t.Fatalf("%d terminals: a running daemon took a file", n)
+	}
 }
 
-// At its stop, the same file is written with both daemons' terminals.
-func TestAStopKeepsAReleasedFileItWritesOver(t *testing.T) {
+// At its stop, this daemon's file is released beside the other's, and the
+// next start restores both.
+func TestAStopLeavesAnotherDaemonsFileAndTheNextStartTakesBoth(t *testing.T) {
 	fastRestoreKeeping(t)
 	dir := filepath.Join(t.TempDir(), "restore")
 	addr := silentServer(t)
@@ -462,13 +537,23 @@ func TestAStopKeepsAReleasedFileItWritesOver(t *testing.T) {
 	if _, err := d.SSH.Open("s1", "me@"+addr, sshterm.ByPerson); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "written", func() bool { _, ok := readRecord(t, dir, "s1"); return ok })
-	d.sshKeeper.mu.Lock()
 	writeRecord(t, dir, "s1", sshRec{Owner: restoreOwner{PID: 1, Token: "other", Released: true}, State: savedOne(addr)})
-	d.sshKeeper.mu.Unlock()
 	d.ReleaseRestore()
-	rec, ok := readRecord(t, dir, "s1")
-	if !ok || !rec.Owner.Released || len(rec.State.Terminals) != 2 {
-		t.Fatalf("record %+v %v", rec, ok)
+	d.SSH.CloseAll("stopped", true)
+	files := recordFiles(t, dir, "s1")
+	if len(files) != 2 {
+		t.Fatalf("files %v", files)
+	}
+	for _, f := range files {
+		var rec sshRec
+		readFile(t, f, &rec)
+		if !rec.Owner.Released || len(rec.State.Terminals) != 1 {
+			t.Fatalf("%s: %+v", f, rec)
+		}
+	}
+	next := restoreDaemon(t, dir)
+	next.StartRestore(0)
+	if n := len(next.SSH.List("s1")); n != 2 {
+		t.Fatalf("%d restored, want both", n)
 	}
 }

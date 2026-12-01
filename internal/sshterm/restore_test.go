@@ -345,3 +345,19 @@ func TestReconnectingARestoreThatNeverConnectedGoesBack(t *testing.T) {
 		t.Fatalf("info %+v", i)
 	}
 }
+
+// A W mark and the D mark after it, split across two reads anywhere: both
+// are read whole, the directory as it was. From the v0.185.0 review.
+func TestAWMarkSplitAcrossReadsIsReadWhole(t *testing.T) {
+	const nonce = "n9"
+	dir := "/home/me/개발"
+	full := "first\r\n\x1b]133;W;" + hex.EncodeToString([]byte(dir)) + ";lc=" + nonce + "\x07second\r\n" +
+		"\x1b]133;D;0;lc=" + nonce + "\x07"
+	for at := 1; at < len(full); at++ {
+		s := markScanner{nonce: nonce}
+		evs := append(s.feed([]byte(full[:at])), s.feed([]byte(full[at:]))...)
+		if len(evs) != 2 || evs[0].kind != 'W' || evs[0].dir != dir || evs[1].kind != 'D' {
+			t.Fatalf("split at %d: %+v", at, evs)
+		}
+	}
+}

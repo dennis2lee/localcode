@@ -3175,9 +3175,9 @@ Both:
 
 | Item | Behavior |
 |---|---|
-| When it is written | While localcode runs, one file per conversation (mode 0600) in `~/.localcode/restore/ssh` and `~/.localcode/restore/browser`, rewritten within a second of a change. Kept current rather than written at the end, so a stop that runs nothing (a crash, a quit from the Dock, a terminal tab closed under the TUI) still leaves it. A clean stop writes it once more. The SSH file holds each terminal's target, id, opener, the subject a permission question approved, and the directory; the browser file, each tab's address. Neither holds a password, a passphrase, a key or a cookie. |
+| When it is written | While localcode runs, one file per conversation (mode 0600) in `~/.localcode/restore/ssh` and `~/.localcode/restore/browser`, named for the localcode that wrote it, rewritten within a second of a change. Kept current rather than written at the end, so a stop that runs nothing (a crash, a quit from the Dock, a terminal tab closed under the TUI) still leaves it. A clean stop writes it once more. The SSH file holds each terminal's target, id, opener, the subject a permission question approved, and the directory; the browser file, each tab's address. Neither holds a password, a passphrase, a key or a cookie. |
 | When it is read | When localcode begins serving. Dropped instead of restored: a conversation that was archived or deleted, and everything of a kind when it, or its restore setting, is off at that start. |
-| Two localcodes at once | Each file names the process that wrote it. A start takes only files no running localcode holds. |
+| Two localcodes at once | Each writes its own files, which name the process that wrote them, so neither writes over the other's. A start takes only files no running localcode holds, and a file one start is taking is not taken by another. |
 | `/update` | The old version keeps its connections and tabs while its turns finish, since a turn may be working in one, then hands them over: the new version opens them again. Until then the new version's panels do not show them. |
 | Turning one off | Removes what this localcode has kept of that kind. Nothing of it is opened again at the next start. |
 

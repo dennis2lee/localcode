@@ -2,11 +2,9 @@ package daemon
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -33,17 +31,8 @@ func pageSite(t *testing.T) string {
 func readTabs(t *testing.T, dir, conv string) (tabsRec, bool) {
 	t.Helper()
 	var rec tabsRec
-	data, err := os.ReadFile(filepath.Join(dir, conv+".json"))
-	if os.IsNotExist(err) {
-		return rec, false
-	}
-	if err == nil {
-		err = json.Unmarshal(data, &rec)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rec, true
+	ok := readOne(t, dir, conv, &rec)
+	return rec, ok
 }
 
 func TestRestoredBrowserTabsWaitForAWindowAndThenOpen(t *testing.T) {
