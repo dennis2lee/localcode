@@ -877,6 +877,14 @@ Ordinary tool prompts provide the following choices. Workspace-boundary prompts 
 
 The Web UI shows the same four as buttons: Deny, Allow for session, Always allow, Allow once.
 
+Identical requests waiting at once take one answer. An `Orchestrate` fanout runs up to four agents at once, each in a session of its own, and four of them can ask to run the same line. Both clients show one request at a time, the oldest first, with the count of the others.
+
+* **Identical** means the same tool, the same text shown, the same rule a grant would write, and for a boundary prompt the same directory and workspace. The daemon puts a key with these in each request. Which agent asked is not part of it.
+* **TUI:** while identical requests wait behind the one on screen, a line under the keys names the upper-case keys and the count, for example `Y N S A: the same answer for this and the 3 identical requests waiting`. `Y`, `N`, `S`, `A` and, on a boundary prompt, `D` give that answer to the one on screen and to each identical one. With none waiting, an upper-case letter is an ordinary letter.
+* **Web UI:** the dialog shows **Give the same answer to the 3 identical requests waiting** with a check box. Checked, the button pressed answers each of them. The box is unchecked each time a request comes up.
+* Each request is answered by its own id, as if it had been answered on its own. "Allow for session" is granted to each asking session, not to the conversation that shows them. An answer that fails puts that request back.
+* Only requests already waiting are answered. One that arrives after the answer is asked as usual.
+
 An answer given to a background task's mirrored question belongs to the task, not to the conversation you answered it in: "allow for session" and the directory answers leave your conversation ungranted, so it asks again for the same command. "Always allow" is the exception, since its config.json rule covers every session. Stopping or finishing the conversation's turn leaves such a question on screen in both clients, since the task goes on and still waits on it.
 
 For `bash`, session and permanent grants generalize the first word. Approving `npm test` grants `npm *`. Two families are the exception and grant the exact command instead: interpreters and shells, and privilege or destructive commands. See [Fine grained permission rules](#fine-grained-permission-rules). File and MCP grants use the exact subject. A subject that contains `*` or `?` is stored as a literal rule, so it does not match other subjects. The prompt shows the resulting pattern.
@@ -1272,7 +1280,7 @@ Common to the TUI and Web UI:
 | Cancel the running turn | **Esc**, in either client |
 | Recall a previous prompt | **Up** and **Down**, in either client |
 | Jump between your own prompts | **Alt+Up** and **Alt+Down**, Web UI only. Puts the previous or next prompt of yours at the top of the view, with its answer below, and marks where it landed. From the end of the conversation the first Alt+Up goes to the newest prompt; from inside a turn, to that turn's prompt. A turn near the end that cannot reach the top still counts as landed, so the next press moves on. Alt+Down past the newest prompt returns to the end and follows the output again; at the end, following, it does nothing. Sending a prompt starts the walk again from the newest. A long or re-opened conversation shows only its end: Alt+Up past the oldest prompt shown loads the whole conversation and lands on the prompt before it, or stays on that prompt when it was the first. After a jump, a reply arriving below does not move the view until you scroll, send, or return to the end. It does not touch what is in the prompt box, which is what plain Up and Down are for. The TUI marks turns the same way but has no key for this. |
-| Find a word in the conversation | **Ctrl+F**, or **Cmd+F**, Web UI and desktop window. See [Finding a word in the conversation](#finding-a-word-in-the-conversation) |
+| Find a word in the conversation | **Ctrl+F** in either client, or **Cmd+F** in the Web UI and desktop window. See [Finding a word in the conversation](#finding-a-word-in-the-conversation) |
 | Switch agent | **Tab** for the next, in either client. **Shift+Tab** for the previous, Web UI only. |
 | Quit the TUI | **Ctrl+C** on an empty prompt, or type `exit`, `quit`, `:q`, `/exit`, `/quit` or `/q`. With something typed, the first Ctrl+C clears the line the way a shell prompt does and the second leaves, so the key that stops things does not also throw away a half-written message. |
 | Let go of a sub-agent | **Ctrl+B**, TUI only, while a turn is waiting on one. The turn carries on without its answer and the sub-agent keeps working. During a debate it lets go of every reviewer still reading, and the debate ends; **Esc** is the other answer to the same moment and throws the work away. |
@@ -1680,6 +1688,14 @@ The TUI shows no times on turn boundaries, so `/timestamps` does not affect the 
 
 The time goes on the turn boundary rather than on every line. A transcript is read as a conversation, and a column of times down the side of one is noise until the question is "when did this happen" — which is the question the switch exists for.
 
+A finished `edit` or `write_file` shows what it changed, as removed lines (`- `) and added lines (`+ `), with one unchanged line around each change. The Web UI draws it in the tool's card, folded, up to 100 lines. The TUI draws up to 20 lines in the transcript, and says how many more there are.
+
+| Call | What is shown |
+|---|---|
+| `edit` | The replaced text and the new text, from the call's own arguments |
+| `write_file` that created a file | Every line, as added. Only under Smart Agent, whose result says the file was created. |
+| `write_file` that replaced a file | Since v0.184.0, the lines that changed. The file's old text is recorded beside the result, matched line by line against the new one, and a run of unchanged lines between two changes is shown as its count (`⋯ 12 unchanged lines`). The old text is recorded only for a file of text of at most 64 KiB, and either side over 400 lines shows no diff. It goes to the clients and the session log, never to the model. |
+
 ### Replies in the terminal
 
 The TUI draws the model's replies as markdown: CommonMark, with GitHub's tables, strikethrough, task lists and bare links. The drawing exists only on the screen. The reply is kept as the model wrote it, so `/export` and the session log hold the markdown.
@@ -1738,7 +1754,7 @@ Permission rules answer "which tool, on which path". They say nothing about dest
 
 ### What a session log holds, and who can read it
 
-A session's log is the conversation: every prompt, every reply, every tool result, and a Muse model's reasoning blocks while `fold_thinking` is on. Compaction adds one more — the summary is recorded in full so a restart can rebuild the model's history from it, which means a condensed copy of everything above it lives in a single event.
+A session's log is the conversation: every prompt, every reply, every tool result, and a Muse model's reasoning blocks while `fold_thinking` is on. Since v0.184.0 it also holds what a file held before a `write_file` replaced it, when that was text of at most 64 KiB, for the clients' diff. The model is not sent that text. Compaction adds one more — the summary is recorded in full so a restart can rebuild the model's history from it, which means a condensed copy of everything above it lives in a single event.
 
 Logs are written `0600` in a `0700` directory under `~/.localcode/sessions`, so on a shared machine no other account can read them. Opening a store also narrows a directory and the `.jsonl` and `.meta.json` files already in it, because a directory keeps the mode it was created with and every conversation written before this was `0644` in a `0755` directory. Files the store does not write are left alone. Narrowing is best effort: a store that refused to open over a permission it could not change would be a worse answer than one whose modes are as they were.
 
@@ -1859,7 +1875,7 @@ Four more daemon commands act on the running install:
 |---|---|
 | `/update` | Installs the newest release and moves this daemon onto it without restarting what you are looking at: the new version takes the address, this one finishes whatever is running, and the next message goes to the new one. In the desktop window the page reloads onto the new version and the window stays open. See [Handing over](#handing-over). Where a handoff is not available, a daemon reached over `--server`, it installs through the platform's installer or restarts instead, and refuses while anything is running anywhere on this daemon, naming what it found. The download is checked against the release's SHA-256 before it is run. |
 | `/llm-doctor` | For a muse or gemma on an OpenAI-compatible server: what the server reports about itself, four canaries sent twice, and what differs from the baseline kept with `/llm-doctor baseline`. See [`/llm-doctor`](#llm-doctor). |
-| `/reset-mcp` | Stops the MCP servers, re-reads their configuration from config.json, reconnects, and swaps the tools. A server removed from the file takes its tools with it; one added while the daemon runs connects. The status indicator follows. |
+| `/reset-mcp [server]` | Stops the MCP servers, re-reads their configuration from config.json, reconnects, and swaps the tools. A server removed from the file takes its tools with it; one added while the daemon runs connects. The status indicator follows. With a server's name, reconnects that server alone with the configuration it is running, lists its tools again and replaces them, and leaves the other servers connected. The reply says whether it came up, and why not. An edited config.json is read only by the form with no name. |
 | `/reset-skills` | Reloads skills and custom commands from disk, against the live workspace. A skill or command installed or edited mid-run applies immediately, and the name completes like any other. |
 
 ### Other local commands
@@ -2041,6 +2057,8 @@ Provider token usage is recorded as a `usage` event at turn end. Bedrock, Anthro
 
 The event includes input and output tokens, the cached prompt and its split into cache read and cache write, context limit, percentage used, and tokens per second. The context limit uses [internal/modelinfo](../internal/modelinfo/modelinfo.go), with a 128000-token default for unknown models. Both clients use this event for their status bars.
 
+Both clients draw a bar beside the percentage: ten cells in the TUI, a 48-pixel bar in the Web UI since v0.184.0. The bar's scale is the whole window, 0 to 100%. Auto-compaction at its default of 50% happens when the bar is half full. The bar takes the line's colour: amber past 70% and red past 90%. A percentage over 100 fills the bar and is shown as reported.
+
 The percentage counts the whole prompt the provider read, including the part it served from its prompt cache, and the reply, which the next request carries. Anthropic, Bedrock, and an OpenAI-compatible server that sends `prompt_tokens_details.cached_tokens` report the cached part apart from `input_tokens`, which covers only what was counted fresh, and `input_tokens` stays that figure because it is what was billed at the full rate. The event carries the cached part as `cached_input_tokens`, and `measured`, the daemon's own character-based estimate of the same messages, so a session restored from its log can size its next request the same way a live one does.
 
 The next request is sized against what the conversation holds now: the provider's count for the messages it covered, plus an estimate of anything appended since, such as a tool result. Replacing the history (a compaction, `/clear`, a rewind, a debate's collapse) drops the count, and the next request is sized from the estimate until the server reports again.
@@ -2195,7 +2213,7 @@ The current agent appears in the header selector and [status bar](#status-bar-un
 |---|---|
 | Background tasks | Live status of subtasks started by the `Task` tool or the background task API. Each row has a **delete** button, and **delete all tasks** under the rows removes every row. See [Deleting background tasks](#deleting-background-tasks). |
 | Scheduled tasks | Prompts booked for later in this conversation. See [Scheduled tasks](#scheduled-tasks). |
-| MCP servers | Every configured server that is not switched off, from `GET /api/mcp-servers`. Each row has a light: green for connected, blinking green for degraded, grey for disconnected. The row's tooltip names the status and the last error. **reconnect all** under the rows asks first, then sends `/reset-mcp`, which reconnects every server for every conversation on the daemon. |
+| MCP servers | Every configured server that is not switched off, from `GET /api/mcp-servers`. Each row has a light: green for connected, blinking green for degraded, grey for disconnected. The row's tooltip names the status and the last error. A degraded or disconnected row has a **retry** button, which sends `/reset-mcp <server>` without asking: that server alone is reconnected. **reconnect all** under the rows asks first, then sends `/reset-mcp`, which reconnects every server for every conversation on the daemon. |
 
 #### Deleting background tasks
 
@@ -2375,6 +2393,17 @@ Backwards because that is what a find in a conversation is usually for: where a 
 | While a turn is running | A reply is redrawn as it arrives, which takes the marks inside it with it. The count is made right again when the turn ends, and by moving to the next match. |
 | Switching conversation | Closes the bar. The matches were in the conversation you left. |
 | This conversation only | Not across sessions. |
+
+**The TUI** has the same find on **Ctrl+F** since v0.184.0. It opens a line under the prompt box, `find: <word>  3 of 12`, and what you type goes there, not to the prompt box.
+
+| | |
+|---|---|
+| Keys | **Enter** or **Up** for older, **Down** for newer, round at either end. **Backspace** edits the word. **Esc** or **Ctrl+C** closes the find and takes the marks with it. **PgUp**, **PgDn** and **Shift+Up**/**Down** still scroll. |
+| Marks | Every match underlined, the current one in reverse video. A match off screen is scrolled to, a third of the way down. |
+| What is searched | The transcript as it is drawn at the terminal's width, case ignored. A word the width breaks across two rows is not found. Folded reasoning is not searched until **Ctrl+O** opens it. |
+| While a turn is running | The matches follow the reply as it arrives, and the current one stays where it was. |
+| When it closes | A permission prompt or a question from the model closes it, so their letters are not taken for the word. It does not open while one is on screen. Switching conversation closes it. |
+| Not `/` | The key first proposed for this was `/`. Every slash command starts with `/` on an empty prompt, so a find on that key would take the first character of each one. |
 
 ### Model output renders as markdown
 
@@ -3947,7 +3976,7 @@ Development builds reporting `dev` are not offered updates.
 ## Known limitations
 
 * Long sessions initially load recent events. Use **Load the whole conversation** for the full transcript.
-* If an MCP server dies, the next tool call tries once to bring it back. If that fails, later calls to that server keep failing until `/reset-mcp`; nothing retries on its own, and the health poller does not re-dial a server it has given up on. `/reset-mcp` reconnects every server, so it affects every conversation.
+* If an MCP server dies, the next tool call tries once to bring it back. If that fails, later calls to that server keep failing until `/reset-mcp <server>` or `/reset-mcp`; nothing retries on its own, and the health poller does not re-dial a server it has given up on. `/reset-mcp <server>` reconnects that server alone. `/reset-mcp` reconnects every server, so it affects every conversation.
 * There is no auth token. Anyone who can reach the `--listen` address gets the entire API, shell execution included. Expose it only over loopback plus an SSH tunnel. Requests a web page could make are refused (see [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel)), but a program on the machine is not a web page.
 * On Windows, unless [`shell`](#naming-the-shell) names a program, shell execution resolves to `sh` on PATH, then Git for Windows' `bash.exe` at its usual install paths, then `cmd /c`. Under the `cmd` fallback, bash-only syntax does not work; the bash tool tells the model so in its description. Installing Git for Windows gives the full POSIX behavior.
 * There is no desktop window on Linux. It links a native webview through CGo, which on Linux means WebKitGTK and a build per distribution; the daemon, the TUI, and the Web UI in a browser all work there. The `.deb` and the Linux tarballs carry the `localcode` binary only.

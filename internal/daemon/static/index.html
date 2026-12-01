@@ -440,8 +440,9 @@
       The reconnect control. One button for the whole panel, under the
       rows, because that is what it acts on: /reset-mcp stops every
       server and deregisters every mcp__ tool for every conversation on
-      this machine, then reconnects. A button on each row would say
-      "retry this server" and do something else entirely.
+      this machine, then reconnects. A server that is not working has a
+      retry button on its own row, which sends /reset-mcp <server> and
+      touches that server alone.
     -->
     <div class="side-section">
       <h2>MCP servers</h2>
@@ -1087,6 +1088,11 @@
          ordinary write and nothing on screen says the file is somewhere
          else. Hidden for every other kind of request. -->
     <p class="note warn" id="permission-outside" hidden></p>
+    <!-- Shown while requests identical to this one wait behind it: an
+         orchestration fanout runs four units at once, each asking for
+         itself. Off each time a request comes up, so a checked box never
+         carries over to a question nobody chose it for. -->
+    <label class="note" id="permission-alike" hidden><input type="checkbox" id="permission-alike-check"> <span id="permission-alike-text"></span></label>
     <div class="actions">
       <button class="deny" id="permission-deny">Deny</button>
       <button id="permission-allow-session" title="don't ask again this session">Allow for session</button>

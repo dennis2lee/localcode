@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"log"
@@ -278,6 +279,7 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 		// task it is also the conversation that spawned it, since nothing
 		// streams a task's own log.
 		where := b.audience(sessionID)
+		alike := alikeKey(toolName, subject, description, rule.Match, ask)
 
 		b.mu.Lock()
 		b.counter++
@@ -306,6 +308,9 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 			"can_always": b.ConfigPath != "" && !ask.Once,
 			// Only this use can be approved: clients offer allow and deny.
 			"once": ask.Once,
+			// Equal for requests that say and grant the same thing, so a
+			// client can offer one answer for all of them. See alikeKey.
+			"alike": alike,
 		}
 		if config.IsShellTool(toolName) {
 			// The line itself is granted too (see lineKey), so a restart
@@ -336,6 +341,10 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 				"can_always":   b.ConfigPath != "" && !ask.Once,
 				"once":         ask.Once,
 				"task_session": sessionID,
+				// The asking copy's key, not one of the prefixed text: four
+				// tasks asking the same thing are alike in the conversation
+				// that shows all four.
+				"alike": alike,
 			}))
 		}
 
@@ -503,6 +512,25 @@ func (b *PermissionBroker) audience(sessionID string) audience {
 		}
 	}
 	return a
+}
+
+// alikeKey is the same for two requests when a person answering one has
+// read and would grant exactly what the other asks: the tool, the subject
+// a grant is matched against, the text shown, the rule "for this session"
+// and "always" would grant, and for a boundary question the place. The
+// asking session is not in it. An orchestration fanout runs its units in
+// sessions of their own, each asking for itself, and four units asking
+// to run the same line are the case this exists for (IMPROVEMENTS item
+// 36). A client offers one answer for the requests on its screen whose
+// keys match, and sends that answer to each by id, so nothing is answered
+// that the client was not shown and the daemon checks each as it would a
+// single answer.
+func alikeKey(tool, subject, description, rule string, ask tools.Ask) string {
+	h := sha256.New()
+	for _, f := range []string{tool, subject, description, rule, ask.Outside.String(), ask.Dir, ask.Workspace, fmt.Sprint(ask.Once)} {
+		fmt.Fprintf(h, "%d:%s\x00", len(f), f)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // grantKey namespaces a remembered approval by tool, so allowing the bash

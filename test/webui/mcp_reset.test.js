@@ -91,3 +91,62 @@ test('a refused reset is reported', async () => {
   assert.equal(app.callsTo('POST', '/api/sessions/sess-1/messages').length, 1);
   assert.match(app.transcript(), /could not reset MCP servers/);
 });
+
+// A server that is not working has a retry of its own, which sends
+// "/reset-mcp <server>": that server alone is reconnected, and the others
+// stay connected. A connected row has none, since a retry closes the
+// session every conversation is calling through.
+const rowButtons = (app) => app.el('mcp-servers').children
+  .map((row) => row.children.find((c) => c.tagName === 'BUTTON'));
+
+test('only a server that is not working has a retry button, and it names the server', async () => {
+  const app = await load({
+    routes: {
+      'GET /api/mcp-servers': [
+        { name: 'docs', status: 'connected' },
+        { name: 'filesystem', status: 'disconnected', detail: 'connection refused' },
+        { name: 'github', status: 'degraded', detail: 'timeout' },
+      ],
+    },
+  });
+  await app.settle();
+  const buttons = rowButtons(app);
+  assert.equal(buttons.length, 3);
+  assert.equal(buttons[0], undefined, 'a connected server offers a retry');
+  for (const [i, name] of [[1, 'filesystem'], [2, 'github']]) {
+    assert.ok(buttons[i], `${name} has no retry`);
+    assert.equal(buttons[i].textContent, 'retry');
+    assert.match(buttons[i].title, new RegExp(`/reset-mcp ${name}`));
+    assert.match(buttons[i].title, /other servers stay connected/);
+  }
+});
+
+test('a row\'s retry sends /reset-mcp with that server\'s name, with no confirmation', async () => {
+  const app = await load({
+    routes: {
+      'GET /api/mcp-servers': [
+        { name: 'docs', status: 'connected' },
+        { name: 'filesystem', status: 'disconnected', detail: 'connection refused' },
+      ],
+    },
+  });
+  await app.settle();
+  rowButtons(app)[1].click();
+  await app.settle();
+  const posts = app.callsTo('POST', '/api/sessions/sess-1/messages');
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0].body, { text: '/reset-mcp filesystem' });
+});
+
+test('a refused retry is reported with the server\'s name', async () => {
+  const app = await load({
+    routes: {
+      'GET /api/mcp-servers': [{ name: 'filesystem', status: 'disconnected' }],
+      'POST /api/sessions/*/messages': { status: 500, body: { error: 'turn in progress' } },
+    },
+  });
+  await app.settle();
+  rowButtons(app)[0].click();
+  await app.settle();
+  assert.match(app.transcript(), /could not retry MCP server filesystem/);
+});

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -86,7 +87,7 @@ func TestNoDiffWhenThereIsNothingToShow(t *testing.T) {
 			"▸ edit", "- a",
 		},
 		{
-			"a replaced file keeps its old text off the wire",
+			"a replaced file whose old text was not carried",
 			"write_file", `{"path":"o.go","content":"package main\n"}`,
 			"replaced o.go entirely: it had 340 line(s), it now has 1 (13 bytes). Everything the file previously held is gone.", false,
 			"▸ write_file", "+ package main",
@@ -215,5 +216,90 @@ func TestTwoEditsInFlightKeepTheirOwnInputs(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("transcript = %q, want it to hold %q", got, want)
 		}
+	}
+}
+
+// Since v0.184.0 a replaced file's old text rides on the tool.end event
+// as "before", and the transcript diffs the two files line by line: the
+// lines that changed, one shared line around each, and the shared lines
+// between two changes as a count.
+func TestAReplacedFileShowsTheLinesThatChanged(t *testing.T) {
+	m := newTestModel()
+	old := "package main\n\nfunc a() {}\nline 4\nline 5\nline 6\nline 7\nfunc b() {}\n"
+	now := "package main\n\nfunc a() int { return 1 }\nline 4\nline 5\nline 6\nline 7\nfunc b() int { return 2 }\n"
+	input, _ := json.Marshal(map[string]string{"path": "m.go", "content": now})
+	m.applyEvent(events.Event{Type: events.TypeToolStart, Data: map[string]any{
+		"tool_use_id": "w1", "name": "write_file", "input": string(input),
+	}})
+	m.applyEvent(events.Event{Type: events.TypeToolEnd, Data: map[string]any{
+		"tool_use_id": "w1", "content": "wrote 70 bytes to m.go", "is_error": false, "before": old,
+	}})
+	want := strings.Join([]string{
+		"  ",
+		"- func a() {}",
+		"+ func a() int { return 1 }",
+		"  line 4",
+		"⋯ 2 unchanged lines",
+		"  line 7",
+		"- func b() {}",
+		"+ func b() int { return 2 }",
+		"  ",
+	}, "\n")
+	if got := m.transcriptText(); !strings.Contains(got, want) {
+		t.Errorf("transcript = %q, want the file diff:\n%s", got, want)
+	}
+}
+
+// The terminal's file diff is the Web UI's: the same rows for the same
+// two texts, the same bound, and nothing for no change.
+func TestDiffFileLinesMatchesLinesAcrossARewrite(t *testing.T) {
+	kinds := func(rows []toolDiffLine) string {
+		var k []string
+		for _, r := range rows {
+			k = append(k, r.kind)
+		}
+		return strings.Join(k, ",")
+	}
+	if got := kinds(diffFileLines("a\nb\nc\nd", "a\nc\nd\nb")); got != "ctx,del,ctx,ctx,add" {
+		t.Errorf("a moved line diffs as %s", got)
+	}
+	var many, changed []string
+	for i := range 30 {
+		many = append(many, fmt.Sprintf("l%d", i))
+		switch i {
+		case 10:
+			changed = append(changed, "X")
+		case 11:
+			changed = append(changed, "Y")
+		default:
+			changed = append(changed, fmt.Sprintf("l%d", i))
+		}
+	}
+	var texts []string
+	for _, r := range diffFileLines(strings.Join(many, "\n"), strings.Join(changed, "\n")) {
+		texts = append(texts, r.text)
+	}
+	if got := strings.Join(texts, ","); got != "l9,l10,l11,X,Y,l12" {
+		t.Errorf("the shared lines outside the change were kept: %s", got)
+	}
+	if rows := diffFileLines("same\n", "same\n"); rows != nil {
+		t.Errorf("no change gave rows %v", rows)
+	}
+	long := strings.Repeat("x\n", fileDiffMaxLines)
+	if rows := diffFileLines(long, "x"); rows != nil {
+		t.Errorf("a file past %d lines was diffed", fileDiffMaxLines)
+	}
+	if rows := diffFileLines(strings.Repeat("x\n", fileDiffMaxLines-1), "y"); rows == nil {
+		t.Errorf("a file of %d lines was not diffed", fileDiffMaxLines)
+	}
+	// One shared line between two kept ones is shown rather than
+	// counted, and two are counted.
+	one := diffFileLines("a\nb\nc\nd\ne", "A\nb\nc\nd\nE")
+	if got := kinds(one); got != "del,add,ctx,ctx,ctx,del,add" {
+		t.Errorf("one shared line between two changes: %+v", one)
+	}
+	two := diffFileLines("a\nb\nc\nd\ne\nf", "A\nb\nc\nd\ne\nF")
+	if got := kinds(two); got != "del,add,ctx,gap,ctx,del,add" || two[3].text != "⋯ 2 unchanged lines" {
+		t.Errorf("two shared lines between two changes: %+v", two)
 	}
 }

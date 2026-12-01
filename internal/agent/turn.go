@@ -1168,6 +1168,12 @@ func (l *Loop) runTools(ctx context.Context, sessionID string, toolUses []provid
 		if res.Snapshot != "" {
 			endData["snapshot"] = res.Snapshot
 		}
+		// What a replaced file held, for the clients' diff. Beside the
+		// result, never in it: rehydrate rebuilds the model's history from
+		// "content" and "input" alone.
+		if res.Before != nil {
+			endData["before"] = *res.Before
+		}
 		l.Store.Append(sessionID, events.TypeToolEnd, endData)
 		// The result is part of what every later request says, and it
 		// is the least trusted text in any of them. Nothing is recorded

@@ -5,6 +5,7 @@ import {
 import { app, session, turnInFlight } from './state.js';
 import { completionHint } from './complete.js';
 import { openTaskView, deleteTask, isRunningStatus } from './taskview.js';
+import { retryMCPServer } from './loaders.js';
 
 // Each drawn row's "doing" line, by task id, so progress can be written
 // into the row on screen rather than redrawing the list. See
@@ -141,6 +142,18 @@ export function renderMCPServers() {
     // row because it can be a paragraph of stderr, but without it
     // "disconnected" is a dead end for someone trying to fix it.
     div.title = s.detail ? `${s.name}: ${s.status}\n${s.detail}` : `${s.name}: ${s.status}`;
+
+    // A server that is not working can be tried again by itself. Not on a
+    // connected row: there is nothing to retry, and a retry closes the
+    // session every conversation using the server is calling through.
+    if (s.status === 'degraded' || s.status === 'disconnected' || !s.status) {
+      const retry = document.createElement('button');
+      retry.className = 'icon-btn mcp-retry';
+      retry.textContent = 'retry';
+      retry.title = `/reset-mcp ${s.name}: reconnect this server alone, with the configuration it is running. The other servers stay connected.`;
+      retry.addEventListener('click', () => retryMCPServer(s.name));
+      div.appendChild(retry);
+    }
     mcpServersEl.appendChild(div);
   }
 }
@@ -178,7 +191,9 @@ export function renderStatusBar() {
     || modelForAgent(session.currentAgent);
   if (model) parts.push(`model: ${model}`);
   renderEffort();
+  let contextAt = -1;
   if (session.lastUsage && typeof session.lastUsage.percent === 'number') {
+    contextAt = parts.length;
     parts.push(`context: ${session.lastUsage.percent.toFixed(1)}%`);
   }
   // "~" marks a live estimate made while the model is still generating,
@@ -224,13 +239,45 @@ export function renderStatusBar() {
   // prompt, which is exactly when you are watching it.
   const hint = completionHint(inputEl.value, inputEl.selectionStart);
   if (hint) parts.push(hint);
-  statusTextEl.textContent = parts.join('  ·  ');
+  statusTextEl.textContent = '';
+  parts.forEach((part, i) => {
+    if (i > 0) statusTextEl.appendChild(document.createTextNode('  ·  '));
+    statusTextEl.appendChild(i === contextAt
+      ? contextMeter(part, session.lastUsage.percent)
+      : document.createTextNode(part));
+  });
 
   statusBarEl.classList.remove('ctx-warn', 'ctx-crit');
   if (session.lastUsage && typeof session.lastUsage.percent === 'number') {
     if (session.lastUsage.percent >= 90) statusBarEl.classList.add('ctx-crit');
     else if (session.lastUsage.percent >= 70) statusBarEl.classList.add('ctx-warn');
   }
+}
+
+// contextMeter is the context part of the status line: the percentage, and
+// a bar beside it for the glance, as the terminal draws one. The scale is
+// the whole window, 0 to 100. Auto-compaction fires at 50% by default, so
+// the bar reads half full when a conversation compacts, and it is never a
+// countdown to a full window. Its colour follows the line's own amber at 70
+// and red at 90 (see renderStatusBar), so it adds no threshold of its own.
+function contextMeter(text, percent) {
+  const clamped = Math.min(100, Math.max(0, percent));
+  const meter = document.createElement('span');
+  meter.className = 'ctx-meter';
+  meter.appendChild(document.createTextNode(text));
+  const bar = document.createElement('span');
+  bar.className = 'ctx-bar';
+  bar.setAttribute('role', 'meter');
+  bar.setAttribute('aria-label', 'context window used');
+  bar.setAttribute('aria-valuemin', '0');
+  bar.setAttribute('aria-valuemax', '100');
+  bar.setAttribute('aria-valuenow', clamped.toFixed(1));
+  const fill = document.createElement('span');
+  fill.className = 'ctx-fill';
+  fill.style.width = `${clamped}%`;
+  bar.appendChild(fill);
+  meter.appendChild(bar);
+  return meter;
 }
 
 // renderPermissionStatus draws the small pill next to the status line:

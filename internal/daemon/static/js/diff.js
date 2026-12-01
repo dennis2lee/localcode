@@ -4,11 +4,11 @@
 // changed in it ("replaced 1 occurrence in main.go"), and the full
 // arguments and result sit one click away inside a <pre> nobody opens
 // for a one-line change. This module builds the before/after view from
-// what the tool.end event already carries — edit's input holds both
-// old_string and new_string, a created file's input holds its content —
-// so no wire change is needed. A replaced file's old text is nowhere in
-// the payload (write.go reports counts only), and that half is
-// deliberately not built here: see editDiffForTool.
+// what the tool.end event carries: edit's input holds both old_string
+// and new_string, a created file's input holds its content, and since
+// v0.184.0 a replaced file's old text rides beside the result as
+// "before" (see Result.Before in internal/tools). That one is diffed
+// line by line (diffFileLines), since the whole file is not the change.
 //
 // No HTML is produced here, only {kind, text} rows. transcript.js turns
 // each row into a textContent node, so a diff of hostile file content
@@ -59,12 +59,83 @@ export function diffLines(oldText, newText) {
   return out;
 }
 
+// diffFileLines is a line diff of two whole files, for a write_file that
+// replaced one. diffLines' one block is right for an edit, whose texts
+// are the changed region; for a file rewritten with two lines changed a
+// hundred lines apart it would mark all hundred removed and added. This
+// matches lines by their longest common subsequence instead, which is
+// quadratic, and is bounded by diffMaxInputLines a side as diffLines is:
+// 400 by 400 is 160,000 cells. Each change keeps one shared line of
+// context on each side, as diffLines does, and a run of shared lines
+// between two changes is one 'gap' row saying how many there are.
+export function diffFileLines(oldText, newText) {
+  const a = String(oldText ?? '').split('\n');
+  const b = String(newText ?? '').split('\n');
+  if (a.length > diffMaxInputLines || b.length > diffMaxInputLines) return null;
+  const w = b.length + 1;
+  // lcs[i*w+j] is the length of the longest common subsequence of
+  // a[i:] and b[j:].
+  const lcs = new Uint16Array((a.length + 1) * w);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      lcs[i * w + j] = a[i] === b[j]
+        ? lcs[(i + 1) * w + j + 1] + 1
+        : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    }
+  }
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      ops.push({ kind: 'ctx', text: a[i] }); i++; j++;
+    } else if (j >= b.length || (i < a.length && lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) {
+      ops.push({ kind: 'del', text: a[i] }); i++;
+    } else {
+      ops.push({ kind: 'add', text: b[j] }); j++;
+    }
+  }
+  return hunks(ops);
+}
+
+// hunks keeps each change with one shared line on either side, drops the
+// shared lines before the first change and after the last, and counts
+// the rest in a gap row, unless the rest is one line, which is shown. No
+// change at all is no rows. Mirrors diffHunks in internal/tui/diff.go.
+function hunks(ops) {
+  const changed = ops.map((o) => o.kind !== 'ctx');
+  if (!changed.some(Boolean)) return [];
+  const keep = ops.map((o, k) => changed[k] || changed[k - 1] === true || changed[k + 1] === true);
+  const first = keep.indexOf(true);
+  const last = keep.lastIndexOf(true);
+  // One shared line between two kept ones is shown, not counted: the
+  // count would take its row.
+  for (let k = first + 1; k < last; k++) {
+    if (!keep[k] && keep[k - 1] && keep[k + 1]) keep[k] = true;
+  }
+  const out = [];
+  let skipped = 0;
+  for (let k = first; k <= last; k++) {
+    if (keep[k]) {
+      if (skipped > 0) {
+        out.push({ kind: 'gap', text: `⋯ ${skipped} unchanged line${skipped === 1 ? '' : 's'}` });
+        skipped = 0;
+      }
+      out.push(ops[k]);
+    } else {
+      skipped++;
+    }
+  }
+  return out;
+}
+
 // editDiffForTool decides whether a finished tool call gets a diff, and
 // what it shows. name and inputJSON come from the tool.end event, which
 // carries the call's arguments next to its result (see turn.go); result
 // is the result text, read only for the created/replaced distinction
-// write.go draws.
-export function editDiffForTool(name, inputJSON, result) {
+// write.go draws; before is a replaced file's old text, when the event
+// carried it.
+export function editDiffForTool(name, inputJSON, result, before) {
   let input;
   try { input = JSON.parse(inputJSON || '{}'); } catch { return null; }
   if (!input || typeof input !== 'object') return null;
@@ -73,12 +144,12 @@ export function editDiffForTool(name, inputJSON, result) {
     return diffLines(input.old_string, input.new_string);
   }
   if (name === 'write_file') {
-    // A created file's whole content is the change, shown as added. A
-    // replaced file cannot be shown: the result carries counts
-    // ("it had 340 line(s), it now has 12") and the input carries only
-    // the new text, so the before half is nowhere the client can reach
-    // without a wire change — and this task forbids that wire change.
     if (typeof input.content !== 'string') return null;
+    // A replaced file, with what it held: the lines that changed.
+    if (typeof before === 'string') return diffFileLines(before, input.content);
+    // A created file's whole content is the change, shown as added. A
+    // replaced file whose old text was not carried (too large, not text,
+    // or a log from before v0.184.0) gets no diff.
     if (!/^created /.test(String(result ?? ''))) return null;
     const lines = input.content.split('\n');
     if (lines.length > diffMaxInputLines) return null;

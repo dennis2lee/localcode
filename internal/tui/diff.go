@@ -34,10 +34,113 @@ type pendingToolCall struct {
 	input string
 }
 
-// toolDiffLine is one rendered row: removed, added, or shared context.
+// toolDiffLine is one rendered row: removed, added, or shared context,
+// or a gap: the count of shared lines between two changes of a file
+// diff, which is not a line of the file.
 type toolDiffLine struct {
-	kind string // "del" | "add" | "ctx"
+	kind string // "del" | "add" | "ctx" | "gap"
 	text string
+}
+
+// fileDiffMaxLines bounds each side of a whole-file diff, as
+// diffMaxInputLines does in static/js/diff.js: the diff is quadratic, and
+// 400 by 400 is 160,000 cells.
+const fileDiffMaxLines = 400
+
+// diffFileLines is a line diff of two whole files, for a write_file that
+// replaced one. diffToolLines' one block is right for an edit, whose texts
+// are the changed region; for a file rewritten with two lines changed a
+// hundred lines apart it would mark all hundred removed and added. This
+// matches lines by their longest common subsequence instead. Each change
+// keeps one shared line of context on each side, and a run of shared
+// lines between two changes is one gap row with its count. Mirrors
+// diffFileLines in static/js/diff.js. Nil past the bound, or with no
+// change.
+func diffFileLines(oldText, newText string) []toolDiffLine {
+	a := strings.Split(oldText, "\n")
+	b := strings.Split(newText, "\n")
+	if len(a) > fileDiffMaxLines || len(b) > fileDiffMaxLines {
+		return nil
+	}
+	w := len(b) + 1
+	// lcs[i*w+j] is the length of the longest common subsequence of
+	// a[i:] and b[j:].
+	lcs := make([]uint16, (len(a)+1)*w)
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				lcs[i*w+j] = lcs[(i+1)*w+j+1] + 1
+			} else {
+				lcs[i*w+j] = max(lcs[(i+1)*w+j], lcs[i*w+j+1])
+			}
+		}
+	}
+	var ops []toolDiffLine
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			ops = append(ops, toolDiffLine{kind: "ctx", text: a[i]})
+			i++
+			j++
+		case j >= len(b) || (i < len(a) && lcs[(i+1)*w+j] >= lcs[i*w+j+1]):
+			ops = append(ops, toolDiffLine{kind: "del", text: a[i]})
+			i++
+		default:
+			ops = append(ops, toolDiffLine{kind: "add", text: b[j]})
+			j++
+		}
+	}
+	return diffHunks(ops)
+}
+
+// diffHunks keeps each change with one shared line on either side, drops
+// the shared lines before the first change and after the last, and counts
+// the rest in a gap row, unless the rest is one line, which is shown. No
+// change at all is no rows.
+func diffHunks(ops []toolDiffLine) []toolDiffLine {
+	changed := func(k int) bool { return k >= 0 && k < len(ops) && ops[k].kind != "ctx" }
+	first, last := -1, -1
+	keep := make([]bool, len(ops))
+	for k := range ops {
+		keep[k] = changed(k) || changed(k-1) || changed(k+1)
+		if keep[k] {
+			if first < 0 {
+				first = k
+			}
+			last = k
+		}
+	}
+	// Nothing kept is nothing changed: a shared line is kept only beside
+	// a change.
+	if first < 0 {
+		return nil
+	}
+	// One shared line between two kept ones is shown, not counted: the
+	// count would take its row.
+	for k := first + 1; k < last; k++ {
+		if !keep[k] && keep[k-1] && keep[k+1] {
+			keep[k] = true
+		}
+	}
+	var out []toolDiffLine
+	skipped := 0
+	for k := first; k <= last; k++ {
+		if !keep[k] {
+			skipped++
+			continue
+		}
+		if skipped > 0 {
+			noun := "lines"
+			if skipped == 1 {
+				noun = "line"
+			}
+			out = append(out, toolDiffLine{kind: "gap", text: fmt.Sprintf("⋯ %d unchanged %s", skipped, noun)})
+			skipped = 0
+		}
+		out = append(out, ops[k])
+	}
+	return out
 }
 
 // diffToolLines reduces two texts to removed/added rows with their
@@ -95,7 +198,10 @@ func diffToolLines(oldText, newText string) []toolDiffLine {
 // new text, so the before half is nowhere the client can reach without
 // a wire change — and that wire change belongs in its own task, not
 // here. Mirrors editDiffForTool in static/js/diff.js.
-func editToolDiff(name, inputJSON, result string) []toolDiffLine {
+//
+// before is a replaced file's old text, when the tool.end event carried
+// it (since v0.184.0): with it, a replaced file is diffed line by line.
+func editToolDiff(name, inputJSON, result string, before *string) []toolDiffLine {
 	// Pointers rather than strings: presence matters apart from value.
 	// An edit of "" to "" is a no-change the trim above already
 	// answers, but a missing key means this was not an edit-shaped
@@ -118,6 +224,9 @@ func editToolDiff(name, inputJSON, result string) []toolDiffLine {
 	case "write_file":
 		if input.Content == nil {
 			return nil
+		}
+		if before != nil {
+			return diffFileLines(*before, *input.Content)
 		}
 		if !strings.HasPrefix(result, "created ") {
 			return nil
@@ -151,6 +260,8 @@ func renderToolDiff(rows []toolDiffLine) string {
 			out = append(out, "- "+r.text)
 		case "add":
 			out = append(out, "+ "+r.text)
+		case "gap":
+			out = append(out, r.text)
 		default:
 			out = append(out, "  "+r.text)
 		}

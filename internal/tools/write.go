@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 )
 
 type WriteFile struct{}
@@ -69,10 +71,21 @@ func (WriteFile) Execute(ctx context.Context, input json.RawMessage) Result {
 	// just discarded a file it had read part of, and "wrote 412 bytes"
 	// looks exactly like success. "replaced a 340-line file with 12 lines"
 	// does not.
+	//
+	// And, with or without Smart Agent, what a replaced file held, for the
+	// clients to draw what changed (see Result.Before). Read only when the
+	// file is small enough to carry, so a write over a large file costs no
+	// read it did not already have.
 	replaced := -1
+	var before *string
 	if smartAgent(ctx) {
 		if old, err := os.ReadFile(path); err == nil {
 			replaced = len(splitLines(string(old)))
+			before = beforeText(old)
+		}
+	} else if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= writeBeforeMaxBytes {
+		if old, err := os.ReadFile(path); err == nil {
+			before = beforeText(old)
 		}
 	}
 
@@ -80,12 +93,31 @@ func (WriteFile) Execute(ctx context.Context, input json.RawMessage) Result {
 		return Result{Content: fmt.Sprintf("write %s: %v", args.Path, err), IsError: true}
 	}
 	if !smartAgent(ctx) {
-		return Result{Content: fmt.Sprintf("wrote %d bytes to %s", len(args.Content), args.Path)}
+		return Result{Content: fmt.Sprintf("wrote %d bytes to %s", len(args.Content), args.Path), Before: before}
 	}
 	now := len(splitLines(args.Content))
 	if replaced < 0 {
 		return Result{Content: fmt.Sprintf("created %s: %d line(s), %d bytes", args.Path, now, len(args.Content))}
 	}
 	return Result{Content: fmt.Sprintf("replaced %s entirely: it had %d line(s), it now has %d (%d bytes). "+
-		"Everything the file previously held is gone.", args.Path, replaced, now, len(args.Content))}
+		"Everything the file previously held is gone.", args.Path, replaced, now, len(args.Content)), Before: before}
+}
+
+// writeBeforeMaxBytes is the largest file whose old text a write_file
+// carries for the clients to diff. Both clients draw no diff past 400
+// lines, and the text is stored in the session log next to the new
+// content: 64 KiB holds 400 lines of ordinary code with room to spare,
+// and keeps one write from adding a large file to the log twice.
+const writeBeforeMaxBytes = 64 << 10
+
+// beforeText is a replaced file's old content as Result.Before carries
+// it, or nil when it should not be carried: past writeBeforeMaxBytes, or
+// not text (a NUL, or bytes that are not UTF-8), which no line diff can
+// show.
+func beforeText(old []byte) *string {
+	if len(old) > writeBeforeMaxBytes || bytes.IndexByte(old, 0) >= 0 || !utf8.Valid(old) {
+		return nil
+	}
+	s := string(old)
+	return &s
 }

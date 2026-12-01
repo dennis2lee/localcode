@@ -1611,6 +1611,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
    without it, a write to another project reads as an ordinary write. */
 #permission-modal .note { color: var(--muted); font-size: var(--t-fine); margin-top: 8px; }
 #permission-modal .note.warn { color: var(--warn); }
+#permission-alike { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+#permission-alike[hidden] { display: none; }
 /* Wraps, because a boundary prompt has five answers and two of them are
    long enough to name a directory. */
 #permission-modal .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; justify-content: flex-end; }
@@ -1656,6 +1658,20 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 #prompt-status #stop-btn[hidden] ~ #schedule-btn { margin-left: auto; }
 #prompt-status.ctx-warn { color: var(--warn); }
 #prompt-status.ctx-crit { color: var(--err); }
+/* The bar beside the context percentage. Its fill is the line's own
+   colour, so amber at 70% and red at 90% reach it with no rule of its own. */
+.ctx-meter { white-space: nowrap; }
+.ctx-bar {
+  display: inline-block;
+  width: 48px;
+  height: 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.ctx-fill { display: block; height: 100%; background: currentColor; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
 /* Three states, and only three: grey = no live connection to the model,
    solid green = connected and idle, blinking green = work is in flight,
@@ -1979,6 +1995,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
    the session may still recover on the next call, so a steady dead light
    would be crying wolf and a steady live one would be lying. */
 .mcp-item { display: flex; align-items: center; gap: 7px; }
+/* A row's own retry, pushed to the row's end so the name keeps its place. */
+.mcp-item .mcp-retry { margin-left: auto; font-family: var(--f-ui); }
 .led {
   flex: 0 0 auto;
   width: 8px;

@@ -91,7 +91,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		return m, nil, false
 
-	case "y", "n", "s", "a", "d":
+	case "y", "n", "s", "a", "d", "Y", "N", "S", "A", "D":
 		if m.pending != nil && m.canAnswerPermission() {
 			id := m.pending.id
 			canAlways := m.pending.canAlways
@@ -101,6 +101,16 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			// and "a" mean something else.
 			outside := m.pending.outside != ""
 			key := msg.String()
+			// Upper case is the same answer for the identical requests
+			// waiting behind this one (see alikeWaiting), and only offered
+			// while there are some: with none it stays the letter it was.
+			var alike []*pendingPermission
+			if lower := strings.ToLower(key); lower != key {
+				if alike = m.alikeWaiting(); len(alike) == 0 {
+					return m, nil, false
+				}
+				key = lower
+			}
 			if key == "d" && !outside {
 				return m, nil, false // an ordinary letter everywhere else
 			}
@@ -109,22 +119,17 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				// question stays on screen for a y or an n.
 				return m, nil, true
 			}
-			// Answered here, so the next queued request comes up now
-			// rather than waiting for this answer's own resolved event
-			// to arrive — that event then matches nothing and is
-			// ignored, which is exactly what an answer already given
-			// should do.
-			m.settlePermission(id)
+			var allow bool
+			var scope string
 			switch key {
 			case "n":
-				return m, m.resolvePermission(id, false, ""), true
 			case "d":
-				return m, m.resolvePermission(id, true, "outside-dir"), true
+				allow, scope = true, "outside-dir"
 			case "s":
+				allow, scope = true, "session"
 				if outside {
-					return m, m.resolvePermission(id, true, "outside-all"), true
+					scope = "outside-all"
 				}
-				return m, m.resolvePermission(id, true, "session"), true
 			case "a":
 				if outside || !canAlways {
 					// Not offered: a boundary question is answered by
@@ -132,10 +137,26 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					// outlives the reason it was written.
 					return m, nil, true
 				}
-				return m, m.resolvePermission(id, true, "always"), true
+				allow, scope = true, "always"
 			default: // "y"
-				return m, m.resolvePermission(id, true, ""), true
+				allow = true
 			}
+			// Answered here, so the next queued request comes up now
+			// rather than waiting for this answer's own resolved event
+			// to arrive — that event then matches nothing and is
+			// ignored, which is exactly what an answer already given
+			// should do.
+			m.settlePermission(id)
+			cmds := []tea.Cmd{m.resolvePermission(id, allow, scope)}
+			// Each identical request is answered by its own id, as if its
+			// key had been pressed when it came up: held as answering, so
+			// a failed answer puts it back, and settled from the queue.
+			for _, q := range alike {
+				m.answering[q.id] = q
+				m.settlePermission(q.id)
+				cmds = append(cmds, m.resolvePermission(q.id, allow, scope))
+			}
+			return m, tea.Batch(cmds...), true
 		}
 		// Either there is no pending request, or answering is not armed
 		// yet / the prompt box has text in it. Let the letter reach the
@@ -183,6 +204,16 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 
 	case "down":
 		if m.pending == nil && m.atInputBottom() && m.historyNext() {
+			return m, nil, true
+		}
+		return m, nil, false
+
+	case "ctrl+f":
+		// Find a word in the conversation, as the Web UI's Ctrl+F does.
+		// Never over a permission or a question, where the keyboard
+		// belongs to answering. See find.go.
+		if m.pending == nil && m.asking == nil {
+			m.openFind()
 			return m, nil, true
 		}
 		return m, nil, false

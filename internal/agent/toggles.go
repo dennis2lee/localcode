@@ -501,7 +501,7 @@ func SlashCommands() []SlashCommand {
 		{Name: "auto-compact", Description: "toggle auto-compaction, or set its threshold with a percent", Usage: "[on|off|<percent>]"},
 		{Name: "update", Description: "install the newest release and move the daemon onto it; the terminal keeps running"},
 		{Name: "mcps", Description: "which MCP servers this conversation uses, and turning one off here", Usage: "[on|off <server>]"},
-		{Name: "reset-mcp", Description: "reconnect MCP servers and pick up config changes without a restart"},
+		{Name: "reset-mcp", Description: "reconnect MCP servers and pick up config changes without a restart; with a name, reconnect that server alone", Usage: "[server]"},
 		{Name: "reset-skills", Description: "reload skills from disk without a restart"},
 		{Name: "status", Description: "what is attached: MCP servers and whether they are working, skills, custom commands, agents"},
 		{Name: "debug", Description: "what this build is, in a block to paste into a bug report"},
@@ -741,16 +741,30 @@ func (l *Loop) routeAutoCompact(sessionID, text string) (bool, error) {
 }
 
 // routeResetMCP answers "/reset-mcp": stop the MCP servers, re-read
-// their configuration, and reconnect, without restarting localcode.
+// their configuration, and reconnect, without restarting localcode. With
+// a server's name, "/reset-mcp <server>" reconnects that server alone, as
+// it is configured now, and leaves the others running.
 //
 // A hook rather than an implementation, because everything it needs
 // lives above this package: the manager, the tool registry swap, the
 // config re-read. The daemon wires it; a Loop without one says so.
 func (l *Loop) routeResetMCP(sessionID, text string) (bool, error) {
-	if !strings.EqualFold(strings.TrimSpace(text), "/reset-mcp") {
+	trimmed := strings.TrimSpace(text)
+	cmd, server, _ := strings.Cut(trimmed, " ")
+	if !strings.EqualFold(cmd, "/reset-mcp") {
 		return false, nil
 	}
 	l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
+	if server = strings.TrimSpace(server); server != "" {
+		if l.RetryMCP == nil {
+			return true, l.replyText(sessionID, "this build has no per-server MCP retry wired; /reset-mcp reconnects every server")
+		}
+		report, err := l.RetryMCP(server)
+		if err != nil {
+			return true, l.replyText(sessionID, "MCP retry failed: "+err.Error())
+		}
+		return true, l.replyText(sessionID, report)
+	}
 	if l.ReloadMCP == nil {
 		return true, l.replyText(sessionID, "this build has no MCP reload wired; restart localcode to apply MCP changes")
 	}

@@ -8,9 +8,11 @@ const assert = require('node:assert/strict');
 
 const { load } = require('./harness');
 
-function finishEdit(app, id, name, input, content, isError = false) {
+function finishEdit(app, id, name, input, content, isError = false, before) {
   app.applyEvent({ type: 'tool.start', data: { tool_use_id: id, name, input: JSON.stringify(input) } });
-  app.applyEvent({ type: 'tool.end', data: { tool_use_id: id, content, is_error: isError } });
+  const end = { tool_use_id: id, content, is_error: isError };
+  if (before !== undefined) end.before = before;
+  app.applyEvent({ type: 'tool.end', data: end });
   const rows = app.el('transcript').querySelectorAll('.msg-toolcall');
   return rows[rows.length - 1];
 }
@@ -70,11 +72,11 @@ test('a created file shows its content as added lines', async () => {
   assert.ok(diff.textContent.includes('+ package main'), diff.textContent);
 });
 
-// The replaced half cannot be built client-side: the result carries
-// counts ("it had 340 line(s), it now has 12") and the input carries
-// only the new text, so the before half is nowhere the page can reach.
-// The row must then show no diff rather than a wrong one.
-test('a replaced file shows no diff, because its old text is not on the wire', async () => {
+// A replaced file whose old text was not carried (too large, not text,
+// or a log from before v0.184.0): the result carries counts and the
+// input only the new text, so the row shows no diff rather than a wrong
+// one.
+test('a replaced file whose old text was not carried shows no diff', async () => {
   const app = await load();
   const row = finishEdit(app, 'w1', 'write_file',
     { path: 'old.go', content: 'package main\n' },
@@ -128,4 +130,64 @@ test('diffLines keeps one shared line of context and drops the rest', async () =
   const kinds = Array.from(rows, (r) => r.kind).join(',');
   assert.equal(kinds, 'ctx,del,add,ctx', kinds);
   assert.equal(Array.from(rows, (r) => r.text).join('\n'), 'b\nOLD\nNEW\nc');
+});
+
+// Since v0.184.0 a replaced file's old text rides on the tool.end event
+// as "before", and the row diffs the two files line by line: the lines
+// that changed, one shared line around each, and the shared lines
+// between two changes as a count.
+test('a replaced file shows the lines that changed, with the unchanged run between them counted', async () => {
+  const app = await load();
+  const old = ['package main', '', 'func a() {}', 'line 4', 'line 5', 'line 6', 'line 7', 'func b() {}', ''].join('\n');
+  const now = ['package main', '', 'func a() int { return 1 }', 'line 4', 'line 5', 'line 6', 'line 7', 'func b() int { return 2 }', ''].join('\n');
+  const row = finishEdit(app, 'w2', 'write_file', { path: 'm.go', content: now },
+    'wrote 70 bytes to m.go', false, old);
+  const diff = row.querySelector('.todiff');
+  assert.ok(diff, 'a replaced file with its old text has a diff block');
+  const lines = diff.children.map((c) => c.textContent);
+  assert.deepEqual(lines, [
+    '  ',
+    '- func a() {}',
+    '+ func a() int { return 1 }',
+    '  line 4',
+    '⋯ 2 unchanged lines',
+    '  line 7',
+    '- func b() {}',
+    '+ func b() int { return 2 }',
+    '  ',
+  ]);
+  assert.equal(diff.querySelector('.diff-more').textContent, '⋯ 2 unchanged lines');
+});
+
+test('a replaced file written back unchanged shows no diff', async () => {
+  const app = await load();
+  const row = finishEdit(app, 'w3', 'write_file', { path: 'm.go', content: 'same\n' },
+    'wrote 5 bytes to m.go', false, 'same\n');
+  assert.equal(row.querySelector('.todiff'), null);
+});
+
+test('diffFileLines matches lines across a rewrite and stays inside its bound', async () => {
+  const app = await load();
+  const { diffFileLines, diffMaxInputLines } = app;
+  // A line moved is a removal and an addition, and the lines around it
+  // stay shared.
+  const rows = diffFileLines('a\nb\nc\nd', 'a\nc\nd\nb');
+  // Array.from, not map: the rows were made in the page's realm, and
+  // deepEqual takes a cross-realm array for a different structure.
+  assert.deepEqual(Array.from(rows, (r) => r.kind), ['ctx', 'del', 'ctx', 'ctx', 'add']);
+  // Shared lines before the first change and after the last are dropped
+  // silently, as an edit's are; only a run between changes is counted.
+  const many = Array.from({ length: 30 }, (_, i) => `l${i}`);
+  const changed = many.map((l, i) => (i === 10 ? 'X' : i === 11 ? 'Y' : l));
+  assert.deepEqual(Array.from(diffFileLines(many.join('\n'), changed.join('\n')), (r) => r.text),
+    ['l9', 'l10', 'l11', 'X', 'Y', 'l12']);
+  // One shared line between two kept ones is shown rather than counted,
+  // and two are counted.
+  assert.deepEqual(Array.from(diffFileLines('a\nb\nc\nd\ne', 'A\nb\nc\nd\nE'), (r) => r.kind),
+    ['del', 'add', 'ctx', 'ctx', 'ctx', 'del', 'add']);
+  assert.deepEqual(Array.from(diffFileLines('a\nb\nc\nd\ne\nf', 'A\nb\nc\nd\ne\nF'), (r) => r.text),
+    ['a', 'A', 'b', '⋯ 2 unchanged lines', 'e', 'f', 'F']);
+  const tooLong = Array.from({ length: diffMaxInputLines + 1 }, (_, i) => `${i}`).join('\n');
+  assert.equal(diffFileLines(tooLong, 'x'), null);
+  assert.equal(diffFileLines('x', tooLong), null);
 });

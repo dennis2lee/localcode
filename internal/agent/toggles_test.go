@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -369,10 +370,51 @@ func TestResetCommandsSayWhenNothingIsWired(t *testing.T) {
 		t.Errorf("/reset-skills with no hook: %q", out)
 	}
 
+	if out := replyTo(t, loop, sid, "/reset-mcp github"); !strings.Contains(out, "/reset-mcp reconnects every server") {
+		t.Errorf("/reset-mcp <server> with no hook: %q", out)
+	}
+
 	// And with hooks wired, the hook's own report is the answer.
 	loop.ReloadSkills = func() (string, error) { return "skills reloaded: 2 (a, b)", nil }
 	if out := replyTo(t, loop, sid, "/reset-skills"); !strings.Contains(out, "skills reloaded: 2") {
 		t.Errorf("/reset-skills with a hook: %q", out)
+	}
+}
+
+// "/reset-mcp <server>" retries that server alone, and the bare command
+// still reloads every server: the name decides which hook runs, and a
+// failure in either is reported as that command's.
+func TestResetMCPWithANameRetriesThatServerAlone(t *testing.T) {
+	loop := newSmartLoop(t, "http://127.0.0.1:1")
+	const sid = "s1"
+	if _, err := loop.Store.CreateSession(sid, "", "general-purpose", true); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	var retried []string
+	reloads := 0
+	loop.RetryMCP = func(server string) (string, error) {
+		retried = append(retried, server)
+		if server == "gone" {
+			return "", fmt.Errorf("no MCP server is named %q", server)
+		}
+		return fmt.Sprintf("MCP server %q: connected, 3 tool(s) registered", server), nil
+	}
+	loop.ReloadMCP = func() (string, error) { reloads++; return "MCP reset: 2 server(s) connected", nil }
+
+	if out := replyTo(t, loop, sid, "  /reset-mcp   my server  "); !strings.Contains(out, `"my server": connected`) {
+		t.Errorf("/reset-mcp my server: %q", out)
+	}
+	if out := replyTo(t, loop, sid, "/RESET-MCP gone"); !strings.Contains(out, "MCP retry failed") {
+		t.Errorf("/reset-mcp gone: %q", out)
+	}
+	if out := replyTo(t, loop, sid, "/reset-mcp"); !strings.Contains(out, "MCP reset: 2") {
+		t.Errorf("/reset-mcp: %q", out)
+	}
+	if strings.Join(retried, "|") != "my server|gone" || reloads != 1 {
+		t.Errorf("retried %q and reloaded %d times, want the two named retries and one reload", retried, reloads)
+	}
+	if handled, _ := loop.routeResetMCP(sid, "/reset-mcpx"); handled {
+		t.Error("a longer command that starts with /reset-mcp was taken for it")
 	}
 }
 

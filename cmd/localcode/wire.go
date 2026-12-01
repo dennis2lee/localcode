@@ -513,6 +513,39 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 		fmt.Fprintf(&report, "MCP reset: %d server(s) connected, %d tool(s) registered", len(fresh.MCPServers), len(mcpTools))
 		return report.String(), nil
 	}
+	// "/reset-mcp <server>": the same lock, so a retry never runs into a
+	// reload replacing the manager under it, and one server's tools are
+	// replaced while the others stay registered and connected.
+	loop.RetryMCP = func(server string) (string, error) {
+		mcpReloadMu.Lock()
+		defer mcpReloadMu.Unlock()
+		if currentMCP == nil {
+			return "", fmt.Errorf("no MCP server is running; /reset-mcp reads config.json and starts the ones configured")
+		}
+		res, err := currentMCP.Retry(ctx, server)
+		if err != nil {
+			return "", err
+		}
+		for _, name := range res.Stale {
+			registry.Deregister(name)
+		}
+		for _, t := range res.Tools {
+			registry.Register(t)
+		}
+		var report strings.Builder
+		for _, w := range res.Warnings {
+			fmt.Fprintf(&report, "warning: %v\n", w)
+		}
+		if res.State.Status != mcpclient.StatusConnected {
+			fmt.Fprintf(&report, "MCP server %q: still %s", server, res.State.Status)
+			if res.State.Detail != "" {
+				fmt.Fprintf(&report, ": %s", res.State.Detail)
+			}
+			return report.String(), nil
+		}
+		fmt.Fprintf(&report, "MCP server %q: connected, %d tool(s) registered", server, len(res.Tools))
+		return report.String(), nil
+	}
 	// One shutdown for everything, whatever has changed since startup:
 	// the MCP servers running *now* (a reload may have replaced or first
 	// created them), then the trace file.

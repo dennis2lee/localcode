@@ -288,7 +288,11 @@ func (m *Model) applyEvent(ev events.Event) {
 				delete(m.pendingTools, id)
 				if isErr, _ := ev.Data["is_error"].(bool); !isErr {
 					content, _ := ev.Data["content"].(string)
-					if rows := editToolDiff(pend.name, pend.input, content); len(rows) > 0 {
+					var before *string
+					if s, ok := ev.Data["before"].(string); ok {
+						before = &s
+					}
+					if rows := editToolDiff(pend.name, pend.input, content, before); len(rows) > 0 {
 						m.appendEntry(entryTool, renderToolDiff(rows))
 					}
 				}
@@ -327,6 +331,7 @@ func (m *Model) applyEvent(ev events.Event) {
 		outsideDir = events.VisibleText(outsideDir)
 		workspace, _ := ev.Data["workspace"].(string)
 		workspace = events.VisibleText(workspace)
+		alike, _ := ev.Data["alike"].(string)
 		long := longPermission(tool, desc)
 		// The whole of a question the footer cannot hold, written where it
 		// can be read before it is answered. Once per request and text: the
@@ -342,6 +347,7 @@ func (m *Model) applyEvent(ev events.Event) {
 		m.enqueuePermission(&pendingPermission{
 			id: id, tool: tool, description: desc, rule: rule, canAlways: canAlways, once: once,
 			outside: outside, outsideDir: outsideDir, workspace: workspace, long: long,
+			alike: alike,
 		})
 	case events.TypePermissionResolved:
 		// Both halves of a permission are in the log, and resume replays
@@ -534,6 +540,9 @@ func (m *Model) applyEvent(ev events.Event) {
 			}
 		}
 		m.asking = &pendingAsk{id: id, question: question, options: opts}
+		// The keyboard is the question's now: a find left open would take
+		// the answer's letters.
+		m.closeFind()
 	case events.TypeInputResolved:
 		// Same replay problem the permission modal has: both halves are
 		// in the log, and resume replays it from the start.

@@ -255,7 +255,9 @@ func (m Model) View() tea.View {
 	// into the box only once the syllable committed and arrived as a real
 	// key event. textarea.Cursor() reports a position relative to the
 	// prompt box itself, so it needs the box's own row added to it.
-	if cur := m.input.Cursor(); cur != nil {
+	// Not while a find is open: the keys go to the find, and a cursor
+	// blinking in the prompt box would say they go there.
+	if cur := m.input.Cursor(); cur != nil && m.find == nil {
 		cur.Position.Y += inputRow
 		v.Cursor = cur
 	}
@@ -297,6 +299,9 @@ func (m Model) statusBand() []string {
 		second = errorStyle.Render("Error: " + msg)
 	}
 	var out []string
+	if m.find != nil {
+		out = append(out, m.findLine())
+	}
 	if m.pending != nil {
 		room := m.questionRoom(rowsOf(second))
 		block := m.questionBlock(*m.pending)
@@ -348,6 +353,11 @@ func (m Model) questionBlock(p pendingPermission) string {
 		head += "\n(1 more permission request waiting)"
 	default:
 		head += fmt.Sprintf("\n(%d more permission requests waiting)", len(m.pendingQueue))
+	}
+	// Last, under the keys it repeats in upper case: a cut from the top
+	// keeps it with them.
+	if n := len(m.alikeWaiting()); n > 0 {
+		keys += "\n" + p.alikeKeys(n)
 	}
 	style := modalStyle
 	if m.termWidth > 0 {

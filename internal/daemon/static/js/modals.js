@@ -2,6 +2,7 @@ import {
   modalEl,
   permissionTextEl, permissionAllowAlwaysBtn, permissionAllowSessionBtn,
   permissionOutsideEl, permissionAllowDirBtn, permissionAllowOutsideBtn,
+  permissionAlikeEl, permissionAlikeCheck, permissionAlikeTextEl,
   delegateModal, delegateEnabledCheckbox, delegateAgentSelect, delegateMatchListEl,
   delegateMatchInput, delegateNote, delegateWarn,
   permissionSettingsModal, skipPermissionsCheckbox, skipToolsCheckbox,
@@ -697,11 +698,42 @@ function removePermissionRule(tool, rule) {
 
 // ---- Permission request modal (SSE-driven; see events.js) ----
 
+// alikeWaiting is the queued requests identical to the one on screen: the
+// same key from the daemon, which covers the tool, the text shown, what a
+// grant would cover and the place. Requests from a log written before the
+// key have none and group with nothing.
+function alikeWaiting() {
+  const key = session.pendingPermission && session.pendingPermission.alike;
+  if (!key) return [];
+  return session.pendingPermissionQueue.filter((q) => q.alike === key);
+}
+
+// drawPermissionWaiting writes the request on screen with what sits behind
+// it: how many requests, and how many of them are identical to it. Again
+// whenever the queue changes, so the box offering one answer for the
+// identical ones names exactly the requests an answer would go to.
+function drawPermissionWaiting() {
+  const req = session.pendingPermission;
+  if (!req) return;
+  const waiting = session.pendingPermissionQueue.length;
+  // Every field the question draws, read through visibleText. See format.js.
+  let text = `[${visibleText(req.tool)}] ${visibleText(req.description) || '(no description given)'}`;
+  if (waiting === 1) text += ' (1 more permission request waiting)';
+  else if (waiting > 1) text += ` (${waiting} more permission requests waiting)`;
+  permissionTextEl.textContent = text;
+  const alike = alikeWaiting().length;
+  permissionAlikeEl.hidden = alike === 0;
+  if (alike === 0) permissionAlikeCheck.checked = false;
+  permissionAlikeTextEl.textContent = alike === 1
+    ? 'Give the same answer to the 1 identical request waiting'
+    : `Give the same answer to the ${alike} identical requests waiting`;
+}
+
 // showPermissionRequest puts one request on screen: the light, the text,
-// the buttons for its shape, the lock on the composer. waiting names how
-// many requests sit behind it, so answering the modal never answers a
-// question the reader cannot see coming.
-function showPermissionRequest(req, waiting) {
+// the buttons for its shape, the lock on the composer, and how many
+// requests sit behind it, so answering the modal never answers a question
+// the reader cannot see coming.
+function showPermissionRequest(req) {
   session.pendingPermission = req;
   session.pendingPermissionID = req.id;
   session.pendingPermissionCanAlways = !!req.can_always;
@@ -709,11 +741,8 @@ function showPermissionRequest(req, waiting) {
   // blinking green — "working" — behind a dialog that had stopped the
   // work to ask a question.
   renderCommDot();
-  // Every field the question draws, read through visibleText. See format.js.
-  let text = `[${visibleText(req.tool)}] ${visibleText(req.description) || '(no description given)'}`;
-  if (waiting === 1) text += ' (1 more permission request waiting)';
-  else if (waiting > 1) text += ` (${waiting} more permission requests waiting)`;
-  permissionTextEl.textContent = text;
+  permissionAlikeCheck.checked = false;
+  drawPermissionWaiting();
   // A boundary question is a different question, so it gets different
   // buttons: a place is answered at one of two sizes, and "always
   // allow" would write a tool rule that outlives the reason for it.
@@ -767,17 +796,18 @@ export function enqueuePermissionRequest(req) {
     return;
   }
   if (!session.pendingPermissionID) {
-    showPermissionRequest(req, session.pendingPermissionQueue.length);
+    showPermissionRequest(req);
     return;
   }
   if (session.pendingPermissionID === req.id) {
     // Drawn again, not only stored: what is answered is what is shown.
-    showPermissionRequest(req, session.pendingPermissionQueue.length);
+    showPermissionRequest(req);
     return;
   }
   const i = session.pendingPermissionQueue.findIndex((q) => q.id === req.id);
   if (i >= 0) session.pendingPermissionQueue[i] = req;
   else session.pendingPermissionQueue.push(req);
+  drawPermissionWaiting();
 }
 
 // settlePermissionRequest drops the request with this id wherever it is.
@@ -795,14 +825,17 @@ export function settlePermissionRequest(id) {
   if (session.pendingPermissionID === id) {
     const next = session.pendingPermissionQueue.shift();
     if (next) {
-      showPermissionRequest(next, session.pendingPermissionQueue.length);
+      showPermissionRequest(next);
       return;
     }
     closePermissionRequest();
     return;
   }
   const i = session.pendingPermissionQueue.findIndex((q) => q.id === id);
-  if (i >= 0) session.pendingPermissionQueue.splice(i, 1);
+  if (i >= 0) {
+    session.pendingPermissionQueue.splice(i, 1);
+    drawPermissionWaiting();
+  }
 }
 
 // closePermissionRequest takes the modal down however the question went:
@@ -833,12 +866,22 @@ export async function resolvePermission(allow, scope) {
   if (!session.pendingPermissionID) return;
   const id = session.pendingPermissionID;
   const req = session.pendingPermission || { id, can_always: session.pendingPermissionCanAlways };
+  // The identical requests the box named, read before the settle below
+  // brings the next one up and unchecks it.
+  const alike = permissionAlikeCheck.checked && !permissionAlikeEl.hidden ? alikeWaiting() : [];
   // The next queued request comes up now rather than waiting for this
   // answer's own resolved event to arrive — that event then matches
   // nothing and is ignored, which is exactly what an answer already
   // given should do.
   settlePermissionRequest(id);
   session.answeringPermissions.set(id, req);
+  // Each identical request is answered by its own id, as if it had come
+  // up and been given this answer: held as answering, so a failed answer
+  // puts it back, and the daemon checks it as it would any single one.
+  for (const q of alike) {
+    settlePermissionRequest(q.id);
+    session.answeringPermissions.set(q.id, q);
+  }
   // Answered, so the light stops being yours: back to blinking green if
   // the turn it interrupted is still going, steady green if it is not.
   renderCommDot();
@@ -851,15 +894,21 @@ export async function resolvePermission(allow, scope) {
   // no request on screen and nothing to click, while the turn carried on
   // server-side. cancelTurn already works this way.
   if (!session.pendingPermissionID) setInputLocked(false);
+  await Promise.all([req, ...alike].map((r) => sendPermissionAnswer(session.sessionID, r, allow, scope)));
+}
+
+// sendPermissionAnswer posts one answer, and puts the request back if the
+// daemon may still be waiting on it.
+async function sendPermissionAnswer(sessionID, req, allow, scope) {
   try {
-    await apiClient.resolvePermissionRequest(session.sessionID, id, allow, scope);
-    session.answeringPermissions.delete(id);
+    await apiClient.resolvePermissionRequest(sessionID, req.id, allow, scope);
+    session.answeringPermissions.delete(req.id);
   } catch (err) {
     // Back only while the daemon may still be waiting on it. A question it
     // says is not pending, put back, would lock the session on a question
     // nobody is asking: a replayed log can show one a turn left behind
     // when its daemon stopped.
-    if (session.answeringPermissions.delete(id) && !apiClient.isNotPending(err)) {
+    if (session.answeringPermissions.delete(req.id) && !apiClient.isNotPending(err)) {
       enqueuePermissionRequest(req);
     }
     appendError(`failed to respond to permission request: ${err}`);

@@ -86,6 +86,13 @@ type Result struct {
 	// The browser tool's captures. Recorded in the tool's end event, so it
 	// is shown again after a restart.
 	Snapshot string
+	// Before is what a file held before this call replaced it, for the
+	// clients to draw the change: write_file's input carries only the new
+	// text. Nil when nothing was replaced, or the old text was too large
+	// or not text (see beforeText in write.go). For the person only: it
+	// is recorded in the tool's end event and never sent to the model,
+	// whose result says what it needs to know.
+	Before *string
 }
 
 // ResultSource is one contributor's material inside a Result's Content:

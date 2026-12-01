@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.184.0
+
+Identical permission requests take one answer, a replaced file shows what changed, and the terminal can find a word in the conversation.
+
+**Added**
+
+* Identical permission requests waiting at once answered together: upper-case keys in the TUI, a check box in the Web UI, each request answered by its own id
+* `write_file` diff for a file it replaced, in both clients: the file's old text recorded beside the result (text up to 64 KiB, never sent to the model) and the two files matched line by line
+* TUI: **Ctrl+F** finds a word in the conversation, newest match first, every match marked
+* Web UI: a bar beside the context percentage in the status line
+* `/reset-mcp <server>`: one MCP server reconnected with the configuration it is running, its tools replaced, the others left connected; a **retry** button on each degraded or disconnected row of the Web UI's MCP panel
+
+**Changed**
+
+* `docs/IMPROVEMENTS.md` summary brought up to date: items 64 and 67 closed in v0.182.0, item 36 closed, child sessions kept with no cleanup policy by decision
+
 ## v0.183.0
 
 The terminal draws a reply's markdown from a parser: tables are boxes, and a line with a link after bold text is no longer broken.

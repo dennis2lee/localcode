@@ -627,13 +627,14 @@ func TestTheSettingsAndTheCommandListKeepTheirShape(t *testing.T) {
 		"show-scheduled-task": true,
 		"debug-log":           true,
 		"update":              true,
-		"reset-mcp":           true,
-		"reset-skills":        true,
-		"status":              true,
-		"debug":               true,
-		"clear":               true,
-		"rewind":              true,
-		"redo":                true,
+		// Not reset-mcp: since v0.184.0 it takes a server's name, and
+		// reconnects that server alone.
+		"reset-skills": true,
+		"status":       true,
+		"debug":        true,
+		"clear":        true,
+		"rewind":       true,
+		"redo":         true,
 	}
 
 	for _, c := range cmds {

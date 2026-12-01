@@ -61,6 +61,11 @@ type serverEntry struct {
 	session *mcpsdk.ClientSession // nil once disconnected
 	status  Status
 	detail  string
+	// tools is the registry names of the tools this server's last listing
+	// produced, so Retry can say which to take out before it puts the new
+	// listing in. Kept here rather than worked out from the mcp__<server>__
+	// prefix: a server named "a" would take "a__b"'s tools with its own.
+	tools []string
 }
 
 // Manager owns the live connections to configured MCP servers, keyed by
@@ -334,7 +339,13 @@ func (m *Manager) add(ctx context.Context, name string, sc config.MCPServerConfi
 	m.mu.Lock()
 	m.servers[name] = &serverEntry{config: sc, status: StatusDisconnected}
 	m.mu.Unlock()
+	return m.dial(ctx, name, sc)
+}
 
+// dial connects the server whose entry is already recorded, lists its
+// tools and adapts them. Shared by add, at startup, and Retry, which
+// keeps the entry a tool call's reconnect may be writing to.
+func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConfig) (out []tools.Tool, warnings []error) {
 	session, err := connectOne(ctx, sc)
 	if err != nil {
 		m.mu.Lock()
@@ -352,9 +363,26 @@ func (m *Manager) add(ctx context.Context, name string, sc config.MCPServerConfi
 		return nil, []error{fmt.Errorf("mcp server %q: list tools: %w — skipping", name, err)}
 	}
 
+	// Read before the session can be closed below, for the pin check.
+	version := ""
+	if init := session.InitializeResult(); init != nil && init.ServerInfo != nil {
+		version = init.ServerInfo.Version
+	}
+
 	m.mu.Lock()
 	e := m.servers[name]
-	e.session = session
+	if e.session != nil {
+		// A tool call redialled while this one was connecting (see
+		// reconnect, which can run during a Retry). Its session is in
+		// place and in use; this one is closed rather than left with its
+		// pipes and child process open. The listing still holds: it is
+		// the same server.
+		m.mu.Unlock()
+		_ = session.Close()
+		m.mu.Lock()
+	} else {
+		e.session = session
+	}
 	e.status, e.detail = StatusConnected, ""
 	m.mu.Unlock()
 
@@ -368,11 +396,8 @@ func (m *Manager) add(ctx context.Context, name string, sc config.MCPServerConfi
 		// handshake fact nobody will compare. Both pointers can be nil —
 		// a server that never answered initialize, or answered without
 		// server info — and a missing declaration is recorded as "", not
-		// reported as anything.
-		version := ""
-		if init := session.InitializeResult(); init != nil && init.ServerInfo != nil {
-			version = init.ServerInfo.Version
-		}
+		// reported as anything. Read above, where the session is known to
+		// be open.
 		changed, versionUnchanged, perr := checkPin(m.pinFile, name, fingerprintTools(result.Tools), version)
 		if perr != nil {
 			warnings = append(warnings, fmt.Errorf("mcp server %q: tool pinning: %v — its surface is not being audited this run", name, perr))
@@ -404,7 +429,67 @@ func (m *Manager) add(ctx context.Context, name string, sc config.MCPServerConfi
 			inputSchema: schema,
 		})
 	}
+	names := make([]string, 0, len(out))
+	for _, t := range out {
+		names = append(names, t.Name())
+	}
+	m.mu.Lock()
+	e.tools = names
+	m.mu.Unlock()
 	return out, warnings
+}
+
+// RetryResult is what one server's Retry produced: the tools to register,
+// the registry names of the ones they replace, where the server stands
+// now, and anything worth telling the person.
+type RetryResult struct {
+	Tools    []tools.Tool
+	Stale    []string
+	State    ServerState
+	Warnings []error
+}
+
+// Retry closes one server's session and connects it again with the
+// configuration it is running, listing its tools afresh. The other
+// servers are not touched: "/reset-mcp" alone re-reads the configuration
+// and restarts every server, which interrupts every conversation using
+// any of them, to bring back one that failed.
+//
+// The configuration is the one this manager was built with, not the
+// file's: a retry tries the same thing again. An edited config.json is
+// what "/reset-mcp" with no name reads.
+//
+// The entry is kept rather than replaced, so a tool call's reconnect
+// running at the same time writes to the entry this reads (see dial).
+// An unknown name is an error naming the servers there are.
+func (m *Manager) Retry(ctx context.Context, name string) (RetryResult, error) {
+	m.mu.Lock()
+	e, ok := m.servers[name]
+	if !ok {
+		names := make([]string, 0, len(m.servers))
+		for n := range m.servers {
+			names = append(names, n)
+		}
+		m.mu.Unlock()
+		sort.Strings(names)
+		if len(names) == 0 {
+			return RetryResult{}, fmt.Errorf("no MCP server is running")
+		}
+		return RetryResult{}, fmt.Errorf("no MCP server is named %q (running: %s)", name, strings.Join(names, ", "))
+	}
+	sc, old, stale := e.config, e.session, e.tools
+	e.session, e.tools = nil, nil
+	m.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+
+	fresh, warnings := m.dial(ctx, name, sc)
+	m.notify()
+	m.mu.Lock()
+	state := ServerState{Name: name, Status: e.status, Detail: e.detail}
+	m.mu.Unlock()
+	return RetryResult{Tools: fresh, Stale: stale, State: state, Warnings: warnings}, nil
 }
 
 // objectSchema reports whether an advertised input schema describes an

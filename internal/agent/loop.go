@@ -286,6 +286,10 @@ type Loop struct {
 	// is the one place that has it all.
 	ReloadMCP    func() (string, error)
 	ReloadSkills func() (string, error)
+	// RetryMCP, if set, backs "/reset-mcp <server>": reconnect one server
+	// with the configuration it is running and replace its tools, leaving
+	// the others connected. The same hook shape and the same reason.
+	RetryMCP func(server string) (string, error)
 
 	// MCPStates, if set, reports every configured MCP server and whether
 	// it is working, for "/status". A hook for the reason the two above

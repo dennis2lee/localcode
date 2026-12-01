@@ -2,14 +2,16 @@
 
 ## Summary
 
-Open and partial work remains in orchestration, client behavior, desktop window verification, and SSH terminals. The numbered records below retain completed fixes and their release versions.
+The work this table tracked is closed as of v0.184.0. Item 35's edit-time syntax check stays a recorded constraint, not planned work. The numbered records below retain completed fixes, accepted limits, decisions, and their release versions.
 
-| Area | Recorded remaining work |
+| Area | Status |
 |---|---|
-| Orchestration | Child-session retention and concurrent permission display (item 36) |
-| Client behavior | The open UI ideas below |
-| Coverage | Links and drags in the macOS window are unverified (item 64) |
-| SSH terminals | A prompt that answers a Ctrl+C is taken for the end of a line sent before it arrived, and a `run` then can be typed onto text (item 67) |
+| Orchestration | Item 36 closed in v0.184.0. Concurrent permission display: identical requests take one answer. Child-session retention: decided, children are kept with no cleanup policy. |
+| Client behavior | The UI ideas below are done as of v0.184.0, except the light theme and mobile layout, which were declined. |
+| Coverage | Item 64 verified in v0.182.0 on a macOS runner. |
+| SSH terminals | Item 67's four open cases accepted as limits in v0.182.0. |
+
+The summary said these four areas were open until v0.184.0. Items 64 and 67 had been closed in v0.182.0 without this table following.
 
 Original review: 2026-07-18. Item numbers and recorded version statuses are preserved.
 
@@ -328,7 +330,7 @@ Completed findings remain in this list to preserve item numbers and release hist
     | Validate edited syntax | Language-independent bracket checks would reject valid strings and comments. A project with `verify_command` configured gets the `check` tool on the default path (`internal/tools/check.go`, registered in `cmd/localcode/wire.go` with no Smart Agent gate), so a validator does ship by default for such projects — but it checks the tree on demand, not an edit at write time, and a project without the key gets no tool at all. A `post_tool_use` hook still cannot block an edit. |
     | Reject stale edits | A per-session read register must distinguish external changes from formatter changes made by localcode hooks. Timestamp comparison alone is insufficient. Done in v0.182.0: each conversation records the SHA-256 of what its own `read_file` returned, and of the file after its own write and the `post_tool_use` hooks that follow it; `write_file` and `edit` on a file that no longer matches are refused (`internal/tools/staleguard.go`). A file never seen is not refused. The record is in memory and a guard, not a lock. |
 
-36. **Repeatable orchestration. Partial.**
+36. **Repeatable orchestration. Done in v0.184.0.**
 
     * Implemented: plan, validator, runner, and structured results.
     * Completed follow-up: settings toggle and model instructions describing when to use the tool.
@@ -337,13 +339,15 @@ Completed findings remain in this list to preserve item numbers and release hist
     * Re-verified still done, not rebuilt: direct specialist selection (item 37, `handleListAgents` returns `DelegatableAgents` with the six specialists while the switch is on); `/compact` overlapping a running turn (item 2, `heldUntilIdle` in `internal/daemon/turns.go` holds `/compact` until the turn ends).
     * Declined again, not rebuilt: per-item pipelining (item 63, `internal/agent/orchestrate.go:66-69`), child-session retention policy (item 63, mechanism exists, nobody chose the number), concurrent permission display (broker exists, client presentation unspecified).
     * Done in v0.169.0: resume (`/workflow resume`), pipelining for a fanout over the fanout just before it (`pipeline: true`), `repeat_until_dry`, saved workflows with arguments (`/workflow`), and one task per run with its progress on the run's row. Files: `internal/agent/orchestrate_resume.go`, `orchestrate_pipeline.go`, `workflow.go`, `workflow_command.go`. Child-session retention and concurrent permission display remain open.
+    * Decided 2026-11-30 by the user: child sessions are not deleted. No retention policy is built. They go with their parent when the parent is deleted, as before.
+    * Done in v0.184.0, concurrent permission display. Four options were put to the user: leave it, list every request, offer one answer for identical requests, or a list with answer-all. The third was chosen. The broker gives each request a key over the tool, the subject, the text shown, the rule, and the boundary place (`alikeKey`, `internal/agent/permission.go`). The asking session is not in it. Both clients still show one request at a time. While identical ones wait behind it, the TUI offers its keys in upper case and the Web UI a check box, and the answer is sent to each request by its own id. Guarded by `TestIdenticalRequestsFromSiblingTasksShareAKey`, `TestEveryFieldThatIsShownOrGrantedSeparatesTheKey`, `TestAnUpperCaseKeyAnswersTheIdenticalRequestsWaiting` and `test/webui/permission_alike.test.js`.
 
     | Missing capability | Required design |
     |---|---|
     | Resume | Durable results keyed by stage, item, and copy. Write-step invalidation rules. An unchanged completed prefix could then be reused. Genuinely absent: nothing reuses a previous run today. Done in v0.169.0: each unit's key and answer are journaled in the run session, a resume reuses every completed unit whose key matches, and a run with builder or runner stages asks before it resumes. |
     | Pipeline | Per-item state tracking so a slow item does not block every later stage. This also requires phase visibility and a run ledger. Declined: stages run in order with every stage a barrier, stated as deliberate with the tradeoff at `internal/agent/orchestrate.go:66-69`. Done in v0.169.0 for one shape: a fanout over `$prev.field` marked `pipeline: true`, with ordered release so the report does not depend on timing. |
-    | Child-session retention | A 32-agent run creates 32 stored sessions and 32 `/tasks` rows. The sessions delete with the parent; what does not exist is a policy for when anything else cleans them up. Declined: the mechanism exists for a policy nobody has chosen. |
-    | Concurrent permission display | The broker represents concurrent requests, but client presentation is unspecified. All four execution slots can wait while the user sees one request. Declined: the broker half exists, the presentation spec does not, and no owner chose it. |
+    | Child-session retention | A 32-agent run creates 32 stored sessions and 32 `/tasks` rows. The sessions delete with the parent; what does not exist is a policy for when anything else cleans them up. Declined: the mechanism exists for a policy nobody has chosen. Decided 2026-11-30: kept, no policy. |
+    | Concurrent permission display | The broker represents concurrent requests, but client presentation is unspecified. All four execution slots can wait while the user sees one request. Declined: the broker half exists, the presentation spec does not, and no owner chose it. Done in v0.184.0: identical requests take one answer, as above. |
 
 37. **Direct selection of Smart Agent specialists. Done in v0.118.0.**
 
@@ -662,16 +666,16 @@ Completed findings remain in this list to preserve item numbers and release hist
 |---|---|
 | Markdown rendering | Done in v0.27.0. The dependency-free renderer supports headings, emphasis, code, lists, blockquotes, links, and rules in the Web UI and GUI. Code blocks are highlighted in the Web UI since v0.122.0. The terminal does not highlight code, by decision: it would need a dependency. Corrected in v0.183.0: the terminal tints code too, since v0.122.0, without a dependency. |
 | Collapsible tool-call cards | Done. `internal/daemon/static/js/transcript.js` expands tool input and output. The row said "Open" until the v0.120.0 sweep read the code. |
-| Diff viewer | Partial in v0.122.0. Both clients draw a collapsed minus/plus diff for `edit`, and a created file's lines for `write_file`. Remaining: the before half of a `write_file` that replaced a file, which needs the old text on the wire. |
+| Diff viewer | Partial in v0.122.0. Both clients draw a collapsed minus/plus diff for `edit`, and a created file's lines for `write_file`. Remaining: the before half of a `write_file` that replaced a file, which needs the old text on the wire. Done in v0.184.0: `write_file` records a replaced file's old text beside its result (`before` in the `tool.end` event, text of at most 64 KiB, never sent to the model), and both clients diff the two files line by line, with runs of unchanged lines counted. |
 | Persistent permission approval | Done in v0.20.0. Options: allow once, allow for session, and always allow. The last option writes a matching config rule. |
-| Usage visualization | Partial. Per-model token bars done in v0.122.0: the Web UI's usage window draws one segmented bar per model, one segment per token kind, from `GET /api/usage` since v0.146.0. Remaining: a graphical context-use indicator; the status line shows a percentage. |
+| Usage visualization | Partial. Per-model token bars done in v0.122.0: the Web UI's usage window draws one segmented bar per model, one segment per token kind, from `GET /api/usage` since v0.146.0. Remaining: a graphical context-use indicator; the status line shows a percentage. Done in v0.184.0: a bar beside the percentage, as the TUI has had since v0.122.0. |
 | Session completion indication | Done in v0.40.0. The session light identifies running work and unread completed replies. Cross-client activity sources were aligned in v0.42.0. Running indicators became amber in v0.52.0 across the session list, prompt status, and task panel. Green indicates an available session. |
 | Session search and filter | Done in v0.122.0. The Web UI filters the session list by title and full workspace path. Manual card ordering shipped in v0.43.0. |
 | Scroll control | Done in TUI v0.31.0 and Web UI v0.51.0. Output follows only when the view was already at the bottom before an update. Web UI and background-task windows provide a jump-to-bottom control. |
 | Workspace is process-wide | Done in v0.39.0. Relative paths resolve per session. `os.Chdir` was removed. File tools use the session directory and bash uses `cmd.Dir`. Only the session's own running turn blocks its workspace switch. |
 | Per-session workspace | Added in v0.28.0; underlying isolation completed in v0.39.0. Switching one client's session no longer changes another client's workspace. |
 | Dark/light theme and mobile layout | **Declined.** v0.52.0 introduced role-based color properties with a test for undefined properties, so a light theme is a second value set away — and the decision is not to add one, nor a mobile layout, nor `/themes`. |
-| MCP server status | Partial. `/status` reports each server's connection state and its last error (v0.116.0), and `/mcps` turns one off for one conversation (v0.119.0). Since v0.122.0 the Web UI panel has a "reconnect all" button, which sends `/reset-mcp` and resets every server machine-wide. Remaining: a per-server retry. |
+| MCP server status | Partial. `/status` reports each server's connection state and its last error (v0.116.0), and `/mcps` turns one off for one conversation (v0.119.0). Since v0.122.0 the Web UI panel has a "reconnect all" button, which sends `/reset-mcp` and resets every server machine-wide. Remaining: a per-server retry. Done in v0.184.0: `/reset-mcp <server>` reconnects one server with the configuration it is running and replaces its tools, and a degraded or disconnected row in the Web UI panel has a retry button that sends it. |
 
 ### TUI
 
@@ -681,7 +685,7 @@ Completed findings remain in this list to preserve item numbers and release hist
 | In-program session picker | Done in v0.59.0. `/session` selects a conversation without restart. `/model` provides agent selection. Since v0.122.0, Ctrl+D deletes a session from the in-program picker, after a second press to confirm. |
 | Tool progress | Done in v0.25.0; extended in v0.32.11 and v0.122.0. Displays the running tool, queue depth, and background-task count. Transcript tool-call entries persist. Elapsed time on the running tool since v0.122.0. |
 | Context indicator | Done in v0.119.0. The terminal was ignoring usage events entirely; it warns at 70% of the window and again at 90%, matching the Web UI. The 85% in the original proposal was not adopted, because the two clients agreeing matters more. A bar beside the percentage since v0.122.0. Note that auto-compaction fires at 50% by default, before either warning. |
-| History search | Open. Search earlier output with the `/` key. |
+| History search | Open. Search earlier output with the `/` key. Done in v0.184.0 on **Ctrl+F**, the Web UI's find key, not `/`, which starts every slash command. Backwards from the newest match, every match marked. |
 
 ### Both clients
 

@@ -43,6 +43,11 @@ type pendingPermission struct {
 	// legible at all.
 	outsideDir string
 	workspace  string
+
+	// alike is the daemon's key for what this request says and would
+	// grant. Requests with equal keys take one answer: see alikeWaiting.
+	// Empty in a log written before v0.184.0, which groups nothing.
+	alike string
 }
 
 // parts is the modal in its two halves: what is asked, and how to answer.
@@ -208,6 +213,9 @@ func (m *Model) enqueuePermission(p *pendingPermission) {
 		m.pending = p
 		m.pendingHintShown = false
 		m.pendingSince = time.Now()
+		// The keyboard is the question's now: a find left open would take
+		// the answer's letters.
+		m.closeFind()
 		return
 	}
 	if m.pending.id == p.id {
@@ -221,6 +229,45 @@ func (m *Model) enqueuePermission(p *pendingPermission) {
 		}
 	}
 	m.pendingQueue = append(m.pendingQueue, p)
+}
+
+// alikeWaiting is the queued requests identical to the one on screen: the
+// same key from the daemon, which covers the tool, the text shown, what a
+// grant would cover and the place. An orchestration fanout runs up to
+// four units at once, each in a session of its own, and four of them
+// asking to run the same line were four questions answered one after
+// another with the same key. Only what is queued here counts, so an
+// answer for all of them is an answer for requests this screen holds.
+func (m Model) alikeWaiting() []*pendingPermission {
+	if m.pending == nil || m.pending.alike == "" {
+		return nil
+	}
+	var out []*pendingPermission
+	for _, q := range m.pendingQueue {
+		if q.alike == m.pending.alike {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// alikeKeys is the line that offers one answer for the request on screen
+// and the n identical ones behind it: the same keys, upper case.
+func (p pendingPermission) alikeKeys(n int) string {
+	keys := "Y N S"
+	switch {
+	case p.outside != "":
+		keys = "D S Y N"
+	case p.once:
+		keys = "Y N"
+	case p.canAlways:
+		keys = "Y N S A"
+	}
+	noun := "requests"
+	if n == 1 {
+		noun = "request"
+	}
+	return fmt.Sprintf("%s: the same answer for this and the %d identical %s waiting", keys, n, noun)
 }
 
 // settlePermission drops the request with this id wherever it is. A

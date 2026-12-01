@@ -660,6 +660,14 @@ function appendDiff(row, rows) {
   const shown = rows.slice(0, diffMaxRenderLines);
   for (const r of shown) {
     const line = document.createElement('div');
+    // A gap is the count of shared lines between two changes, drawn like
+    // the count under the cut: not a line of the file.
+    if (r.kind === 'gap') {
+      line.className = 'diff-more';
+      line.textContent = r.text;
+      wrap.appendChild(line);
+      continue;
+    }
     line.className = r.kind === 'del' ? 'diff-del' : r.kind === 'add' ? 'diff-add' : 'diff-ctx';
     line.textContent = (r.kind === 'del' ? '- ' : r.kind === 'add' ? '+ ' : '  ') + r.text;
     wrap.appendChild(line);
@@ -676,7 +684,7 @@ function appendDiff(row, rows) {
   return wrap;
 }
 
-export function finishToolCall(toolUseID, content, isError, snapshot) {
+export function finishToolCall(toolUseID, content, isError, snapshot, before) {
   const entry = session.toolRows.get(toolUseID);
   if (!entry) return;
   session.toolRows.delete(toolUseID);
@@ -688,7 +696,7 @@ export function finishToolCall(toolUseID, content, isError, snapshot) {
   // A failed call changed nothing, so there is nothing to diff — and a
   // call whose input is gone or unparseable gets no diff rather than a
   // wrong one.
-  const rows = !isError ? editDiffForTool(name, inputJSON, text) : null;
+  const rows = !isError ? editDiffForTool(name, inputJSON, text, before) : null;
   change(() => {
     stateEl.textContent = isError ? 'failed' : resultSize(text);
     detail.textContent = `${detail.textContent}\n\n${text}`;

@@ -416,7 +416,12 @@ func (m *Model) refreshViewport() {
 	}
 	render := func(width int) {
 		m.viewport.SetWidth(width)
-		m.viewport.SetContent(m.renderCache.content(m.transcript, width))
+		content := m.renderCache.content(m.transcript, width)
+		// The find's marks, drawn over what is shown and never stored.
+		if m.find != nil {
+			content = m.find.apply(content)
+		}
+		m.viewport.SetContent(content)
 	}
 	atBottom := m.viewport.AtBottom()
 	render(w)

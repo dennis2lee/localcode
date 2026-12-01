@@ -81,6 +81,30 @@ test('context usage colours the status bar at 70% and 90%', async () => {
   assert.equal(bar.classList.contains('ctx-warn'), false);
 });
 
+// The bar beside the percentage, as the terminal draws one: the glance,
+// with the number still the text. Scaled to the whole window and clamped,
+// and named for a screen reader as a meter.
+test('the context percentage has a bar beside it, filled to the percentage', async () => {
+  const app = await load();
+  const meter = () => app.el('status-text').children.find((c) => c.className === 'ctx-meter');
+  app.renderStatusBar();
+  assert.equal(meter(), undefined, 'a bar before any usage was reported');
+
+  app.applyEvent({ type: 'usage', data: { percent: 42.25, tps: 13.5 } });
+  const bar = meter().children.find((c) => c.className === 'ctx-bar');
+  const fill = bar.children.find((c) => c.className === 'ctx-fill');
+  assert.equal(meter().textContent, 'context: 42.3%');
+  assert.equal(fill.style.width, '42.25%');
+  assert.equal(bar.getAttribute('role'), 'meter');
+  assert.equal(bar.getAttribute('aria-valuenow'), '42.3');
+  assert.match(app.el('status-text').textContent, /context: 42\.3%  ·  13\.5 tok\/s/);
+
+  app.applyEvent({ type: 'usage', data: { percent: 130 } });
+  const over = meter().children.find((c) => c.className === 'ctx-bar').children[0];
+  assert.equal(over.style.width, '100%');
+  assert.equal(meter().textContent, 'context: 130.0%', 'the number is what was reported, unclamped');
+});
+
 test('a running tool and a queue are both reported while waiting', async () => {
   const app = await load();
   app.state.promptQueue = ['later'];

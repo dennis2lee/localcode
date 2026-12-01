@@ -183,7 +183,24 @@ export async function loadMCPServers() {
 export const mcpResetConfirmText =
   'Reconnect ALL MCP servers?\n\n/reset-mcp closes every server and deregisters every mcp__ tool ' +
   'for every conversation on this machine, then reconnects from the current configuration. ' +
-  'This is not a per-server retry.';
+  'This is not a per-server retry: a server that is down has a retry button of its own.';
+
+// retryMCPServer sends "/reset-mcp <server>" from the current session: that
+// server alone is closed and connected again, with the configuration it
+// is running, and the others stay connected. No confirmation, because the
+// button is only on a server that is not working, and nothing else is
+// touched. The reply, and the light moving, are the answer.
+export async function retryMCPServer(name) {
+  if (!session.sessionID) {
+    appendError('no session is open to send /reset-mcp from');
+    return;
+  }
+  try {
+    await apiClient.sendChatMessage(session.sessionID, `/reset-mcp ${name}`);
+  } catch (err) {
+    appendError(`could not retry MCP server ${name}: ${err}`);
+  }
+}
 
 // resetMCPServers sends /reset-mcp from the current session. The command
 // itself is daemon-side (see routeResetMCP: stop the servers, re-read

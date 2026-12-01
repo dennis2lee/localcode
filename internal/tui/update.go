@@ -20,12 +20,25 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		return m.handleWindowSize(msg)
 
+	case tea.PasteMsg:
+		// A paste is keys too: with a find open it is the word to find,
+		// its first line, and not text for the prompt box behind it.
+		if m.find != nil {
+			line, _, _ := strings.Cut(msg.Content, "\n")
+			m.setFindQuery(m.find.query + strings.TrimRight(line, "\r"))
+			return m, nil
+		}
+
 	case tea.KeyMsg:
 		// A picker owns the keyboard while it is open, so nothing lands
 		// in the prompt box behind a list somebody is reading.
 		if m.picker != nil {
 			model, cmd, _ := m.handlePickerKey(msg)
 			return model, cmd
+		}
+		// So does an open find, for the same reason.
+		if m.find != nil {
+			return m.handleFindKey(msg)
 		}
 		if model, cmd, handled := m.handleKey(msg); handled {
 			return model, cmd
@@ -594,6 +607,8 @@ func (m Model) handleSessionSwitched(msg sessionSwitchedMsg) (tea.Model, tea.Cmd
 	m.transcript = nil
 	m.transcriptRev++
 	m.streamOpen = false
+	// The matches were in the conversation being left.
+	m.find = nil
 	// A sequence numbers one session's log and means nothing in another,
 	// so the resume point starts over with the conversation. The stream
 	// opened above already asked from zero.
