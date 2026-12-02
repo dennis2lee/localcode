@@ -1,7 +1,10 @@
 package daemon
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -133,5 +136,61 @@ func TestReleaseRestoreStopsInFlightAndSubsequentBrowserPendingOpens(t *testing.
 	defer mu.Unlock()
 	if len(openedAfterRelease) != 0 {
 		t.Fatalf("openBrowserPending kept restoring tabs after ReleaseRestore completed: %v", openedAfterRelease)
+	}
+}
+
+// A file this daemon has taken (renamed to its claim) and cannot read for
+// a moment is read again, not dropped. On Windows two daemons renaming one
+// file at once can both succeed, the second moving the first one's claim
+// to its own name, and the first's read of its claim then meets the
+// second's rename still holding it: a sharing violation. Read as
+// unreadable, the claim was deleted and nothing restored, so with both
+// takers doing that a terminal or a set of tabs was lost (seen on the
+// Windows runner, one file in five).
+func TestAClaimHeldForAMomentIsRestoredNotDropped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "restore")
+	writeRecord(t, dir, "s1", restoreRecord[string]{Owner: restoreOwner{PID: goneProcess(t), Token: "crashed"}, State: "x"})
+	var s stringKeeper
+	k := newRestoreKeeper(dir, s.snapshot, s.restore)
+	held := 0
+	k.readFile = func(path string) ([]byte, error) {
+		if strings.Contains(filepath.Base(path), ".taken.") && held == 0 {
+			held++
+			return nil, &os.PathError{Op: "open", Path: path, Err: errors.New("the process cannot access the file because it is being used by another process")}
+		}
+		return os.ReadFile(path)
+	}
+	k.mu.Lock()
+	k.take(k.free)
+	k.mu.Unlock()
+	if held != 1 {
+		t.Fatalf("precondition: the claim was held %d times", held)
+	}
+	if n := s.count(); n != 1 {
+		t.Errorf("%d restores of a claim that could be read a moment later, want 1", n)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("files left: %v", left)
+	}
+}
+
+// A file that stays unreadable is still dropped: nothing else would ever
+// remove it.
+func TestAClaimThatStaysUnreadableIsDropped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "restore")
+	writeRecord(t, dir, "s1", restoreRecord[string]{Owner: restoreOwner{PID: goneProcess(t), Token: "crashed"}, State: "x"})
+	var s stringKeeper
+	k := newRestoreKeeper(dir, s.snapshot, s.restore)
+	k.readFile = func(path string) ([]byte, error) {
+		return nil, &os.PathError{Op: "open", Path: path, Err: errors.New("access is denied")}
+	}
+	k.mu.Lock()
+	k.take(k.free)
+	k.mu.Unlock()
+	if n := s.count(); n != 0 {
+		t.Errorf("%d restores of a file nobody could read", n)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("files left: %v", left)
 	}
 }

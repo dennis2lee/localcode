@@ -116,6 +116,8 @@ type restoreKeeper[T any] struct {
 	// so a release waits for one under way and writes what it brought.
 	snapshot func() map[string]T
 	restore  func(string, T)
+	// readFile is os.ReadFile; a test makes a read fail as Windows does.
+	readFile func(string) ([]byte, error)
 
 	// keepEvery, watchEvery and watchFor are the clocks above, read once
 	// when the keeper is made, so its goroutines never read a variable a
@@ -135,7 +137,7 @@ func newRestoreKeeper[T any](dir string, snapshot func() map[string]T, restore f
 	_, _ = rand.Read(b[:])
 	return &restoreKeeper[T]{
 		dir: dir, token: hex.EncodeToString(b[:]), pid: os.Getpid(),
-		snapshot: snapshot, restore: restore,
+		snapshot: snapshot, restore: restore, readFile: os.ReadFile,
 		keepEvery: restoreKeepEvery, watchEvery: restoreWatchEvery, watchFor: restoreWatchFor,
 		written: map[string][]byte{}, stop: make(chan struct{}),
 	}
@@ -300,9 +302,22 @@ func (k *restoreKeeper[T]) takeOne(conv, base, path string, want func(restoreOwn
 	}
 }
 
+// read reads a file, tried again for a moment while it is held, as
+// renameHeld and removeHeld are: on Windows a file another daemon is
+// renaming or replacing cannot be opened until it is done. Two daemons
+// renaming one file at once can both be told they succeeded there, the
+// second moving the first one's claim to its own name; the first then
+// failed to read its claim while the second's rename held it, took that
+// for an unreadable file, and deleted it. Both doing so lost the file
+// (seen on the Windows runner). Read again, the claim is either there or
+// gone to the other daemon, which restores it.
 func (k *restoreKeeper[T]) read(path string) (restoreRecord[T], error) {
 	var rec restoreRecord[T]
-	data, err := os.ReadFile(path)
+	var data []byte
+	err := heldRetry(func() (err error) {
+		data, err = k.readFile(path)
+		return err
+	})
 	if err != nil {
 		return rec, err
 	}

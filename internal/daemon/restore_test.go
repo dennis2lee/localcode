@@ -59,7 +59,11 @@ func recordFiles(t *testing.T, dir, conv string) []string {
 // readFile reads one file into rec.
 func readFile(t *testing.T, path string, rec any) {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	var data []byte
+	err := heldRetry(func() (err error) {
+		data, err = os.ReadFile(path)
+		return err
+	})
 	if err == nil {
 		err = json.Unmarshal(data, rec)
 	}
@@ -79,7 +83,13 @@ func readOne(t *testing.T, dir, conv string, rec any) bool {
 	if len(files) > 1 {
 		t.Fatalf("%d files for %s: %v", len(files), conv, files)
 	}
-	data, err := os.ReadFile(files[0])
+	// Tried again while held: on Windows the keeper replacing or removing
+	// the file holds it for a moment, and an open then is refused.
+	var data []byte
+	err := heldRetry(func() (err error) {
+		data, err = os.ReadFile(files[0])
+		return err
+	})
 	if os.IsNotExist(err) {
 		return false
 	}
