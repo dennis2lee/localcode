@@ -440,7 +440,9 @@ test('a task\'s instructions are rendered as markdown, in a box that scrolls', a
 // the replies. They are set in the replies' face, size and line height,
 // and so is a scheduled task's prompt in its own window.
 test('the instructions box is bounded, its scrollbar is always drawn, and it is set as the replies are', () => {
-  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../internal/daemon/static/style.css'), 'utf8');
+  // CRLF to LF: a Windows checkout has CRLF line ends, and the shared
+  // rule's selector list is looked up across a line end.
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../internal/daemon/static/style.css'), 'utf8').replace(/\r\n/g, '\n');
   const rule = (sel) => {
     const i = css.indexOf(`${sel} {`);
     assert.ok(i >= 0, `no rule for ${sel}`);
