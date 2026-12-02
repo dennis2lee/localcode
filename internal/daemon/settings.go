@@ -41,6 +41,8 @@ func (d *Daemon) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"ssh_restore":          d.Loop.Config.SSHRestoreLive(),
 		"powershell":           d.Loop.Config.PowerShellLive(),
 		"powershell_available": d.PowerShell != nil,
+		"rdp":                  d.Loop.Config.RDPLive(),
+		"rdp_available":        d.RDP != nil,
 		"orchestrate":          d.Loop.OrchestrateEnabled(),
 		"model_invocable":      d.Loop.ModelInvocableEnabled(),
 		"model_commands":       d.Loop.ModelCommandNames(),

@@ -50,6 +50,7 @@ import { initSettings, settings, refreshSettingsIfOpen } from './settings.js';
 import { initBrowserPanel, renderBrowserPanel } from './browser.js';
 import { initSSHPanel, renderSSHPanel } from './ssh.js';
 import { initPowerShellPanel, renderPowerShellPanel } from './powershell.js';
+import { initRDPPanel, renderRDPPanel } from './rdp.js';
 import { wireExternalLinks } from './links.js';
 
 agentSelectEl.addEventListener('change', async () => {
@@ -328,6 +329,7 @@ async function init() {
   initBrowserPanel();
   initSSHPanel();
   initPowerShellPanel();
+  initRDPPanel();
   wireExternalLinks();
   initResizers();
   initSettings();
@@ -360,6 +362,7 @@ async function init() {
   renderBrowserPanel();
   renderSSHPanel();
   renderPowerShellPanel();
+  renderRDPPanel();
 
   // The section stays collapsed by default: it is where things go to be
   // out of the way. What it does not do any more is stay unloaded, for
@@ -429,6 +432,7 @@ export { renderSSHPanel, runStyle, keyAction, fitSize, inputPlace, sshShown, VIE
 export { copiedText } from './clipboard.js';
 export { isMac as terminalIsMac } from './termpanel.js';
 export { renderPowerShellPanel, powershellShown } from './powershell.js';
+export { renderRDPPanel, rdpShown } from './rdp.js';
 export { fitsWith, makeRoomFor, showPanelsFor, forgetPanels, VIEWS_KEEP, SSH_BOUNDS, PS_BOUNDS } from './resize.js';
 export { snapshotURL } from './transcript.js';
 export { externalHref, openExternally } from './links.js';

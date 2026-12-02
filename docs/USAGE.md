@@ -435,6 +435,7 @@ Two limits worth knowing. A provider's `whitelist` or `blacklist`, and `enabled_
 | `ssh_restore` | Opens each conversation's SSH connections again when localcode starts, each in the directory its shell was in. On unless set to false; also `/ssh restore` and the settings window. See [Restoring after a restart](#restoring-after-a-restart). |
 | `browser_path` | The browser to run instead of the Chrome or Edge found in the usual places. |
 | `powershell` | Gives the model PowerShell terminals on this computer to work in, shown in the PowerShell panel. Windows only. Off unless set to true; also `/powershell` and the settings window. See [PowerShell](#powershell). |
+| `rdp` | Gives the model remote desktops to work in: other Windows computers through Windows' own Remote Desktop client, shown in the remote desktop panel. The desktop window on Windows only. Off unless set to true; also `/rdp` and the settings window. See [Remote desktop](#remote-desktop). |
 | `powershell_path` | The shell the PowerShell panel starts: `powershell.exe` (Windows PowerShell, the default), `pwsh.exe` (PowerShell 7), or a full path to either. |
 | `model_invocable` | The switch for whether the model may run commands itself. Off unless set; `/model-invocable` toggles it. On opens nothing by itself: each built-in must be named in `model_commands`, and each custom command or skill must opt in from its own frontmatter. See [/model-invocable](#model-invocable). |
 | `model_commands` | Which built-in commands the model may run, each with its leading slash. Empty, the default, means none. Inert while `model_invocable` is off. |
@@ -1835,6 +1836,7 @@ The following daemon commands work in both clients.
 | `/ssh` | `ssh` | SSH connections for the model to work in, shown in the SSH panel. Off closes every connection. See [SSH](#ssh). |
 | `/ssh restore` | `ssh_restore` | Whether a restart opens each conversation's SSH connections again. See [Restoring after a restart](#restoring-after-a-restart). |
 | `/powershell` | `powershell` | PowerShell terminals on this computer for the model to work in, shown in the PowerShell panel. Windows only. Off closes every PowerShell terminal. See [PowerShell](#powershell). |
+| `/rdp` | `rdp` | Remote desktops for the model to work in, shown in the remote desktop panel of the desktop window on Windows. Off closes every connection. See [Remote desktop](#remote-desktop). |
 | `/orchestrate` | `orchestrate` | Delegation: the specialist roster, `Task`, the background pair, the delegation policy and the Orchestrate tool. Reports the agents it can delegate to, or says why there are none. See [Orchestration](#orchestration). |
 | `/auto-delegate` | `auto_delegate` | Sends matching prompts to a cheaper agent. See [Auto delegation](#auto-delegation). |
 | `/keep-going` | `keep_going` | Automatic Muse-model continuation. See [A model that stops mid-task](#a-model-that-stops-mid-task). Also on the settings Behavior tab. |
@@ -2135,17 +2137,17 @@ The Web UI shares daemon sessions with the TUI and desktop window. The left pane
 
 | Action | How |
 |---|---|
-| Resize a panel | Drag the hairline on the panel's inner edge: the right edge of the session panel, the left edge of the browser, SSH, PowerShell and tasks/MCP panels. |
+| Resize a panel | Drag the hairline on the panel's inner edge: the right edge of the session panel, the left edge of the browser, SSH, PowerShell, remote desktop and tasks/MCP panels. |
 | Back to the default width | Double-click that same handle |
-| Hide or show a panel | The toggle button in the header: at the far left for the session panel, at the far right for the tasks/MCP panel, the globe right of the session name for the browser panel, the terminal beside it for the SSH panel, and the slanted terminal after that for the PowerShell panel. The globe is there while the browser panel is (the desktop window, with the browser setting on), the terminal while the SSH panel is (the SSH setting on), the slanted terminal while the PowerShell panel is (Windows, with the PowerShell setting on). Hiding the browser panel keeps its page running: the model keeps the browser. Hiding the SSH panel keeps its connections. Hiding the PowerShell panel keeps its terminals running. |
+| Hide or show a panel | The toggle button in the header: at the far left for the session panel, at the far right for the tasks/MCP panel, the globe right of the session name for the browser panel, the terminal beside it for the SSH panel, the slanted terminal after that for the PowerShell panel, and the screen after that for the remote desktop panel. The globe is there while the browser panel is (the desktop window, with the browser setting on), the terminal while the SSH panel is (the SSH setting on), the slanted terminal while the PowerShell panel is (Windows, with the PowerShell setting on). Hiding the browser panel keeps its page running: the model keeps the browser. Hiding the SSH panel keeps its connections. Hiding the PowerShell panel keeps its terminals running. |
 
 Panel widths persist in the browser or desktop window, and so does whether the session panel is shown. The desktop window keeps them in `~/.localcode/window-state.json`: see [Settings](#settings).
 
-Which of the browser, SSH, PowerShell and tasks/MCP panels are shown is kept for each conversation:
+Which of the browser, SSH, PowerShell, remote desktop and tasks/MCP panels are shown is kept for each conversation:
 
 * Opening a conversation again shows the panels it had, after a reload too.
 * A conversation opened for the first time starts with the panels on screen.
-* A panel localcode shows or hides itself counts: the SSH or PowerShell panel shown for a terminal that wants you, and a browser, SSH or PowerShell panel hidden for another in a narrow window.
+* A panel localcode shows or hides itself counts: the SSH or PowerShell panel shown for a terminal that wants you, the remote desktop panel shown for a connection the model works in, and a browser, SSH, PowerShell or remote desktop panel hidden for another in a narrow window.
 * A window narrower than when the conversation was left may not hold every one of the browser, SSH and PowerShell panels it shows. The SSH and PowerShell panels stay over the browser panel, and the PowerShell panel stays over the SSH panel.
 * The choices are stored in the browser, or by the desktop window in `~/.localcode/window-state.json`, for the 200 conversations opened most recently. Deleting a conversation drops its choice.
 
@@ -2154,10 +2156,11 @@ Which of the browser, SSH, PowerShell and tasks/MCP panels are shown is kept for
 | Sessions, tasks/MCP | 260px, 280px | 160px to 640px |
 | Browser | 600px | 360px to 1307px. At 1307px the page is shown at its own 1280 pixels. |
 | SSH, PowerShell | 560px | 320px to 1400px |
+| Remote desktop | 720px | 360px to 2560px |
 
 A drag does not narrow the transcript below 280px. A side panel's drag can also take the width a shown browser, SSH or PowerShell panel has above its minimum. An SSH or PowerShell panel's drag can take it from the other two. The browser panel's drag takes only the transcript's. While the browser panel is shown, a window too narrow for every panel narrows the browser panel first, down to 360px, then the side panels, down to 160px. The transcript keeps 280px. Every panel at its minimum takes 972px, which the desktop window's default 1100px width holds. Use a toggle to hide a panel.
 
-The browser, SSH and PowerShell panels take turns in a window too narrow for all of them at their minimums beside the side panels and the transcript. Showing one hides the others that are shown, one at a time, in the order browser, SSH, PowerShell, until the one shown fits.
+The browser, SSH, PowerShell and remote desktop panels take turns in a window too narrow for all of them at their minimums beside the side panels and the transcript. Showing one hides the others that are shown, one at a time, in the order browser, SSH, PowerShell, remote desktop, until the one shown fits.
 
 ### Left panel: sessions
 
@@ -2474,6 +2477,7 @@ Agents select models and tool scopes. Smart Agent changes how one agent works. O
 | `browser` | No | Work a web page in the browser shown in the desktop window's browser panel: open, read, screenshot, click, type, key, scroll. Offered only with the browser setting on and the conversation open in the desktop window. A deny rule matches the page's URL. See [Browser](#browser). |
 | `ssh` | Yes, inside the tool | Work on other machines over SSH, in terminals shown in the SSH panel: connect, run, type, key, read, wait, list, close. Offered with the ssh setting on, in a turn that is not a scheduled run. Asks under `ssh_connect`, `ssh` and `ssh_input`. See [SSH](#ssh). |
 | `powershell` | Yes, inside the tool | Work in PowerShell on this computer, in terminals shown in the PowerShell panel: open, run, type, key, read, wait, list, close. Windows only. Offered with the powershell setting on, in a turn that is not a scheduled run. Asks under `powershell` and `powershell_input`. See [PowerShell](#powershell). |
+| `rdp` | Yes, inside the tool | Work in remote desktops shown in the remote desktop panel: connect, list, screenshot, click, drag, move, scroll, type, key, wait, close. The desktop window on Windows only. Offered with the rdp setting on while a desktop window shows the conversation, in a turn that is not a scheduled run. Asks under `rdp_connect` and `rdp_input`. See [Remote desktop](#remote-desktop). |
 | `session_read` | No | Read another conversation on this daemon: `mode=summary` for what it concluded and which files it touched, `mode=transcript` for its messages a page at a time. Not offered to a delegated sub agent. See [Referring to another conversation](#referring-to-another-conversation-with-name) |
 | `mcp__<server>__<tool>` | Yes, always | Tools from each configured MCP server. Never in a turn `localcode run` builds itself, which connects no MCP servers; a `--session` turn routed to a running daemon has the daemon's. |
 | `Task` | No | Delegate to another named agent and wait for its result. Offered only with [orchestration](#orchestration) on and 2 or more agents to delegate to. |
@@ -3245,6 +3249,69 @@ The `powershell` tool's actions are the `ssh` tool's, with `open` (no input) in 
 * PowerShell's built-in aliases are read as the commands they name: `ni` is `New-Item`, `rm` and `del` are `Remove-Item`, `mkdir` is `New-Item -ItemType Directory`. An alias or a function defined later is not, and a script on `PATH` is not: a line that defines one is asked about under `skip_permissions` while a deny rule is set, but a plain line that calls one later is not.
 * In a nested shell or a program, a command the model puts together key by key (`type` without Enter, then `key Enter`) is seen only by the `powershell_input` question, not by the deny rules for `powershell`, as for SSH. With `skip_permissions` on, nothing asks it.
 * A program started in a window of its own (`Start-Process`) outlives the terminal.
+
+### Remote desktop
+
+On Windows the model can work in other Windows computers through Windows' own Remote Desktop client, in the remote desktop panel of the desktop window, and you can work in the same desktops. The panel is a column of its own after the PowerShell panel.
+
+| Item | Behavior |
+|---|---|
+| Turning it on | The Remote desktop switch on the settings window's Tools tab, `/rdp on`, or `"rdp": true` in config.json. Off unless set. Turning it off closes every connection. |
+| Where it works | The desktop window on Windows only. Anywhere else the switch and the panel are not shown, and the setting does nothing. The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's. |
+| The client | Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol. |
+| Signing in | Windows asks for the password in its own Windows Security dialog, which can remember it in Windows Credential Manager. A server certificate Windows cannot verify is a Windows warning you answer. localcode never sees the password, and the model answers neither dialog. |
+| Desktop size | The size of the panel's view, at the window's display scale. Resizing the panel resizes the remote desktop a moment later. A server that cannot resize a session (before Windows Server 2012 R2) has its desktop scaled to the view instead. |
+| Shared with the remote desktop | The clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices. |
+| Lifetime | A connection belongs to the desktop window. It ends when you close its tab, when the model closes one, when the remote side ends the session, when the conversation is archived or deleted, when the setting is turned off, or when the window closes. `/update` keeps it: the window stays, and the newer localcode behind the window reaches the same connections. A connection does not come back when the window is opened again. |
+| Limits | 8 open connections per conversation and 32 in all. An ended connection stays in the panel, with why it ended, until it is closed. A conversation keeps at most 8. |
+
+**The panel.** A tab for each of the conversation's connections. `+` opens a form for the computer (`computer`, `computer:port` or `[IPv6]:port`) and, optionally, the user; with no user Windows asks for one. Hold keeps the model out of the connection shown, screenshots included, until you press Let go. An ended connection has Reconnect, which connects to the same computer again in its place. `×` closes a connection.
+
+**Nothing of the page is drawn over a desktop.** The desktop is Windows' own window laid over the panel's view. While something of localcode would be over the panel (a dialog, a menu, the settings window, the panels being resized) the desktop is taken away and a note says why; it comes back when the page is clear. It is also away while the panel is hidden or less than 120 pixels a side.
+
+The `rdp` tool's actions:
+
+| Action | Input | What it does |
+|---|---|---|
+| `connect` | `host`, optional `port` and `user` | Opens a connection, shows it in the panel, and waits up to 3 minutes for the sign-in, which you complete in Windows' dialogs. `host` can carry the port (`host:port`). |
+| `list` | | The conversation's connections: id, computer, user, state, and whether it is on screen. |
+| `screenshot` | | A PNG of the connection as the panel shows it, saved in `.localcode/snapshots/` with the browser's snapshots and shown under the call. A model that is sent images gets the image, within the size limits the browser's has. |
+| `click` | `x`, `y`, optional `button` (`left`, `right`, `middle`) and `double` | Clicks the point. A double click is two clicks sent together. |
+| `drag` | `x`, `y`, `to_x`, `to_y`, optional `button` | Presses at one point, moves to the other in ten steps, and releases. |
+| `move` | `x`, `y` | Moves the pointer without clicking. |
+| `scroll` | `x`, `y`, optional `direction` and `amount` | Turns the wheel over the point, up, down, left or right, 1 to 20 notches (3 unless given). |
+| `type` | `text` | Up to 4,000 characters where the focus is. A line break is Enter and a tab is Tab; every other character arrives as itself, whatever keyboard layout either computer has. |
+| `key` | `keys` | A key or combination: `Enter`, `Escape`, `ctrl+a`, `alt+F4`, `win+r`, `shift+Tab`. A key is sent by its place on a US keyboard, and the remote session reads it in its own layout. |
+| `wait` | `seconds` | Waits up to 10 seconds. |
+| `close` | | Ends the connection. |
+
+Every action but `connect` and `list` takes `connection`, an id from `list`, and works in the one the panel shows when it is not given. Coordinates are pixels of the view, as the screenshot shows them, from the top left. A point is refused before the model's first screenshot of a connection, and after the view has changed size since its last one, until it takes another.
+
+**When the model may act.** Only in a connection on screen in the panel, since that is the one you can see, and the only one Windows draws a picture of. The model's action shows the panel if it is hidden and switches it to that connection. A connection still not on screen after 5 seconds (a localcode dialog over the panel, the window minimized) refuses the action and says why. An action is also refused while the connection is signing in, while a Windows dialog for it is open, while you hold it, and for 10 seconds after your own key, click or mouse movement while the keyboard focus is in its desktop.
+
+**Permissions.** Two keys:
+
+| Key | Asked for | Matched against |
+|---|---|---|
+| `rdp_connect` | `connect` | `user@computer:port`, or `computer:port` with no user named. A deny rule also keeps the model out of a connection you opened to a computer it matches. |
+| `rdp_input` | `click`, `drag`, `move`, `scroll`, `type` and `key` | `computer:port`. An answer "for this session" covers every action in that desktop for the rest of the conversation. |
+
+`screenshot`, `list`, `wait` and `close` ask nothing. A deny rule for `rdp` with the match `*` keeps the model out of every remote desktop. `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as for the other tools.
+
+```json
+"permission": {
+  "rdp_connect": [{ "match": "*prod*", "decision": "deny" }],
+  "rdp_input": [{ "match": "build-01:3389", "decision": "allow" }]
+}
+```
+
+**Limits.**
+
+* The daemon has no authentication. A program running as you on this computer can call the remote desktop panel's routes as the window does. The window's own connections are reached through a loopback port with a random token, which only the localcode the window starts is given.
+* The model's input is posted to Windows' client and does not move your mouse pointer or take the keyboard focus. Windows key combinations you press (Alt+Tab, the Windows key) act on this computer, since the panel is not full screen.
+* Characters outside the Basic Multilingual Plane (most emoji) are sent as two halves. A Windows Forms window did not receive them (measured).
+* Screenshots are refused while the desktop window is minimized: Windows draws nothing then.
+* Multiple monitors, RemoteApp and a Remote Desktop Gateway are not used.
 
 ### Leaving the project
 

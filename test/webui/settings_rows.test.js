@@ -76,7 +76,7 @@ const byId = (els, id) => els.find((e) => e.attrs.id === id);
 test('every switch in the window is one row: a name, one line, and the switch on the right', () => {
   const els = elementsOf(settingsMarkup());
   const switches = els.filter((e) => e.tag === 'input' && e.attrs.type === 'checkbox');
-  assert.equal(switches.length, 11, `expected the eleven switches, found ${switches.length}`);
+  assert.equal(switches.length, 12, `expected the twelve switches, found ${switches.length}`);
   for (const box of switches) {
     const id = box.attrs.id;
     const row = box.parent;
@@ -111,7 +111,7 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
   const els = elementsOf(settingsMarkup());
   const want = {
     'settings-panel-tools': [
-      ['Panels beside the conversation', ['browser-checkbox', 'browser-restore-checkbox', 'ssh-checkbox', 'ssh-restore-checkbox', 'powershell-checkbox']],
+      ['Panels beside the conversation', ['browser-checkbox', 'browser-restore-checkbox', 'ssh-checkbox', 'ssh-restore-checkbox', 'powershell-checkbox', 'rdp-checkbox']],
       ['Other agents and commands', ['orchestrate-checkbox', 'model-invocable-checkbox']],
     ],
     'settings-panel-behavior': [

@@ -1,0 +1,466 @@
+//go:build windows
+
+package rdp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// The native host end to end, against a real Remote Desktop server: the
+// runner's own, reached at 127.0.0.2 (.github/workflows/rdp-e2e.yml sets
+// it up, with a user and a password, and puts logger.ps1 where the remote
+// session can run it). The password is typed into Windows' own prompt,
+// as a person would, and the server's certificate warning is answered
+// Yes. What reaches the remote session is read back from the file the
+// logger writes: a window in one colour that records every key and click.
+//
+// Skipped unless LOCALCODE_RDP_E2E is set: it needs that server.
+
+// e2eLog is where the logger writes. The workflow starts the logger at
+// the session's sign-in, from the Run key.
+const e2eLog = `C:\rdpe2e\input.log`
+
+var (
+	procRegisterClassEx  = user32.NewProc("RegisterClassExW")
+	procDefWindowProc    = user32.NewProc("DefWindowProcW")
+	procGetMessage       = user32.NewProc("GetMessageW")
+	procTranslateMessage = user32.NewProc("TranslateMessage")
+	procDispatchMessage  = user32.NewProc("DispatchMessageW")
+	procSendInput        = user32.NewProc("SendInput")
+	procSetForegroundWnd = user32.NewProc("SetForegroundWindow")
+	procGetWindowText    = user32.NewProc("GetWindowTextW")
+)
+
+type e2eWindow struct {
+	hwnd uintptr
+	work chan func()
+}
+
+const wmRun = 0x8001
+
+func (w *e2eWindow) proc(hwnd, m, wp, lp uintptr) uintptr {
+	if m == wmRun {
+		for {
+			select {
+			case f := <-w.work:
+				f()
+			default:
+				return 0
+			}
+		}
+	}
+	r, _, _ := procDefWindowProc.Call(hwnd, m, wp, lp)
+	return r
+}
+
+// dispatch runs f on the window's thread later, as webview's Dispatch does.
+func (w *e2eWindow) dispatch(f func()) {
+	w.work <- f
+	procPostMessage.Call(w.hwnd, wmRun, 0, 0)
+}
+
+// on runs f on the window's thread and waits for it.
+func (w *e2eWindow) on(f func()) {
+	done := make(chan struct{})
+	w.dispatch(func() { defer close(done); f() })
+	<-done
+}
+
+type wndClassEx struct {
+	size       uint32
+	style      uint32
+	proc       uintptr
+	clsExtra   int32
+	wndExtra   int32
+	instance   uintptr
+	icon       uintptr
+	cursor     uintptr
+	background uintptr
+	menuName   *uint16
+	className  *uint16
+	iconSm     uintptr
+}
+
+type winMsg struct {
+	hwnd    uintptr
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      struct{ x, y int32 }
+	private uint32
+}
+
+// newE2EWindow opens a window with a message loop on a thread of its own,
+// and the host on that thread, as the desktop window has them.
+func newE2EWindow(t *testing.T) (*e2eWindow, *Native) {
+	w := &e2eWindow{work: make(chan func(), 64)}
+	ready := make(chan error)
+	var host *Native
+	go func() {
+		runtime.LockOSThread()
+		procOleInitialize.Call(0)
+		inst, _, _ := procGetModuleHandle.Call(0)
+		cls := windows.StringToUTF16Ptr("LocalcodeRDPE2E")
+		wc := wndClassEx{proc: syscall.NewCallback(w.proc), instance: inst, className: cls, background: 6}
+		wc.size = uint32(unsafe.Sizeof(wc))
+		procRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc)))
+		const wsOverlappedWindow, wsVisible, wsClipChildren = 0x00CF0000, 0x10000000, 0x02000000
+		hwnd, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("localcode rdp e2e"))), wsOverlappedWindow|wsVisible|wsClipChildren, 0, 0, 1000, 720, 0, 0, inst, 0)
+		if hwnd == 0 {
+			ready <- fmt.Errorf("CreateWindowEx: %v", err)
+			return
+		}
+		w.hwnd = hwnd
+		host, err = NewNative(hwnd, w.dispatch, t.Logf)
+		if err != nil {
+			ready <- err
+			return
+		}
+		ready <- nil
+		var m winMsg
+		for {
+			r, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+			if int32(r) <= 0 {
+				return
+			}
+			procTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+			procDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+		}
+	}()
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+	return w, host
+}
+
+type keyInput struct {
+	typ   uint32
+	_     uint32
+	vk    uint16
+	scan  uint16
+	flags uint32
+	time  uint32
+	_     uint32
+	extra uintptr
+	_     [8]byte
+}
+
+func sendKeys(in ...keyInput) {
+	procSendInput.Call(uintptr(len(in)), uintptr(unsafe.Pointer(&in[0])), unsafe.Sizeof(in[0]))
+}
+
+// typeAsPerson types into whatever window has the foreground, as a
+// person's keyboard does.
+func typeAsPerson(s string) {
+	for _, r := range s {
+		sendKeys(keyInput{typ: 1, scan: uint16(r), flags: 4}, keyInput{typ: 1, scan: uint16(r), flags: 4 | 2})
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+func pressAsPerson(vk ...uint16) {
+	var in []keyInput
+	for _, v := range vk {
+		in = append(in, keyInput{typ: 1, vk: v})
+	}
+	for i := len(vk) - 1; i >= 0; i-- {
+		in = append(in, keyInput{typ: 1, vk: vk[i], flags: 2})
+	}
+	sendKeys(in...)
+}
+
+func foreground() string {
+	fg, _, _ := procGetForegroundWindow.Call()
+	var cls, title [256]uint16
+	procGetClassName.Call(fg, uintptr(unsafe.Pointer(&cls[0])), 256)
+	procGetWindowText.Call(fg, uintptr(unsafe.Pointer(&title[0])), 256)
+	return windows.UTF16ToString(cls[:]) + " " + windows.UTF16ToString(title[:])
+}
+
+type logReader struct{ off int64 }
+
+func (l *logReader) next() []string {
+	f, err := os.Open(e2eLog)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if _, err := f.Seek(l.off, 0); err != nil {
+		return nil
+	}
+	var out []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		out = append(out, sc.Text())
+		l.off += int64(len(sc.Bytes())) + 2
+	}
+	return out
+}
+
+// expect waits for the logger to write each of want, in order.
+func (l *logReader) expect(t *testing.T, label string, timeout time.Duration, want ...string) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	var seen []string
+	i := 0
+	for time.Now().Before(deadline) && i < len(want) {
+		for _, line := range l.next() {
+			seen = append(seen, line)
+			if i < len(want) && strings.Contains(line, want[i]) {
+				i++
+			}
+		}
+		if i < len(want) {
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	if i < len(want) {
+		t.Errorf("%s: the remote session did not get %q; it got %q", label, want[i], seen)
+		return
+	}
+	t.Logf("%s: %q", label, seen)
+}
+
+func connState(t *testing.T, h *Native, id string) Conn {
+	t.Helper()
+	st, err := h.State(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range st.Conns {
+		if c.ID == id {
+			return c
+		}
+	}
+	t.Fatalf("no connection %s", id)
+	return Conn{}
+}
+
+func mostlyLoggerBlue(img image.Image) bool {
+	b := img.Bounds()
+	blue, total := 0, 0
+	for y := b.Min.Y; y < b.Max.Y; y += 8 {
+		for x := b.Min.X; x < b.Max.X; x += 8 {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			c := color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), 255}
+			total++
+			if near(c.R, 51) && near(c.G, 102) && near(c.B, 204) {
+				blue++
+			}
+		}
+	}
+	return total > 0 && blue*10 > total*8
+}
+
+func near(a uint8, v int) bool {
+	d := int(a) - v
+	return d > -14 && d < 14
+}
+
+func TestNativeHostEndToEnd(t *testing.T) {
+	if os.Getenv("LOCALCODE_RDP_E2E") == "" {
+		t.Skip("needs the Remote Desktop server rdp-e2e.yml sets up; set LOCALCODE_RDP_E2E")
+	}
+	password := os.Getenv("LOCALCODE_RDP_E2E_PASSWORD")
+	out := os.Getenv("LOCALCODE_RDP_E2E_OUT")
+	w, h := newE2EWindow(t)
+	logs := &logReader{}
+	logs.next()
+	ctx := context.Background()
+
+	// The panel's view, as the page would place it.
+	view := ViewSpec{X: 10, Y: 60, W: 900, H: 560}
+	c, err := h.Connect(ctx, ConnectRequest{Session: "s1", Host: "127.0.0.2", User: "rdpe2e", By: ByModel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.State != StateConnecting || c.By != ByModel {
+		t.Fatalf("%+v", c)
+	}
+	view.ID = c.ID
+	var shown string
+	w.on(func() { shown = h.View(view) })
+	if shown != c.ID {
+		t.Fatalf("View answered %q", shown)
+	}
+
+	// Windows asks for the password, then warns about the runner's
+	// certificate. Each is answered as a person answers it.
+	answered := 0
+	deadline := time.Now().Add(3 * time.Minute)
+	for time.Now().Before(deadline) {
+		cur := connState(t, h, c.ID)
+		if cur.State == StateConnected {
+			break
+		}
+		if cur.State == StateEnded {
+			t.Fatalf("ended while signing in: %s", cur.Ended)
+		}
+		if cur.Prompt {
+			time.Sleep(2 * time.Second)
+			t.Logf("Windows asks (%d): the foreground is %s", answered+1, foreground())
+			if answered == 0 {
+				typeAsPerson(password)
+				pressAsPerson(0x0D)
+			} else {
+				// "Yes" on the certificate warning.
+				pressAsPerson(0x12, 'Y')
+			}
+			answered++
+			if answered > 4 {
+				t.Fatalf("Windows kept asking: the foreground is %s", foreground())
+			}
+			// The next dialog can follow at once, so the flag need not
+			// drop between them: give this one time to go, then look.
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if cur := connState(t, h, c.ID); cur.State != StateConnected {
+		t.Fatalf("not signed in: %+v", cur)
+	}
+	if answered == 0 {
+		t.Error("Windows never asked: a password was given some other way")
+	}
+	logs.expect(t, "the logger started", 3*time.Minute, "READY")
+	time.Sleep(2 * time.Second)
+
+	cur := connState(t, h, c.ID)
+	if !cur.Shown || cur.Width != view.W || cur.Height != view.H || cur.User == "" {
+		t.Errorf("state %+v", cur)
+	}
+
+	shot, err := h.Screenshot(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(shot.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "" {
+		_ = os.WriteFile(filepath.Join(out, "shown.png"), shot.PNG, 0o644)
+	}
+	if shot.Width != view.W || shot.Height != view.H || !mostlyLoggerBlue(img) {
+		t.Fatalf("the screenshot is %dx%d and not the logger's window (out/shown.png)", shot.Width, shot.Height)
+	}
+
+	send := func(label string, e Event, want ...string) {
+		t.Helper()
+		if err := h.Input(ctx, c.ID, []Event{e}); err != nil {
+			t.Errorf("%s: %v", label, err)
+			return
+		}
+		logs.expect(t, label, 8*time.Second, want...)
+	}
+	send("click", Event{Kind: "click", X: 200, Y: 300}, "MOUSEDOWN Left 200,300", "MOUSEUP Left 200,300")
+	send("right click", Event{Kind: "click", X: 210, Y: 310, Button: "right"}, "MOUSEDOWN Right 210,310")
+	send("double click", Event{Kind: "click", X: 220, Y: 320, Count: 2}, "DBLCLICK Left 220,320")
+	send("drag", Event{Kind: "drag", X: 100, Y: 100, ToX: 300, ToY: 200}, "MOUSEDOWN Left 100,100", "MOUSEUP Left 300,200")
+	send("wheel", Event{Kind: "wheel", X: 400, Y: 300, Delta: -1}, "WHEEL -120")
+	send("text", Event{Kind: "text", Text: "Az!~한글"}, "CHAR 65", "CHAR 122", "CHAR 33", "CHAR 126", "CHAR 54620", "CHAR 44544")
+	send("enter in text", Event{Kind: "text", Text: "\n"}, "KEYDOWN Return 13")
+	send("ctrl+a", Event{Kind: "keys", Keys: "ctrl+a"}, "KEYDOWN A 65 Control")
+	send("shift+Tab", Event{Kind: "keys", Keys: "shift+Tab"}, "KEYDOWN Tab 9 Shift")
+	send("Left", Event{Kind: "keys", Keys: "Left"}, "KEYDOWN Left 37")
+	send("F5", Event{Kind: "keys", Keys: "F5"}, "KEYDOWN F5 116")
+
+	// The panel resized: the remote desktop follows.
+	view.W, view.H = 800, 500
+	w.on(func() { h.View(view) })
+	logs.expect(t, "resize", 20*time.Second, "RESIZE 800x500")
+	time.Sleep(time.Second)
+	if shot, err := h.Screenshot(ctx, c.ID); err != nil || shot.Width != 800 || shot.Height != 500 {
+		t.Errorf("after the resize: %dx%d %v", shot.Width, shot.Height, err)
+	}
+	send("click after the resize", Event{Kind: "click", X: 700, Y: 400}, "MOUSEDOWN Left 700,400")
+	if err := h.Input(ctx, c.ID, []Event{{Kind: "click", X: 850, Y: 10}}); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a point outside the resized view: %v", err)
+	}
+
+	// The person working in it: a click of their own with the focus in it.
+	w.on(func() {
+		procSetForegroundWnd.Call(w.hwnd)
+		if ih := findInputWindow(connNative(h, c.ID).host); ih != 0 {
+			procSetFocus.Call(ih)
+		}
+	})
+	time.Sleep(500 * time.Millisecond)
+	before := time.Now().UnixMilli()
+	type mouseInput struct {
+		typ   uint32
+		_     uint32
+		dx    int32
+		dy    int32
+		data  uint32
+		flags uint32
+		time  uint32
+		_     uint32
+		extra uintptr
+	}
+	m := []mouseInput{{typ: 0, dx: 1, flags: 1}, {typ: 0, dx: -1, flags: 1}}
+	procSendInput.Call(2, uintptr(unsafe.Pointer(&m[0])), unsafe.Sizeof(m[0]))
+	time.Sleep(300 * time.Millisecond)
+	if p := connState(t, h, c.ID).PersonAt; p < before-1000 {
+		t.Errorf("the person's input in it was not seen: person_at %d, input at %d (foreground %s)", p, before, foreground())
+	}
+
+	// Hidden: no picture, and no input.
+	w.on(func() { h.View(ViewSpec{}) })
+	if cur := connState(t, h, c.ID); cur.Shown {
+		t.Error("still shown")
+	}
+	if _, err := h.Screenshot(ctx, c.ID); !errors.Is(err, ErrHidden) {
+		t.Errorf("a screenshot while hidden: %v", err)
+	}
+	if err := h.Input(ctx, c.ID, []Event{{Kind: "click", X: 1, Y: 1}}); !errors.Is(err, ErrHidden) {
+		t.Errorf("input while hidden: %v", err)
+	}
+
+	if err := h.Close(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := h.State(ctx); len(st.Conns) != 0 {
+		t.Errorf("still listed after close: %+v", st.Conns)
+	}
+	if _, err := h.Screenshot(ctx, c.ID); !errors.Is(err, ErrNoConn) {
+		t.Errorf("a screenshot of a closed connection: %v", err)
+	}
+	// The control goes when Windows reports the end.
+	deadline = time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		dying := len(h.dying)
+		h.mu.Unlock()
+		if dying == 0 {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Error("the control was not destroyed after the close")
+}
+
+func connNative(h *Native, id string) *native {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.conns[id]
+}

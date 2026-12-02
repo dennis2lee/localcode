@@ -1,7 +1,7 @@
 import {
-  leftPanel, rightPanel, browserPanel, sshPanel, psPanel, centerEl,
-  resizeLeftHandle, resizeRightHandle, resizeBrowserHandle, resizeSshHandle, resizePsHandle,
-  toggleLeftBtn, toggleRightBtn, toggleBrowserBtn, toggleSshBtn, togglePsBtn,
+  leftPanel, rightPanel, browserPanel, sshPanel, psPanel, rdpPanel, centerEl,
+  resizeLeftHandle, resizeRightHandle, resizeBrowserHandle, resizeSshHandle, resizePsHandle, resizeRdpHandle,
+  toggleLeftBtn, toggleRightBtn, toggleBrowserBtn, toggleSshBtn, togglePsBtn, toggleRdpBtn,
 } from './dom.js';
 import { readPref, readShared, writePref } from './prefs.js';
 
@@ -33,6 +33,11 @@ export const SSH_BOUNDS = { min: 320, max: 1400 };
 // The PowerShell panel holds the same terminals (internal/sshterm), so it
 // has the SSH panel's bounds.
 export const PS_BOUNDS = { min: 320, max: 1400 };
+
+// The remote desktop panel holds a desktop the size of its view. Below
+// its minimum a Windows desktop is too small to work in; its maximum is a
+// wide monitor's width.
+export const RDP_BOUNDS = { min: 360, max: 2560 };
 
 // What a drag leaves the transcript, however wide the panel being dragged
 // is allowed to be. A window narrower than every panel's width put
@@ -113,6 +118,7 @@ const rightPanels = () => [
   ['browser', browserPanel, resizeBrowserHandle, toggleBrowserBtn, 'browserCollapsed'],
   ['ssh', sshPanel, resizeSshHandle, toggleSshBtn, 'sshCollapsed'],
   ['powershell', psPanel, resizePsHandle, togglePsBtn, 'powershellCollapsed'],
+  ['rdp', rdpPanel, resizeRdpHandle, toggleRdpBtn, 'rdpCollapsed'],
   ['right', rightPanel, resizeRightHandle, toggleRightBtn, 'rightCollapsed'],
 ];
 
@@ -122,6 +128,7 @@ const widePanels = () => [
   { name: 'browser', panel: browserPanel, handle: resizeBrowserHandle, btn: toggleBrowserBtn, key: 'browserCollapsed', bounds: BROWSER_BOUNDS },
   { name: 'ssh', panel: sshPanel, handle: resizeSshHandle, btn: toggleSshBtn, key: 'sshCollapsed', bounds: SSH_BOUNDS },
   { name: 'powershell', panel: psPanel, handle: resizePsHandle, btn: togglePsBtn, key: 'powershellCollapsed', bounds: PS_BOUNDS },
+  { name: 'rdp', panel: rdpPanel, handle: resizeRdpHandle, btn: toggleRdpBtn, key: 'rdpCollapsed', bounds: RDP_BOUNDS },
 ];
 
 // rememberPanels writes down which panels the conversation on screen
@@ -343,10 +350,11 @@ function attachToggle(btn, panel, handle, key) {
 }
 
 // expandPanel shows a collapsed panel the program wants seen (the SSH or
-// PowerShell panel, when a terminal wants the person), as its toggle
+// PowerShell panel, when a terminal wants the person; the remote desktop
+// panel, when the model asks to work in a connection), as its toggle
 // would, and remembers that.
 export function expandPanel(name) {
-  const w = widePanels().find((x) => x.name === name && (name === 'ssh' || name === 'powershell'));
+  const w = widePanels().find((x) => x.name === name && (name === 'ssh' || name === 'powershell' || name === 'rdp'));
   if (!w || !w.panel) return;
   if (!w.panel.classList.contains('collapsed')) return;
   makeRoomFor(w.panel);
@@ -370,19 +378,23 @@ export function initResizers() {
   if (typeof saved.browser === 'number' && browserPanel) setPanelWidth(browserPanel, saved.browser, BROWSER_BOUNDS);
   if (typeof saved.ssh === 'number' && sshPanel) setPanelWidth(sshPanel, saved.ssh, SSH_BOUNDS);
   if (typeof saved.powershell === 'number' && psPanel) setPanelWidth(psPanel, saved.powershell, PS_BOUNDS);
+  if (typeof saved.rdp === 'number' && rdpPanel) setPanelWidth(rdpPanel, saved.rdp, RDP_BOUNDS);
   setCollapsed(leftPanel, resizeLeftHandle, saved.leftCollapsed === true);
   setCollapsed(rightPanel, resizeRightHandle, saved.rightCollapsed === true);
   setCollapsed(browserPanel, resizeBrowserHandle, saved.browserCollapsed === true);
   setCollapsed(sshPanel, resizeSshHandle, saved.sshCollapsed === true);
   setCollapsed(psPanel, resizePsHandle, saved.powershellCollapsed === true);
+  setCollapsed(rdpPanel, resizeRdpHandle, saved.rdpCollapsed === true);
   attach(resizeLeftHandle, leftPanel, 'left', 'left', SIDE_BOUNDS);
   attach(resizeRightHandle, rightPanel, 'right', 'right', SIDE_BOUNDS);
   attach(resizeBrowserHandle, browserPanel, 'right', 'browser', BROWSER_BOUNDS);
   attach(resizeSshHandle, sshPanel, 'right', 'ssh', SSH_BOUNDS);
   attach(resizePsHandle, psPanel, 'right', 'powershell', PS_BOUNDS);
+  attach(resizeRdpHandle, rdpPanel, 'right', 'rdp', RDP_BOUNDS);
   attachToggle(toggleLeftBtn, leftPanel, resizeLeftHandle, 'leftCollapsed');
   attachToggle(toggleRightBtn, rightPanel, resizeRightHandle, 'rightCollapsed');
   attachToggle(toggleBrowserBtn, browserPanel, resizeBrowserHandle, 'browserCollapsed');
   attachToggle(toggleSshBtn, sshPanel, resizeSshHandle, 'sshCollapsed');
   attachToggle(togglePsBtn, psPanel, resizePsHandle, 'powershellCollapsed');
+  attachToggle(toggleRdpBtn, rdpPanel, resizeRdpHandle, 'rdpCollapsed');
 }

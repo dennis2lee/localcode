@@ -225,6 +225,39 @@ func (l *Loop) routePowerShell(sessionID, text string) (bool, error) {
 	return true, l.replyText(sessionID, b.String())
 }
 
+// routeRDP answers "/rdp [on|off]".
+func (l *Loop) routeRDP(sessionID, text string) (bool, error) {
+	arg, ok := matchToggleCommand(text, "/rdp")
+	if !ok {
+		return false, nil
+	}
+	l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
+
+	want, valid := toggleArg(arg, l.Config.RDPLive())
+	if !valid {
+		return true, l.replyText(sessionID, "usage: /rdp [on|off]")
+	}
+	l.Config.SetRDPRuntime(want)
+	if !want && l.CloseRDP != nil {
+		l.CloseRDP()
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "rdp: %s", onOff(want))
+	switch {
+	case want && (l.RDP == nil || l.RDP.Host() == nil):
+		b.WriteString("\nSaved, and it does nothing here: remote desktops are in the desktop window on Windows only.")
+	case want:
+		b.WriteString("\nThe model is offered the rdp tool while the desktop window shows the conversation. Its connections are shown in the remote desktop panel, where you can watch and work in them.")
+	default:
+		b.WriteString("\nEvery remote desktop connection was closed.")
+	}
+	b.WriteString(l.persist(func(path string) error { return config.SetRDPInFile(path, want) }))
+
+	l.announceConfig(sessionID)
+	return true, l.replyText(sessionID, b.String())
+}
+
 // routeOrchestrate answers "/orchestrate [on|off]".
 func (l *Loop) routeOrchestrate(sessionID, text string) (bool, error) {
 	arg, ok := matchToggleCommand(text, "/orchestrate")
@@ -468,6 +501,7 @@ func (l *Loop) announceConfig(sessionID string) {
 		"ssh":                  l.Config.SSHLive(),
 		"ssh_restore":          l.Config.SSHRestoreLive(),
 		"powershell":           l.Config.PowerShellLive(),
+		"rdp":                  l.Config.RDPLive(),
 	})
 	l.announceSettings()
 }
@@ -538,6 +572,7 @@ func SlashCommands() []SlashCommand {
 		{Name: "browser", Description: "let the model use the web browser shown in the desktop window's browser panel; /browser restore on|off says whether a restart opens its tabs again", Usage: "[on|off|restore [on|off]]"},
 		{Name: "ssh", Description: "let the model open SSH connections and work in them, shown in the SSH panel; /ssh restore on|off says whether a restart opens them again", Usage: "[on|off|restore [on|off]]"},
 		{Name: "powershell", Description: "let the model work in PowerShell on this computer, shown in the PowerShell panel (Windows)", Usage: "[on|off]"},
+		{Name: "rdp", Description: "let the model work in remote desktops, shown in the desktop window's remote desktop panel (Windows)", Usage: "[on|off]"},
 		{Name: "orchestrate", Description: "turn delegation on or off: the specialists, Task, TaskBackground, TaskCollect and Orchestrate", Usage: "[on|off]"},
 		{Name: "workflow", Description: "saved orchestration plans: list them, show one, run one by name, resume a run, save the last plan, delete one", Usage: "[list|show <name>|run <name> [args]|resume [run]|save <name>|delete <name>]"},
 		{Name: "auto-delegate", Description: "turn auto-delegation on or off", Usage: "[on|off]"},

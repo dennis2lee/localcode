@@ -86,6 +86,10 @@ func Launch(title string, start func(progress func(string), setVersion func(stri
 	// a GUI feature, shown beside the conversation it works for. Not
 	// lcWindowCommand, which a window that keeps its OS frame never binds.
 	w.Init("window.lcGUI = true;")
+	// The remote desktop panel's connections, Windows' own client hosted
+	// in this window, and the page's binding that places one over the
+	// panel. Windows only; nothing elsewhere. See rdp_windows.go.
+	startRDP(w)
 	// The system clipboard for the terminal panels, for the window's own
 	// pages only: see clipboard.go.
 	clipToken := newClipboardToken()

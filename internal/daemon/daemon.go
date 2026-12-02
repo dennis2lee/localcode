@@ -25,6 +25,7 @@ import (
 	"localcode/internal/events"
 	"localcode/internal/mcp"
 	"localcode/internal/provider"
+	"localcode/internal/rdp"
 	"localcode/internal/sshterm"
 	"strconv"
 	"sync"
@@ -47,6 +48,11 @@ type Daemon struct {
 	// PowerShell holds the conversations' PowerShell terminals, shown in
 	// the PowerShell panel. Nil where there is none (anywhere but Windows).
 	PowerShell *sshterm.Manager
+	// RDP is the desktop window's remote desktop connections, shown in its
+	// remote desktop panel. Nil unless the daemon is behind a desktop
+	// window on Windows (rdp.go).
+	RDP      rdp.Host
+	rdpPanel rdpPanelState
 	// SSHRestoreDir and BrowserRestoreDir are where each conversation's
 	// SSH terminals and browser tabs are kept for a restart to bring back
 	// (restore.go). Empty keeps nothing of that kind.
@@ -336,6 +342,13 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/sessions/{id}/powershell/{term}/hold", d.on(powershellRoutes, d.handleTermHold))
 	d.mux.HandleFunc("POST /api/sessions/{id}/powershell/{term}/reconnect", d.on(powershellRoutes, d.handleTermReconnect))
 	d.mux.HandleFunc("DELETE /api/sessions/{id}/powershell/{term}", d.on(powershellRoutes, d.handleTermClose))
+	// The remote desktop panel: the desktop window's connections, on
+	// Windows. See rdp.go.
+	d.mux.HandleFunc("POST /api/settings/rdp", d.handleSetRDP)
+	d.mux.HandleFunc("GET /api/sessions/{id}/rdp", d.handleRDPState)
+	d.mux.HandleFunc("POST /api/sessions/{id}/rdp/connect", d.handleRDPConnect)
+	d.mux.HandleFunc("POST /api/sessions/{id}/rdp/{conn}/hold", d.handleRDPHold)
+	d.mux.HandleFunc("DELETE /api/sessions/{id}/rdp/{conn}", d.handleRDPClose)
 	d.mux.HandleFunc("POST /api/settings/browser", d.handleSetBrowser)
 	d.mux.HandleFunc("POST /api/settings/browser-restore", d.handleSetBrowserRestore)
 	d.mux.HandleFunc("POST /api/browser/import", d.handleBrowserImport)
@@ -489,6 +502,7 @@ func (d *Daemon) settingsSnapshot() map[string]any {
 		"ssh":                  d.Loop.Config.SSHLive(),
 		"ssh_restore":          d.Loop.Config.SSHRestoreLive(),
 		"powershell":           d.Loop.Config.PowerShellLive(),
+		"rdp":                  d.Loop.Config.RDPLive(),
 		"skip_permissions":     d.Loop.Config.PermissionsSkipped(),
 		"keep_going":           d.Loop.KeepGoingEnabled(),
 		"fold_thinking":        d.Loop.FoldThinkingEnabled(),

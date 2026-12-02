@@ -229,6 +229,13 @@ type Config struct {
 	// local.go.
 	PowerShell *bool `json:"powershell,omitempty"`
 
+	// RDP gives the model remote desktops to work in, shown in the
+	// remote desktop panel of the desktop window on Windows, where the
+	// person can watch and work too. Windows' own Remote Desktop client
+	// does the connecting; off unless set; toggled from the settings
+	// window and "/rdp on|off". See internal/rdp.
+	RDP *bool `json:"rdp,omitempty"`
+
 	// PowerShellPath is the shell the PowerShell panel starts:
 	// powershell.exe (Windows PowerShell, the default), pwsh.exe
 	// (PowerShell 7), or a full path to either.

@@ -497,6 +497,9 @@ func (c *Config) merge(other *Config) {
 	if other.PowerShell != nil {
 		c.PowerShell = other.PowerShell
 	}
+	if other.RDP != nil {
+		c.RDP = other.RDP
+	}
 	if other.PowerShellPath != "" {
 		c.PowerShellPath = other.PowerShellPath
 	}

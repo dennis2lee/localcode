@@ -43,6 +43,8 @@ const MOVED = {
   ssh_restore: false,
   powershell: true,
   powershell_available: true,
+  rdp: true,
+  rdp_available: true,
   orchestrate: true,
   model_invocable: true,
   repeat_limit: 7,
@@ -59,6 +61,7 @@ const DAEMON_CONTROLS = [
   { id: 'ssh-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'ssh-restore-checkbox', read: (el) => el.checked, start: true, moved: false },
   { id: 'powershell-checkbox', read: (el) => el.checked, start: false, moved: true },
+  { id: 'rdp-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'orchestrate-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'model-invocable-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'repeat-limit-checkbox', read: (el) => el.checked, start: false, moved: true },
@@ -87,7 +90,7 @@ async function open(app) {
 }
 
 test('every control the daemon holds shows its value when the window opens on a fresh page', async () => {
-  const app = await load({ globals: { lcGUI: true }, routes: { 'GET /api/settings': MOVED } });
+  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': MOVED } });
   await open(app);
   for (const c of DAEMON_CONTROLS) {
     assert.deepEqual(c.read(app.el(c.id)), c.moved, `${c.id} does not show what the daemon holds`);
@@ -100,8 +103,8 @@ test('every control the daemon holds shows its value when the window opens on a 
 test('and shows the other value when the daemon holds that', async () => {
   // The opposite of MOVED for every one of them, so a control stuck on
   // either value fails one of the two tests.
-  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
-  const app = await load({ globals: { lcGUI: true }, routes: { 'GET /api/settings': back } });
+  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, rdp: false, orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
+  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': back } });
   await open(app);
   for (const c of DAEMON_CONTROLS) {
     if (c.id === 'repeat-limit-input') continue; // the number is not cleared, only disabled
@@ -153,7 +156,7 @@ test('the window opened before the daemon answered is drawn again when it does',
 test('a window that is not open is not drawn by the first read of the settings', async () => {
   // Drawn when it opens, as before: nothing is rendered into a closed
   // window, which would also take the note under a switch with it.
-  const app = await load({ globals: { lcGUI: true }, routes: { 'GET /api/settings': MOVED } });
+  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': MOVED } });
   assert.equal(app.el('smart-agent-checkbox').checked, false, 'the closed window was drawn at load');
   await open(app);
   assert.equal(app.el('smart-agent-checkbox').checked, true);
@@ -224,23 +227,25 @@ test('a warning that a switch was not saved stays through other redraws, until i
   assert.equal(warn.hidden, true);
 });
 
-test('each of the eight switches that answer with whether they were saved keeps its own warning', async () => {
+test('each of the switches that answer with whether they were saved keeps its own warning', async () => {
   // Each with its own reason, and one of them saved, so a warning kept
   // under the wrong switch shows.
   const reply = (key, error, field = 'enabled') => (body) => (error
     ? { [key]: body[field], applied: true, persisted: false, error }
     : { [key]: body[field], applied: true, persisted: true });
   const app = await load({
-    globals: { lcGUI: true },
+    globals: { lcGUI: true, lcRDPView: () => '' },
     routes: {
-      // On Windows, where the PowerShell row is shown.
-      'GET /api/settings': { ...defaultRoutes()['GET /api/settings'], powershell_available: true },
+      // On Windows, where the PowerShell row is shown, in the desktop
+      // window, where the remote desktop row is.
+      'GET /api/settings': { ...defaultRoutes()['GET /api/settings'], powershell_available: true, rdp_available: true },
       'POST /api/settings/smart-agent': reply('smart_agent', 'reason one'),
       'POST /api/settings/browser': reply('browser', 'reason two'),
       'POST /api/settings/browser-restore': reply('browser_restore', 'reason ten'),
       'POST /api/settings/ssh': reply('ssh', 'reason three'),
       'POST /api/settings/ssh-restore': reply('ssh_restore', 'reason nine'),
       'POST /api/settings/powershell': reply('powershell', 'reason eight'),
+      'POST /api/settings/rdp': reply('rdp', 'reason eleven'),
       'POST /api/settings/orchestrate': reply('orchestrate', ''),
       'POST /api/settings/model-invocable': reply('model_invocable', 'reason five'),
       'POST /api/settings/keep-going': reply('keep_going', 'reason six'),
@@ -255,6 +260,7 @@ test('each of the eight switches that answer with whether they were saved keeps 
     ['ssh-checkbox', 'ssh-warn', 'reason three'],
     ['ssh-restore-checkbox', 'ssh-restore-warn', 'reason nine'],
     ['powershell-checkbox', 'powershell-warn', 'reason eight'],
+    ['rdp-checkbox', 'rdp-warn', 'reason eleven'],
     ['orchestrate-checkbox', 'orchestrate-warn', ''],
     ['model-invocable-checkbox', 'model-invocable-warn', 'reason five'],
     ['keep-going-checkbox', 'keep-going-warn', 'reason six'],
@@ -275,7 +281,7 @@ test('each of the eight switches that answer with whether they were saved keeps 
   // The same values, and the reasoning switch moved, which shows the
   // announcement was read and the window drawn from it.
   assert.equal(app.el('fold-thinking-checkbox').checked, true);
-  announce(app, { smart_agent: true, browser_restore: false, ssh: true, ssh_restore: false, powershell: true, browser: true, orchestrate: true, model_invocable: true, keep_going: false, repeat_limit: 3, fold_thinking: false });
+  announce(app, { smart_agent: true, browser_restore: false, ssh: true, ssh_restore: false, powershell: true, rdp: true, browser: true, orchestrate: true, model_invocable: true, keep_going: false, repeat_limit: 3, fold_thinking: false });
   await app.settle();
   assert.equal(app.el('fold-thinking-checkbox').checked, false, 'the announcement did not reach the settings window');
   for (const [, warnId, reason] of switches) {

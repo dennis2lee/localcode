@@ -116,6 +116,12 @@ func TestEveryRouteThePageCallsWorksThroughTheWindowProxy(t *testing.T) {
 		// terminal (Windows).
 		{method: "DELETE", path: "/api/sessions/" + sid + "/powershell/t-nope", body: `{}`,
 			ok: only(404), note: "no such terminal, or no PowerShell"},
+		{method: "POST", path: "/api/settings/rdp", body: `{"enabled":false}`, ok: only(200)},
+		// No remote desktop host in a test: the poll answers that it is
+		// not available, and a close finds nothing to close.
+		{method: "GET", path: "/api/sessions/" + sid + "/rdp", ok: only(200)},
+		{method: "DELETE", path: "/api/sessions/" + sid + "/rdp/r-nope", body: `{}`,
+			ok: only(404), note: "no remote desktop host here"},
 		{method: "POST", path: "/api/settings/orchestrate", body: `{"enabled":false}`, ok: only(200, 204)},
 		{method: "POST", path: "/api/settings/model-invocable", body: `{"enabled":false}`, ok: only(200, 204)},
 		{method: "POST", path: "/api/settings/auto-delegate", body: `{"enabled":false}`, ok: only(200, 204)},

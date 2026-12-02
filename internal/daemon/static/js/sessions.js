@@ -2,6 +2,7 @@ import { sessionListEl, sessionIdEl, archiveToggleEl, archiveListEl, inputEl } f
 import { renderBrowserPanel } from './browser.js';
 import { renderSSHPanel } from './ssh.js';
 import { renderPowerShellPanel } from './powershell.js';
+import { renderRDPPanel } from './rdp.js';
 import { showPanelsFor, forgetPanels } from './resize.js';
 import { readPref, readShared, writePref } from './prefs.js';
 import { app, session, resetSession, forgetHistory, stashDraft, draftFor, forgetDraft, returnToDraft, sessionWorking, overlayActivity } from './state.js';
@@ -1268,6 +1269,7 @@ export function selectSession(id, agent, workspace) {
   renderBrowserPanel();
   renderSSHPanel();
   renderPowerShellPanel();
+  renderRDPPanel();
   setWaiting(false);
   // Through the Modal object, not by reaching past it to the class list.
   // The class is an output of that object and never an input, so hiding

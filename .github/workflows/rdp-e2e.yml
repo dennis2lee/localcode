@@ -1,0 +1,89 @@
+# The remote desktop panel's native host, end to end, on a Windows runner:
+# Windows' own Remote Desktop control, hosted as the desktop window hosts
+# it, connected to the runner's own Remote Desktop server at 127.0.0.2.
+# The password is typed into Windows' prompt as a person types it, and
+# what reaches the remote session is read back from a window there that
+# records every key and click (test/rdp-e2e/logger.ps1). See
+# internal/rdp/native_e2e_windows_test.go.
+name: rdp-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - '.github/workflows/rdp-e2e.yml'
+      - 'test/rdp-e2e/**'
+      - 'internal/rdp/**'
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    # Normal is about four minutes: a fresh profile's first sign-in is
+    # most of it.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      # A user of its own with a password made here and masked, Remote
+      # Desktop allowed, and the logger where the session can run it.
+      # The runner image already listens on 3389 with Network Level
+      # Authentication (measured on Windows Server 2025).
+      - name: A Remote Desktop server, a user, and the logger
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $pw = "Lc-" + [guid]::NewGuid().ToString("N").Substring(0, 20) + "!9a"
+          Write-Output "::add-mask::$pw"
+          "LOCALCODE_RDP_E2E_PASSWORD=$pw" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+          Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
+          New-LocalUser -Name rdpe2e -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group 'Remote Desktop Users' -Member rdpe2e
+          Add-LocalGroupMember -Group 'Administrators' -Member rdpe2e
+          New-Item -ItemType Directory -Force C:\rdpe2e | Out-Null
+          icacls C:\rdpe2e /grant 'Everyone:(OI)(CI)F' | Out-Null
+          Copy-Item test\rdp-e2e\logger.ps1 C:\rdpe2e\logger.ps1
+          New-Item -ItemType File -Force C:\rdpe2e\input.log | Out-Null
+          # The session runs the logger at sign-in, from the Run key: the
+          # desktop starts as it does for a person, and the logger is a
+          # window over it. (A program the client asks for in place of
+          # the desktop was not run when Windows prompted for the
+          # password; measured.)
+          Set-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run' -Name LocalcodeRdpE2E -Value 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\rdpe2e\logger.ps1'
+          Get-NetTCPConnection -LocalPort 3389 -State Listen | Format-Table
+
+      - name: The native host, end to end
+        timeout-minutes: 15
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          LOCALCODE_RDP_E2E: '1'
+        run: |
+          mkdir -p out
+          export LOCALCODE_RDP_E2E_OUT="$PWD/out"
+          go test -count=1 -v -timeout 12m -run TestNativeHostEndToEnd ./internal/rdp/ || status=$?
+          cp /c/rdpe2e/input.log out/ 2>/dev/null || true
+          exit ${status:-0}
+
+      # What ran in the remote session, for a run whose logger said nothing.
+      - name: The remote session
+        if: always()
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          qwinsta
+          Get-Process -IncludeUserName | Where-Object { $_.SessionId -ne 0 -and $_.SessionId -ne 1 } | Format-Table Id, SessionId, UserName, ProcessName -AutoSize
+          Get-WinEvent -LogName 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | Format-Table TimeCreated, Id, Message -Wrap
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rdp-e2e
+          path: out

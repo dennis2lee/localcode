@@ -81,6 +81,12 @@ export const app = {
   // the daemon says otherwise.
   powershell: false,
   powershellAvailable: false,
+  // The remote desktop setting: whether the model may work in other
+  // Windows computers, shown in the remote desktop panel. See rdp.js.
+  // Available only where the daemon reaches a desktop window's
+  // connections (on Windows): false until the daemon says otherwise.
+  rdp: false,
+  rdpAvailable: false,
   orchestrate: false,         // the Orchestrate tool, a separate switch
   modelInvocable: false,      // whether the model may run this session's commands
   modelCommands: [],          // which ones it may run, with their slashes

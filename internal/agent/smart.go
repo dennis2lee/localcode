@@ -230,11 +230,11 @@ func (l *Loop) toolsForTurn(ctx context.Context, agentCfg config.AgentConfig) []
 		// and naming it does not put a desktop window in front of anyone.
 		// The ssh tool likewise follows its setting and whether anybody
 		// can answer its questions.
-		browser, ssh, ps := l.browserOffered(ctx), l.sshOffered(ctx), l.powershellOffered(ctx)
-		if !browser || !ssh || !ps {
+		browser, ssh, ps, rd := l.browserOffered(ctx), l.sshOffered(ctx), l.powershellOffered(ctx), l.rdpOffered(ctx)
+		if !browser || !ssh || !ps || !rd {
 			out := make([]string, 0, len(agentCfg.Tools))
 			for _, name := range agentCfg.Tools {
-				if (name == BrowserToolName && !browser) || (name == SSHToolName && !ssh) || (name == PowerShellToolName && !ps) {
+				if (name == BrowserToolName && !browser) || (name == SSHToolName && !ssh) || (name == PowerShellToolName && !ps) || (name == RDPToolName && !rd) {
 					continue
 				}
 				out = append(out, name)
@@ -450,6 +450,12 @@ func (l *Loop) hiddenTools(ctx context.Context) map[string]bool {
 	// PowerShell likewise, and only where there is one.
 	if !l.powershellOffered(ctx) {
 		hidden[PowerShellToolName] = true
+	}
+	// Remote desktops while a desktop window on Windows shows the
+	// conversation, for the same reason as the browser, and with somebody
+	// to answer Windows' questions, as for SSH.
+	if !l.rdpOffered(ctx) {
+		hidden[RDPToolName] = true
 	}
 	// Answer belongs to one role in one situation: a stage that declared
 	// what it returns, which is given it explicitly through the pinned

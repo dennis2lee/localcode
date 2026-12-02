@@ -153,6 +153,9 @@ export const toggleSshBtn = document.getElementById('toggle-ssh');
 export const psPanel = document.getElementById('ps-panel');
 export const resizePsHandle = document.getElementById('resize-ps');
 export const togglePsBtn = document.getElementById('toggle-ps');
+export const rdpPanel = document.getElementById('rdp-panel');
+export const resizeRdpHandle = document.getElementById('resize-rdp');
+export const toggleRdpBtn = document.getElementById('toggle-rdp');
 export const appVersionEl = document.getElementById('app-version');
 
 // The settings window.

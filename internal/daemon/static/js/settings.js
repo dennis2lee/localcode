@@ -31,6 +31,7 @@ import { wireTypography, renderTypography } from './typography.js';
 import { inGUI, renderBrowserPanel } from './browser.js';
 import { renderSSHPanel } from './ssh.js';
 import { renderPowerShellPanel } from './powershell.js';
+import { hasRDPView, renderRDPPanel } from './rdp.js';
 
 export const settings = new Modal(settingsModalEl);
 
@@ -96,6 +97,7 @@ function renderDaemonSettings() {
   renderBrowserSetting();
   renderSSHSetting();
   renderPowerShellSetting();
+  renderRDPSetting();
   renderOrchestrate();
   renderModelInvocable();
   renderRepeatLimit();
@@ -454,6 +456,7 @@ const sshEl = (id) => document.getElementById(id);
 let sshOut = false;
 let sshRestoreOut = false;
 let powershellOut = false;
+let rdpOut = false;
 
 function renderSSHSetting(outcome) {
   const warning = unsavedWarning('ssh', outcome);
@@ -652,6 +655,54 @@ async function togglePowerShell() {
     if (note) note.textContent = `Not changed: ${err}`;
   } finally {
     powershellOut = false;
+    box.disabled = false;
+  }
+}
+
+// Remote desktop.
+//
+// Drawn only in the desktop window on Windows, where the panel it turns
+// on can be drawn: the window binds lcRDPView, and the daemon reaches
+// that window's connections. Off closes every connection, which the row's
+// "How it asks" says.
+
+function renderRDPSetting(outcome) {
+  const warning = unsavedWarning('rdp', outcome);
+  const row = sshEl('rdp-settings');
+  if (row) row.hidden = !(app.rdpAvailable && hasRDPView());
+  const box = sshEl('rdp-checkbox');
+  if (!box) return;
+  box.checked = !!app.rdp;
+  box.disabled = rdpOut;
+  const warn = sshEl('rdp-warn');
+  if (warn) {
+    warn.textContent = warning || '';
+    warn.hidden = !warning;
+  }
+  const note = sshEl('rdp-note');
+  if (note) note.textContent = '';
+}
+
+// refreshRDPIfOpen redraws the switch when it was changed elsewhere.
+export function refreshRDPIfOpen() {
+  if (settings.isOpen) renderRDPSetting();
+}
+
+async function toggleRDP() {
+  const box = sshEl('rdp-checkbox');
+  const enabled = box.checked;
+  rdpOut = true;
+  box.disabled = true;
+  try {
+    const res = await apiClient.setRDP(enabled);
+    renderRDPSetting(takeAnswer(res, 'rdp', 'rdp', enabled));
+    renderRDPPanel();
+  } catch (err) {
+    box.checked = !!app.rdp;
+    const note = sshEl('rdp-note');
+    if (note) note.textContent = `Not changed: ${err}`;
+  } finally {
+    rdpOut = false;
     box.disabled = false;
   }
 }
@@ -984,6 +1035,7 @@ export function initSettings() {
   sshEl('ssh-restore-checkbox')?.addEventListener('change', toggleSSHRestore);
   document.getElementById('browser-restore-checkbox')?.addEventListener('change', toggleBrowserRestore);
   sshEl('powershell-checkbox')?.addEventListener('change', togglePowerShell);
+  sshEl('rdp-checkbox')?.addEventListener('change', toggleRDP);
   orchestrateCheckbox.addEventListener('change', toggleOrchestrate);
   modelInvocableCheckbox.addEventListener('change', toggleModelInvocable);
   keepGoingCheckbox.addEventListener('change', toggleKeepGoing);

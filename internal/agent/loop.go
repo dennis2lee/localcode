@@ -266,6 +266,12 @@ type Loop struct {
 	// setting, so it starts or stops keeping the terminals for a restart.
 	// Nil when there is no daemon.
 	SetSSHRestore func(bool)
+	// RDP is the remote desktop panel of a desktop window on Windows. Nil
+	// where there is none: the rdp tool is then never offered.
+	RDP RDPPanel
+	// CloseRDP closes every remote desktop connection, for "/rdp off".
+	// Nil when there is no remote desktop panel.
+	CloseRDP func()
 	// ClosePowerShell closes every PowerShell terminal, for
 	// "/powershell off". Nil when there is no PowerShell manager.
 	ClosePowerShell func()

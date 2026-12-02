@@ -265,6 +265,7 @@ func TestMergeFieldsGuard(t *testing.T) {
 		"BrowserRestore":        true,
 		"PowerShell":            true,
 		"PowerShellPath":        true,
+		"RDP":                   true,
 		"BrowserPath":           true,
 		"Orchestrate":           true,
 		"TraceMaxAgeDays":       true,

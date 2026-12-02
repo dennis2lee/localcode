@@ -398,19 +398,16 @@ func snapshotName(now time.Time, seq int) string {
 	return fmt.Sprintf("%s-%03d.png", now.Format("20060102-150405"), seq)
 }
 
-// snapshot captures the page, saves it, shows it in the conversation, and
-// gives it to a model that is sent images.
-func (t BrowserTool) snapshot(ctx context.Context, tab *browser.Tab, in browserInput) (tools.Result, error) {
-	shot, err := tab.Capture(ctx, browser.Shot{FullPage: in.FullPage, Ref: in.Ref})
-	if err != nil {
-		return tools.Result{}, err
-	}
+// saveSnapshot writes a capture into the conversation's snapshot
+// directory under a name of its own, and answers its path. The browser's
+// screenshots and the remote desktop's are both kept there.
+func saveSnapshot(ctx context.Context, png []byte) (string, error) {
 	dir, err := SnapshotDir(tools.WorkingDir(ctx))
 	if err != nil {
-		return tools.Result{}, err
+		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return tools.Result{}, err
+		return "", err
 	}
 	// A project's .localcode is often committed, and a snapshot of a
 	// signed-in page is not something to commit by accident.
@@ -418,25 +415,37 @@ func (t BrowserTool) snapshot(ctx context.Context, tab *browser.Tab, in browserI
 		_, _ = f.WriteString("# Browser snapshots localcode saved; never committed.\n*\n")
 		_ = f.Close()
 	}
-	var path string
 	now := time.Now()
 	for seq := 1; ; seq++ {
-		path = filepath.Join(dir, snapshotName(now, seq))
+		path := filepath.Join(dir, snapshotName(now, seq))
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if os.IsExist(err) {
 			continue
 		}
 		if err != nil {
-			return tools.Result{}, err
+			return "", err
 		}
-		_, werr := f.Write(shot.PNG)
+		_, werr := f.Write(png)
 		if cerr := f.Close(); werr == nil {
 			werr = cerr
 		}
 		if werr != nil {
-			return tools.Result{}, werr
+			return "", werr
 		}
-		break
+		return path, nil
+	}
+}
+
+// snapshot captures the page, saves it, shows it in the conversation, and
+// gives it to a model that is sent images.
+func (t BrowserTool) snapshot(ctx context.Context, tab *browser.Tab, in browserInput) (tools.Result, error) {
+	shot, err := tab.Capture(ctx, browser.Shot{FullPage: in.FullPage, Ref: in.Ref})
+	if err != nil {
+		return tools.Result{}, err
+	}
+	path, err := saveSnapshot(ctx, shot.PNG)
+	if err != nil {
+		return tools.Result{}, err
 	}
 	loc, _ := tab.Location(ctx)
 	what := "the visible page"

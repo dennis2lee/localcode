@@ -106,6 +106,7 @@ export async function loadSettings() {
       app.ssh = !!s.ssh;
       app.sshRestore = s.ssh_restore !== false;
       app.powershell = !!s.powershell;
+      app.rdp = !!s.rdp;
       app.orchestrate = !!s.orchestrate;
       app.modelInvocable = !!s.model_invocable;
       app.skipPermissions = !!s.skip_permissions;
@@ -118,6 +119,7 @@ export async function loadSettings() {
     app.browserImport = s.browser_import || null;
     app.sshAvailable = s.ssh_available !== false;
     app.powershellAvailable = s.powershell_available === true;
+    app.rdpAvailable = s.rdp_available === true;
     app.modelCommands = Array.isArray(s.model_commands) ? s.model_commands : [];
     app.orchestrateRoster = s.orchestrate_roster || [];
     app.museProfiles = Array.isArray(s.muse_profiles) ? s.muse_profiles : [];

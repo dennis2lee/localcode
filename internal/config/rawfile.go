@@ -374,6 +374,19 @@ func SetSSHRestoreInFile(path string, enabled bool) error {
 	return setBoolInFile(path, "ssh_restore", enabled)
 }
 
+// SetRDPInFile writes the top-level "rdp" key, leaving every other key
+// untouched.
+func SetRDPInFile(path string, enabled bool) error {
+	return updateRawConfig(path, func(raw map[string]json.RawMessage) error {
+		encoded, err := json.Marshal(enabled)
+		if err != nil {
+			return fmt.Errorf("marshal rdp: %w", err)
+		}
+		raw["rdp"] = encoded
+		return nil
+	})
+}
+
 // SetPowerShellInFile writes the top-level "powershell" key, leaving every
 // other key untouched.
 func SetPowerShellInFile(path string, enabled bool) error {

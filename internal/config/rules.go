@@ -351,6 +351,7 @@ var RegisteredToolNames = []string{
 	"browser",
 	"ssh",
 	"powershell",
+	"rdp",
 	"Debate",
 	"update_plan",
 	"ask_user",
@@ -362,8 +363,9 @@ var RegisteredToolNames = []string{
 
 // RuleOnlyKeys are permission keys that name no tool of their own: the
 // ssh tool asks about connecting and about typing under these names, so
-// a rule can be written for each apart from the rules for its commands.
-var RuleOnlyKeys = []string{SSHConnectToolName, SSHInputToolName, PowerShellInputToolName}
+// a rule can be written for each apart from the rules for its commands,
+// and the rdp tool about connecting and about working in a desktop.
+var RuleOnlyKeys = []string{SSHConnectToolName, SSHInputToolName, PowerShellInputToolName, RDPConnectToolName, RDPInputToolName}
 
 // IgnoredOpencodeTools lists opencode tools that localcode does not
 // implement. A rule for one of these is vacuous in localcode because
@@ -569,6 +571,19 @@ const (
 const (
 	PowerShellToolName      = "powershell"
 	PowerShellInputToolName = "powershell_input"
+)
+
+// The rdp tool's rule names. RDPConnectToolName's subject is where a
+// connection goes, as "host:port" with "user@" before it when a user is
+// named. RDPInputToolName's is the connection's "host:port": clicks,
+// keys and text sent to a remote desktop are asked about by where they
+// go, so an answer for the session covers working in that desktop. A
+// deny rule for rdp_connect also keeps the model out of a connection the
+// person opened to a host it names.
+const (
+	RDPToolName        = "rdp"
+	RDPConnectToolName = "rdp_connect"
+	RDPInputToolName   = "rdp_input"
 )
 
 // IsShellTool reports a tool whose subject is a shell command line.

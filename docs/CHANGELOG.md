@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.186.0
+
+Remote desktops in the desktop window on Windows: the model and you work in other Windows computers through Windows' own Remote Desktop client, in a panel of their own.
+
+**Added**
+
+* Remote desktop panel: a column after the PowerShell panel in the desktop window on Windows, a tab per connection, with a connect form, Hold and Reconnect; the desktop is Windows' Remote Desktop control laid over the panel
+* `rdp` tool: connect, list, screenshot, click, drag, move, scroll, type, key, wait and close, in the connection the panel has on screen
+* Permission keys `rdp_connect` (matched against `user@computer:port`) and `rdp_input` (matched against `computer:port`)
+* "Remote desktop" switch on the settings window's Tools tab, `/rdp [on|off]`, and `"rdp"` in config.json; off unless set
+* Sign-in through Windows' own dialogs: the password prompt, which can save it in Credential Manager, and the warning for a certificate Windows cannot verify
+* Remote desktop size that follows the panel, at the window's display scale
+* Connections kept through `/update`: the newer localcode behind the window reaches the window's own connections
+* `rdp-e2e` workflow: Windows' client hosted as the window hosts it, signed in through Windows' dialogs to the runner's own Remote Desktop server, with every key and click read back from the remote session
+
 ## v0.185.2
 
 A scheduled task's windows read like a background task's, and the instructions in both are set at the size of the replies.

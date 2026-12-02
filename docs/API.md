@@ -200,6 +200,7 @@ has.
 | `GET /api/ssh` | nothing | `200 [{"session", "title", "id", "target", "state"}]`: every SSH connection open now, in any conversation | `403` refused by the SSH request guard (see SSH below) |
 | `POST /api/settings/powershell` | `{"enabled"}`; off also closes every PowerShell terminal. Saved where there is no PowerShell (anywhere but Windows) too | `200 {"powershell", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the SSH request guard (see SSH below) |
 | `GET /api/powershell` | nothing | `200 [{"session", "title", "id", "target", "state"}]`: every PowerShell terminal open now, in any conversation | `403` refused by the SSH request guard (see SSH below); `404` no PowerShell (anywhere but Windows) |
+| `POST /api/settings/rdp` | `{"enabled"}`; off also closes every remote desktop connection. Saved where there is no remote desktop panel too | `200 {"rdp", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the request guard (as SSH's) |
 | `POST /api/browser/import` | nothing | `200 {"from", "profile", "skipped"}`: copies the person's Chrome or Edge profile in again and restarts the browser, closing every tab | `404` no browser in this daemon; `409` the browser setting is off; `400` no profile to copy |
 | `POST /api/settings/orchestrate` | `{"enabled"}` | `200 {"orchestrate", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
 | `POST /api/settings/model-invocable` | `{"enabled"}` | `200 {"model_invocable", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
@@ -415,6 +416,34 @@ connection, so its routes are the SSH routes above under
 | `POST /api/sessions/{id}/powershell/{term}/hold` | `{"on"}` | `204` | `403`; `404` |
 | `POST /api/sessions/{id}/powershell/{term}/reconnect` | `{}` | `200 {"terminal"}`: a new PowerShell under the same id and a new `epoch` | `403`; `404`; `409` still running, or the setting is off |
 | `DELETE /api/sessions/{id}/powershell/{term}` | `{}` | `204`: the shell is ended and the terminal removed | `403`; `404` |
+
+### Remote desktop (per session)
+
+The remote desktop panel, in the desktop window on Windows. The
+connections are the window's: each is Windows' Remote Desktop control,
+hosted in the window process, and the daemon reaches them directly or,
+behind the window after an update, through the window's own loopback
+listener. The page places a connection over the panel through a binding
+of the window (`lcRDPView`), not through a route. Every route has the
+SSH routes' request guard. A daemon that is not behind a desktop window
+on Windows has no remote desktop host: the poll answers
+`available: false` and every other route `404`.
+
+A connection is `{"id", "session", "host", "port", "user"?, "by",
+"state", "ended"?, "width", "height", "shown", "prompt"?, "person_at"?}`:
+`by` is `model` or `person`; `state` is `connecting`, `connected` or
+`ended`, and `ended` says why in Windows' words; `width` and `height` are
+the view's pixels, the space a screenshot and a click are in; `shown` is
+whether the panel has it on screen now; `prompt` is a Windows dialog for
+it open (the password, a certificate); `person_at` is when the person
+last worked in it, in Unix milliseconds.
+
+| Method and path | Takes | Answers | Errors |
+|---|---|---|---|
+| `GET /api/sessions/{id}/rdp` | nothing | `200 {"available", "reason"?, "conns", "held", "want"?}`: the conversation's connections, the ids the person holds, and `{"id", "seq"}`, the connection the model last asked the panel to show. Polling it says a window shows the conversation, which is when the model is offered the `rdp` tool | `403`; `404` no such conversation |
+| `POST /api/sessions/{id}/rdp/connect` | `{"host", "port"?, "user"?}`: `host` can be `host:port` or `[v6]:port` | `200` the connection, `connecting` | `400` not a host or a port; `403`; `404`; `409` the setting is off, the conversation is archived, or the limit; `502` the window could not open it |
+| `POST /api/sessions/{id}/rdp/{conn}/hold` | `{"held"}` | `200 {"conn", "held"}` | `400`; `403`; `404` |
+| `DELETE /api/sessions/{id}/rdp/{conn}` | `{}` | `200 {"closed"}`: the connection is ended and removed | `403`; `404`; `502` the window did not answer |
 
 ### Effort and model (per session)
 

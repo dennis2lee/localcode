@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"runtime"
+
+	"localcode/internal/rdp"
 )
 
 // Launch is what a build compiled without the "gui" tag gets. The real
@@ -47,3 +49,9 @@ func Unavailable() string {
 
 // Available reports whether this build can open a window.
 func Available() bool { return false }
+
+// RDPHost is nil: a build with no window has no remote desktop panel.
+func RDPHost() rdp.Host { return nil }
+
+// RDPHostEnv is "": a build with no window has no remote desktop panel.
+func RDPHostEnv() string { return "" }

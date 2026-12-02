@@ -168,7 +168,7 @@ jobs:
         # step measures about 75 seconds.
         timeout-minutes: 10
         run: |
-          go test -timeout 5m ./internal/update/ ./internal/childproc/
+          go test -timeout 5m ./internal/update/ ./internal/childproc/ ./internal/rdp/
           go test -timeout 5m ./internal/userdirs/ ./internal/skills/ ./internal/rules/
           go test -timeout 5m ./internal/session/ ./internal/daemon/
           go test -timeout 5m ./cmd/localcode/

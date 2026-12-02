@@ -428,6 +428,18 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 		loop.ClosePowerShell = func() { psManager.CloseAll("PowerShell was turned off", false) }
 	}
 
+	// Remote desktops, in the desktop window's remote desktop panel on
+	// Windows: the window's own connections, or the window's host API
+	// for a daemon started behind it. Registered unconditionally and
+	// hidden per turn; nowhere else is there a host, and the tool is
+	// never offered.
+	registry.Register(agent.NewRDPTool(loop))
+	if host := rdpHost(); host != nil {
+		d.RDP = host
+		loop.RDP = d.RDPPanel()
+		loop.CloseRDP = d.CloseRDP
+	}
+
 	// "/update": the same install the settings window's button performs,
 	// reached from the prompt box so the TUI has it too. The daemon owns
 	// it because everything the refusal is made of is the daemon's — which

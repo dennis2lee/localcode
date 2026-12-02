@@ -216,6 +216,21 @@ func (c *Config) SetSSHRestoreRuntime(v bool) {
 	c.SSHRestore = &v
 }
 
+// RDPLive reports whether the remote desktop panel is on right now.
+func (c *Config) RDPLive() bool {
+	c.permMu.RLock()
+	defer c.permMu.RUnlock()
+	return c.RDP != nil && *c.RDP
+}
+
+// SetRDPRuntime changes the live remote desktop setting. The in-memory
+// counterpart to SetRDPInFile.
+func (c *Config) SetRDPRuntime(v bool) {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	c.RDP = &v
+}
+
 // PowerShellLive reports whether the PowerShell panel is on right now.
 func (c *Config) PowerShellLive() bool {
 	c.permMu.RLock()
