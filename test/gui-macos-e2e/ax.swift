@@ -3,7 +3,7 @@
 //   ax probe                 can this process post events, and do they move the cursor
 //   ax find <pid> <text>     the screen frame of the first element of the app whose
 //                            title, description or value contains text: "x y w h"
-//   ax show <pid> <text>     scroll that element into view, and print its frame as find does
+//   ax scroll <x> <y> <px>   turn the wheel over a point by px pixels, positive to show what is further down
 //   ax click <x> <y>         a left click at a point
 //   ax drag <x1> <y1> <x2> <y2>   press at the first point, move in steps, release at the second
 //   ax front <pid>           bring the app to the front
@@ -134,22 +134,19 @@ case "find":
     usleep(500_000)
   }
   fail(1, "no element shows \(args[3])")
-case "show":
-  guard args.count == 4, let pid = Int32(args[2]) else { fail(2, "usage: ax show <pid> <text>") }
-  let app = AXUIElementCreateApplication(pid)
-  for _ in 0..<60 {
-    if let el = find(app, args[3], 0) {
-      let r = AXUIElementPerformAction(el, "AXScrollToVisible" as CFString)
-      if r != .success { fail(1, "\(args[3]) would not scroll into view: \(r.rawValue)") }
-      usleep(500_000)
-      if let f = frame(el) {
-        print("\(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
-        exit(0)
-      }
-    }
-    usleep(500_000)
+case "scroll":
+  guard args.count == 5, let x = Double(args[2]), let y = Double(args[3]), let px = Int32(args[4]) else {
+    fail(2, "usage: ax scroll <x> <y> <pixels>")
   }
-  fail(1, "no element shows \(args[3])")
+  let p = CGPoint(x: x, y: y)
+  post(.mouseMoved, p)
+  usleep(200_000)
+  guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -px, wheel2: 0, wheel3: 0) else {
+    fail(1, "a scroll event could not be made")
+  }
+  e.location = p
+  e.post(tap: .cghidEventTap)
+  usleep(500_000)
 case "click":
   guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else { fail(2, "usage: ax click x y") }
   let p = CGPoint(x: x, y: y)

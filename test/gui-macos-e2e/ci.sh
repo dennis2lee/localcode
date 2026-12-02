@@ -160,10 +160,20 @@ fi
 echo "--- a group dragged above another"
 before="$(groups)"
 # The last header can sit half under the list's bottom edge, which moves
-# by a few pixels from run to run. A press there misses the header and
-# selects text instead of dragging, so it is scrolled into view first.
-"$W/ax" show "$GUI_PID" "Beta-group" || true
+# by a few pixels from run to run, and a press there selects text instead
+# of dragging. Asked to scroll itself into view, WebKit counts half shown
+# as shown, so the wheel turns the list instead. Which way a posted turn
+# goes depends on the runner's scroll setting: a header that went down is
+# turned back twice as far.
+y_of() { local c; c="$(center "$GUI_PID" "$1")" || return 1; set -- $c; echo "$2"; }
+y0=""
+if y0="$(y_of "Beta-group")" && b="$(center "$GUI_PID" "Alpha-group")"; then
+  "$W/ax" scroll $b 40 || true
+  y1="$(y_of "Beta-group")" || y1="$y0"
+  if [ "$y1" -gt "$y0" ]; then "$W/ax" scroll $b -80 || true; fi
+fi
 if a="$(center "$GUI_PID" "Beta-group")" && b="$(center "$GUI_PID" "Alpha-group")"; then
+  echo "Beta-group at $a, Alpha-group at $b (Beta-group was at y $y0)"
   "$W/ax" drag $a $b
   sleep 2
   shot 4-after-group
