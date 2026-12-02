@@ -436,18 +436,36 @@ test('a task\'s instructions are rendered as markdown, in a box that scrolls', a
   assert.doesNotMatch(input.innerHTML, /<img/, 'the instructions put markup of their own in the window');
 });
 
-test('the instructions box is bounded and its scrollbar is always drawn', () => {
+// The instructions were set at the fine size, too small to read beside
+// the replies. They are set in the replies' face, size and line height,
+// and so is a scheduled task's prompt in its own window.
+test('the instructions box is bounded, its scrollbar is always drawn, and it is set as the replies are', () => {
   const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../internal/daemon/static/style.css'), 'utf8');
   const rule = (sel) => {
     const i = css.indexOf(`${sel} {`);
     assert.ok(i >= 0, `no rule for ${sel}`);
     return css.slice(i, css.indexOf('}', i));
   };
-  const box = rule('#task-modal-body .msg-user');
-  assert.match(box, /max-height:\s*min\(33%,/);
+  // Every rule for one selector, since the replies' has more than one.
+  const rules = (sel) => {
+    let out = '';
+    for (let i = css.indexOf(`${sel} {`); i >= 0; i = css.indexOf(`${sel} {`, i + 1)) {
+      out += css.slice(i, css.indexOf('}', i));
+    }
+    return out;
+  };
+  const both = (sel) => `#task-modal-body .msg-user${sel},\n#schedule-details-prompt${sel}`;
+  const box = rule(both(''));
   assert.match(box, /overflow-y:\s*auto/);
   assert.match(box, /overflow-wrap:\s*anywhere/);
   assert.match(box, /white-space:\s*normal/, 'pre-wrap draws the newlines between rendered blocks as blank lines');
-  assert.match(rule('#task-modal-body .msg-user::-webkit-scrollbar'), /width:\s*8px/);
-  assert.match(rule('#task-modal-body .msg-user::-webkit-scrollbar-thumb'), /background:\s*var\(--border\)/);
+  const reply = rules('#task-modal-body .msg-model');
+  for (const prop of ['font-family', 'font-size', 'line-height']) {
+    const want = reply.match(new RegExp(`${prop}:\\s*([^;]+);`));
+    assert.ok(want, `the replies set no ${prop}`);
+    assert.ok(box.includes(`${prop}: ${want[1]};`), `the instructions' ${prop} is not the replies' ${want[1]}`);
+  }
+  assert.match(rule('#task-modal-body .msg-user'), /max-height:\s*min\(33%,/);
+  assert.match(rule(both('::-webkit-scrollbar')), /width:\s*8px/);
+  assert.match(rule(both('::-webkit-scrollbar-thumb')), /background:\s*var\(--border\)/);
 });

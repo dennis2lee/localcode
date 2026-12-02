@@ -563,8 +563,11 @@
 
   The panel row is one line per field and clips all three of them, so a
   booking whose prompt is a paragraph shows its first few words and no
-  way to read the rest. This is that way: the same window shape Settings
-  uses, opened by double-clicking the row.
+  way to read the rest. This is that way, opened by clicking a row that
+  has not run yet or by double-clicking any row. It is the task window's
+  shape (#task-modal): a run opens there, and the booking and its run
+  read as one thing. The prompt is drawn as markdown, as a task's
+  instructions are, and scrolls inside its own box.
 
   Read-only on purpose. Renaming and deleting are on the row itself,
   where they were, and a window you opened to check something should not
@@ -572,28 +575,22 @@
 -->
 <div id="schedule-details-modal">
   <div class="box">
-    <h3>Scheduled task</h3>
+    <h3 id="schedule-details-title">Scheduled task</h3>
 
-    <h4 class="settings-section">When</h4>
-    <p class="sched-detail" id="schedule-details-when"></p>
-
-    <h4 class="settings-section">Status</h4>
-    <p class="sched-detail" id="schedule-details-status"></p>
+    <div class="sched-facts">
+      <div class="fact"><span class="k">When</span><span id="schedule-details-when"></span></div>
+      <div class="fact"><span class="k">Status</span><span id="schedule-details-status"></span></div>
+      <!-- Only for a booking that repeats, which is the minority. -->
+      <div class="fact" id="schedule-details-repeat" hidden><span class="k">Repeats</span><span id="schedule-details-rule"></span></div>
+      <div class="fact"><span class="k">Agent</span><span id="schedule-details-agent"></span></div>
+    </div>
     <p class="note err" id="schedule-details-error" hidden></p>
 
-    <!-- Only for a booking that repeats, which is the minority. -->
-    <div id="schedule-details-repeat" hidden>
-      <h4 class="settings-section">Repeats</h4>
-      <p class="sched-detail" id="schedule-details-rule"></p>
+    <div id="schedule-details-body">
+      <div id="schedule-details-prompt"></div>
     </div>
 
-    <h4 class="settings-section">What it runs</h4>
-    <pre class="sched-detail prompt" id="schedule-details-prompt"></pre>
-
-    <h4 class="settings-section">Agent</h4>
-    <p class="sched-detail" id="schedule-details-agent"></p>
-
-    <div class="close-row">
+    <div class="actions">
       <!-- Only shown once there is a run to read, since that is the only
            time it leads anywhere. -->
       <button id="schedule-details-open" hidden>Open the run</button>

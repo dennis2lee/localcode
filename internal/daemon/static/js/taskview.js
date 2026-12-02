@@ -344,6 +344,9 @@ export function openTaskView(taskID, about) {
   const t = about || session.tasks.get(taskID);
   taskModalTitle.textContent = t && t.title ? t.title
     : (t && t.agent ? `${t.agent} — ${taskID}` : taskID);
+  // The title is one line and clipped (style.css), so the whole of it is
+  // on hover.
+  taskModalTitle.title = taskModalTitle.textContent;
   taskModalBody.innerHTML = '';
   taskToolRows.clear();
   waitingFor.clear();

@@ -6,12 +6,13 @@ import {
   scheduleDetailsModal, scheduleDetailsWhen, scheduleDetailsStatus,
   scheduleDetailsError, scheduleDetailsPrompt, scheduleDetailsAgent,
   scheduleDetailsRepeat, scheduleDetailsRule,
-  scheduleDetailsOpenBtn,
+  scheduleDetailsOpenBtn, scheduleDetailsTitle,
 } from './dom.js';
 import { Modal } from './modal.js';
 import { askText } from './prompt.js';
 import * as apiClient from './api.js';
 import { openTaskView } from './taskview.js';
+import { renderMarkdown } from './markdown.js';
 
 // Work booked for later, in the right-hand panel.
 //
@@ -220,14 +221,18 @@ export const scheduleDetails = new Modal(scheduleDetailsModal);
 //
 // Read-only. Rename and delete stay on the row; a window opened to check
 // something is the wrong place to change it by accident.
+//
+// It is the task window's shape, titled as the run's window is, so the
+// booking and the run it opens read as one thing.
 export function openScheduleDetails(s) {
+  const title = scheduleTitle(s);
+  scheduleDetailsTitle.textContent = title;
+  scheduleDetailsTitle.title = title;
+
   const at = new Date(s.at);
   scheduleDetailsWhen.textContent = isNaN(at) ? String(s.at || '') : at.toLocaleString();
 
-  // The name belongs with the status line rather than in a heading of its
-  // own: an unnamed booking is the common case, and a heading that is
-  // empty half the time is a hole in the layout.
-  const status = s.name ? `${s.name} — ${s.status}` : String(s.status || '');
+  const status = String(s.status || '');
   scheduleDetailsStatus.textContent = s.seen ? `${status} (read)` : status;
 
   scheduleDetailsError.textContent = s.error || '';
@@ -246,9 +251,11 @@ export function openScheduleDetails(s) {
     scheduleDetailsRule.textContent = lines.join(' ');
   }
 
-  // textContent, into a <pre>: the prompt is somebody's own words and the
-  // newlines in it are part of what it says.
-  scheduleDetailsPrompt.textContent = s.prompt || '';
+  // As markdown, as a task's instructions are in the task window: a
+  // prompt is often a plan with headings, lists and code, and drawn as
+  // text it showed every # and * as typed. renderMarkdown escapes what
+  // it is given, so the prompt cannot put markup of its own here.
+  scheduleDetailsPrompt.innerHTML = renderMarkdown(s.prompt || '');
   scheduleDetailsAgent.textContent = s.agent || 'the conversation\'s own agent';
 
   scheduleDetailsOpenBtn.hidden = !s.run_session;
@@ -258,6 +265,16 @@ export function openScheduleDetails(s) {
   };
 
   scheduleDetails.open();
+}
+
+// scheduleTitle names a booking in the title of its window and of its
+// run's: its name, or the first line of its prompt when it has none. The
+// title used to be the whole prompt, which a long one wrapped onto as
+// many lines as it had, pushing the window past the bottom of the
+// screen. The whole prompt is in the window's body.
+export function scheduleTitle(s) {
+  const first = String(s.prompt || '').split('\n').map((l) => l.trim()).find((l) => l) || '';
+  return `scheduled — ${s.name || first.replace(/^#+\s*/, '')}`;
 }
 
 // keepText says what happens to the run transcripts, in words rather
@@ -288,7 +305,7 @@ export async function openSchedule(s) {
     schedulesEl.title = note;
     return;
   }
-  openTaskView(s.run_session, { title: `scheduled — ${s.name || s.prompt}`, status: s.status });
+  openTaskView(s.run_session, { title: scheduleTitle(s), status: s.status });
   if (!s.seen) {
     try {
       await apiClient.markScheduleSeen(session.sessionID, s.id);

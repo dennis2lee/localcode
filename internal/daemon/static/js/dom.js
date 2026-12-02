@@ -44,6 +44,7 @@ export const scheduleTimesInput = document.getElementById('schedule-times');
 export const scheduleUntilInput = document.getElementById('schedule-until');
 export const scheduleKeepInput = document.getElementById('schedule-keep');
 export const scheduleDetailsModal = document.getElementById('schedule-details-modal');
+export const scheduleDetailsTitle = document.getElementById('schedule-details-title');
 export const scheduleDetailsWhen = document.getElementById('schedule-details-when');
 export const scheduleDetailsStatus = document.getElementById('schedule-details-status');
 export const scheduleDetailsError = document.getElementById('schedule-details-error');

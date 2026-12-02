@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.185.2
+
+A scheduled task's windows read like a background task's, and the instructions in both are set at the size of the replies.
+
+**Changed**
+
+* Scheduled task details (double-click a row): the task window's shape, with the prompt rendered as markdown in a box that scrolls
+* Scheduled run window: titled by the task's name or its prompt's first line, on one line, instead of the whole prompt
+* Task window and scheduled task windows: instructions in the replies' face and size
+
 ## v0.185.1
 
 Compaction works on Bedrock for a conversation that has called a tool.

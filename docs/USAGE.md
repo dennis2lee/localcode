@@ -3653,7 +3653,7 @@ To run a command later, book it yourself with `/schedule`. The model cannot book
 
 Task names are display labels only. The underlying prompt remains visible and names are not used for lookup.
 
-Double-click a task row for read-only booking details: time, status, name, full prompt, agent, and error. Finished tasks provide **Open the run**. Rename and delete remain on the row. A single click on a finished task waits briefly to distinguish a double-click; an unrun task opens its booking immediately.
+Double-click a task row for read-only booking details, in a window shaped like the task window. The title is the name, or the prompt's first line when the task has no name. Below it are the time, status, repeat rule, agent and error, then the full prompt rendered as markdown in a box that scrolls. Finished tasks provide **Open the run**, which opens in the task window under the same title. Rename and delete remain on the row. A single click on a finished task waits briefly to distinguish a double-click; an unrun task opens its booking immediately.
 
 ### Repeating tasks
 
@@ -3698,12 +3698,12 @@ curl -X POST http://127.0.0.1:4096/api/sessions/<parent-id>/tasks \
 
 #### Watching one
 
-Click a task in the right panel to view its complete session:
+Click a task in the right panel to view its complete session. The window's title is one line; hover over it for the whole of a long one.
 
 | What | Shown as |
 |---|---|
 | Its replies | Rendered as markdown (headings, lists, code blocks, tables), each in a block of its own in the reading face, apart from the instructions, tool calls and status lines around it. The last reply of a task that completed is marked **Result**. |
-| Its instructions | The prompt it was given, muted, at the top, rendered as markdown. A long one scrolls in its own box, at most a third of the window or 12 lines, with its scrollbar always drawn. |
+| Its instructions | The prompt it was given, muted, at the top, rendered as markdown in the replies' face and size. A long one scrolls in its own box, at most a third of the window or 12 lines, with its scrollbar always drawn. |
 | Tool calls | One line per call, folded: `✓` or `✗` and the size of the result when it ends. Click the line for the arguments and the output, and again to fold it. |
 | A permission it is blocked on | `⏸ waiting for permission`, naming the tool and what it wants to do. Answer it in the session that spawned the task, which is where the prompt appears. The answer belongs to the task that asked: "allow for this session" there covers the task, not your conversation. |
 | Work it delegates itself | A line per sub-task it spawns and per status that comes back. |
