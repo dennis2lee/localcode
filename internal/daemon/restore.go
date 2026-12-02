@@ -149,15 +149,19 @@ func newRestoreKeeper[T any](dir string, snapshot func() map[string]T, restore f
 // release that comes first leaves the files on disk (nothing is taken),
 // and one that comes after writes down what was taken. Split, a stop
 // while the daemon started removed the files and wrote nothing back.
-func (k *restoreKeeper[T]) start(on bool, predecessor int) {
+//
+// Whether it is on is read under the same hold (on), not passed in: a
+// value read before the lock was taken could undo a toggle that came
+// between.
+func (k *restoreKeeper[T]) start(on func() bool, predecessor int) {
 	k.mu.Lock()
 	if k.released {
 		k.mu.Unlock()
 		return
 	}
 	k.take(k.free)
-	k.enabled = on
-	if on {
+	k.enabled = on()
+	if k.enabled {
 		k.sync(false)
 	}
 	k.mu.Unlock()
@@ -460,10 +464,10 @@ func (d *Daemon) StartRestore(predecessor int) {
 	}
 	d.restoreMu.Unlock()
 	if ssh != nil {
-		ssh.start(d.Loop.Config.SSHRestoreLive(), predecessor)
+		ssh.start(d.Loop.Config.SSHRestoreLive, predecessor)
 	}
 	if tabs != nil {
-		tabs.start(d.Loop.Config.BrowserRestoreLive(), predecessor)
+		tabs.start(d.Loop.Config.BrowserRestoreLive, predecessor)
 	}
 }
 
@@ -482,6 +486,16 @@ func (d *Daemon) ReleaseRestore() {
 	if tabs != nil {
 		tabs.release()
 	}
+	// Written down, released: none of the tabs still waiting opens in a
+	// daemon that is stopping.
+	d.dropBrowserPending()
+}
+
+// restoreIsReleased is ReleaseRestore having run.
+func (d *Daemon) restoreIsReleased() bool {
+	d.restoreMu.Lock()
+	defer d.restoreMu.Unlock()
+	return d.restoreReleased
 }
 
 // SetSSHRestore and SetBrowserRestore turn keeping the files on or off as
@@ -548,7 +562,7 @@ func (d *Daemon) browserRestorable() map[string]browser.SavedTabs {
 			// Dropped as dropBrowserPending drops them: an open under way
 			// takes nothing more off what is queued after.
 			delete(d.browserPending, conv)
-			d.browserGen++
+			d.bumpBrowserGen(conv)
 			continue
 		}
 		out[conv] = mergeTabs(out[conv], st)
@@ -578,9 +592,22 @@ func (d *Daemon) queueBrowserConv(conv string, st browser.SavedTabs) {
 // nothing more off a list that is now another one.
 func (d *Daemon) dropBrowserPending() {
 	d.browserPendingMu.Lock()
+	for conv := range d.browserPending {
+		d.bumpBrowserGen(conv)
+	}
 	d.browserPending = nil
-	d.browserGen++
 	d.browserPendingMu.Unlock()
+}
+
+// bumpBrowserGen moves conv's generation: its waiting list is another
+// one from here. Per conversation, so dropping one conversation's list
+// does not make an open under way for another take its tab again. Called
+// with browserPendingMu.
+func (d *Daemon) bumpBrowserGen(conv string) {
+	if d.browserGen == nil {
+		d.browserGen = map[string]uint64{}
+	}
+	d.browserGen[conv]++
 }
 
 // openBrowserPending opens a conversation's tabs taken from a restart,
@@ -605,7 +632,7 @@ func (d *Daemon) openBrowserPending(conv string) {
 
 	front := ""
 	for {
-		on := d.Loop.Config.BrowserLive() && d.Loop.Config.BrowserRestoreLive()
+		on := d.Loop.Config.BrowserLive() && d.Loop.Config.BrowserRestoreLive() && !d.restoreIsReleased()
 		d.browserPendingMu.Lock()
 		st := d.browserPending[conv]
 		if !on || len(st.Tabs) == 0 {
@@ -615,7 +642,7 @@ func (d *Daemon) openBrowserPending(conv string) {
 			d.browserPendingMu.Unlock()
 			break
 		}
-		tab, isFront, gen := st.Tabs[0], st.Active == 0, d.browserGen
+		tab, isFront, gen := st.Tabs[0], st.Active == 0, d.browserGen[conv]
 		d.browserPendingMu.Unlock()
 
 		if restoredTabBarrier != nil {
@@ -637,7 +664,7 @@ func (d *Daemon) openBrowserPending(conv string) {
 			front = id
 		}
 		d.browserPendingMu.Lock()
-		if cur := d.browserPending[conv]; d.browserGen == gen && len(cur.Tabs) > 0 {
+		if cur := d.browserPending[conv]; d.browserGen[conv] == gen && len(cur.Tabs) > 0 {
 			// The same list: nothing but this takes from its front, and
 			// what was queued since is behind it.
 			cur.Tabs = cur.Tabs[1:]

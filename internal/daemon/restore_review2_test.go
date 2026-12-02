@@ -29,7 +29,7 @@ func TestAMarkFromBeforeAnExecDoesNotEndTheNextSuccessorsWatch(t *testing.T) {
 	var beforeState stringKeeper
 	beforeExec := newRestoreKeeper(dir, beforeState.snapshot, beforeState.restore)
 	beforeExec.pid = predPID
-	beforeExec.start(true, 0)
+	beforeExec.start(func() bool { return true }, 0)
 	beforeExec.release()
 
 	marker := filepath.Join(dir, "released."+strconv.Itoa(predPID))
@@ -43,7 +43,7 @@ func TestAMarkFromBeforeAnExecDoesNotEndTheNextSuccessorsWatch(t *testing.T) {
 		return map[string]sshterm.SavedConv{"s1": savedOne(addr)}
 	}, func(string, sshterm.SavedConv) {})
 	afterExec.pid = predPID
-	afterExec.start(true, 0)
+	afterExec.start(func() bool { return true }, 0)
 	defer afterExec.release()
 
 	waitUntil(t, "afterExec writes its unreleased file", func() bool {
@@ -83,7 +83,7 @@ func TestAReleaseBeforeTheStartLeavesTheFiles(t *testing.T) {
 	var s stringKeeper
 	k := newRestoreKeeper(dir, s.snapshot, s.restore)
 	k.release()
-	k.start(true, 0)
+	k.start(func() bool { return true }, 0)
 
 	files := recordFiles(t, dir, "s1")
 	if len(files) != 1 || s.count() != 0 {
@@ -180,9 +180,10 @@ func TestWaitingTabsDroppedForAnyReasonKeepWhatIsQueuedAfter(t *testing.T) {
 
 	for name, cycle := range cases {
 		t.Run(name, func(t *testing.T) {
+			// No window shows the panel: the open is called here, and a
+			// queued tab starts no second one in the background, which
+			// would read the barrier as the test puts it away.
 			d := pendingDaemon(t)
-			d.browserViewers.add("b1", 1)
-			defer d.browserViewers.add("b1", -1)
 
 			var once sync.Once
 			restoredTabBarrier = func(url string) {

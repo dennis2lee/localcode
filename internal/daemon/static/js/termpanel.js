@@ -121,8 +121,12 @@ export function keyAction(e, mac = isMac(), selected = false) {
   const k = typeof e.key === 'string' ? e.key : '';
   const lower = k.toLowerCase();
   const code = typeof e.code === 'string' ? e.code : '';
-  const isC = lower === 'c' || code === 'KeyC';
-  const isV = lower === 'v' || code === 'KeyV';
+  // By place only where the key types no Latin letter (Korean, or an
+  // input method's key): on another Latin layout the place is another
+  // letter's (Dvorak's Cmd+K is where QWERTY's V is).
+  const latin = /^[a-z]$/i.test(k);
+  const isC = lower === 'c' || (!latin && code === 'KeyC');
+  const isV = lower === 'v' || (!latin && code === 'KeyV');
   const isIns = k === 'Insert' || code === 'Insert';
   if (mac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
     if (isC && selected) return { kind: 'copy' };
@@ -297,8 +301,15 @@ export function createTerminalPanel(cfg) {
   // with text selected, which is read as the menu opens, before a click on
   // it can move the selection) and Paste. Escape, a click anywhere else,
   // or the window losing the focus closes it.
+  //
+  // Every way it closes goes through closeMenu, which also takes away the
+  // listeners it opened with: left behind after its own Copy or Paste, the
+  // Escape one swallowed the next Escape meant for the shell (vim's).
   let menuEl = null;
+  let menuDone = null;
   function closeMenu() {
+    if (menuDone) menuDone();
+    menuDone = null;
     if (menuEl) menuEl.remove();
     menuEl = null;
   }
@@ -339,26 +350,23 @@ export function createTerminalPanel(cfg) {
     const first = [...menu.children].find((b) => !b.disabled);
     if (first) first.focus({ preventScroll: true });
     const away = (e) => {
-      if (menuEl && (e.type !== 'mousedown' || !menuEl.contains(e.target))) {
-        closeMenu();
-      }
-      if (!menuEl) {
-        document.removeEventListener('mousedown', away, true);
-        document.removeEventListener('keydown', esc, true);
-        window.removeEventListener('blur', away);
-      }
+      if (e.type === 'mousedown' && menu.contains(e.target)) return;
+      closeMenu();
     };
     const esc = (e) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        e.preventDefault();
-        closeMenu();
-        away(e);
-      }
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      e.preventDefault();
+      closeMenu();
     };
     document.addEventListener('mousedown', away, true);
     document.addEventListener('keydown', esc, true);
     window.addEventListener('blur', away);
+    menuDone = () => {
+      document.removeEventListener('mousedown', away, true);
+      document.removeEventListener('keydown', esc, true);
+      window.removeEventListener('blur', away);
+    };
   }
 
   // send queues what the person typed. One request at a time, in order: two
@@ -827,6 +835,7 @@ export function createTerminalPanel(cfg) {
       toggle.setAttribute('aria-expanded', String(!panel.classList.contains('collapsed')));
     }
     if (!shown) {
+      closeMenu();
       closeStream();
       streamFor = null;
       streamTerm = '';

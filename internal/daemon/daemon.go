@@ -62,9 +62,9 @@ type Daemon struct {
 	browserPendingMu sync.Mutex
 	browserPending   map[string]browser.SavedTabs
 	browserOpening   map[string]bool
-	// browserGen counts the times the waiting tabs were dropped, so an
-	// open under way can tell its list from a new one.
-	browserGen uint64
+	// browserGen counts, per conversation, the times its waiting tabs
+	// were dropped, so an open under way can tell its list from a new one.
+	browserGen map[string]uint64
 	// ListenHost is the host name the daemon was started to listen on,
 	// which every route accepts as well as an address and localhost
 	// (RefuseOtherSites).

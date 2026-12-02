@@ -160,7 +160,7 @@ func TestAReleaseIsMarkedAndAStartClearsMarksOfGoneProcesses(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "restore")
 	var s stringKeeper
 	k := newRestoreKeeper(dir, s.snapshot, s.restore)
-	k.start(true, 0)
+	k.start(func() bool { return true }, 0)
 	k.release()
 	mine := filepath.Join(dir, "released."+strconv.Itoa(os.Getpid()))
 	if _, err := os.Stat(mine); err != nil {
@@ -171,7 +171,7 @@ func TestAReleaseIsMarkedAndAStartClearsMarksOfGoneProcesses(t *testing.T) {
 	live := filepath.Join(dir, "released."+strconv.Itoa(liveProcess(t)))
 	os.WriteFile(live, nil, 0o600)
 	next := newRestoreKeeper(dir, s.snapshot, s.restore)
-	next.start(true, 0)
+	next.start(func() bool { return true }, 0)
 	defer next.release()
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("a gone process's marker stayed: %v", err)
@@ -196,7 +196,7 @@ func TestAStopWaitsForATakeUnderWayAndKeepsWhatItTook(t *testing.T) {
 		<-proceed
 		s.restore(conv, v)
 	})
-	k.start(true, pred)
+	k.start(func() bool { return true }, pred)
 	writeRecord(t, dir, "s1", restoreRecord[string]{Owner: restoreOwner{PID: pred, Token: "pred", Released: true}, State: "term"})
 	select {
 	case <-entered:
@@ -238,9 +238,10 @@ func pendingDaemon(t *testing.T) *Daemon {
 // Tabs queued while the waiting ones are being opened are opened too.
 // Addresses that are not http are dropped without starting a browser.
 func TestTabsQueuedWhileOpeningAreOpenedToo(t *testing.T) {
+	// No window shows the panel: the open is called here, and a tab queued
+	// starts no second one in the background to read the barrier as the
+	// test puts it away.
 	d := pendingDaemon(t)
-	d.browserViewers.add("b1", 1)
-	defer d.browserViewers.add("b1", -1)
 	var once sync.Once
 	restoredTabBarrier = func(url string) {
 		if url == "about:blank#first" {
@@ -277,9 +278,10 @@ func TestTabsQueuedWhileOpeningAreOpenedToo(t *testing.T) {
 // the open under way takes nothing off the new list, so that tab is still
 // waiting (the browser will not start here).
 func TestAnOpenUnderWayDropsNothingQueuedAfterRestoreWasTurnedOffAndOn(t *testing.T) {
+	// No window shows the panel: the open is called here, and a tab queued
+	// starts no second one in the background to read the barrier as the
+	// test puts it away.
 	d := pendingDaemon(t)
-	d.browserViewers.add("b1", 1)
-	defer d.browserViewers.add("b1", -1)
 	var once sync.Once
 	restoredTabBarrier = func(url string) {
 		if url != "about:blank#first" {

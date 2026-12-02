@@ -22,7 +22,7 @@ SSH connections and browser tabs come back after a restart, the terminal panels 
 
 **Changed**
 
-* SSH and PowerShell panels: the copy and paste keys read by their place on the keyboard as well as by what they type
+* SSH and PowerShell panels: the copy and paste keys read by their place on the keyboard as well as by what they type, where the key types no Latin letter
 
 * What a restart restores kept current in `~/.localcode/restore` while localcode runs, so a crash or a quit that runs nothing still leaves it
 * An update hands its SSH connections and browser tabs to the new version once its turns have finished

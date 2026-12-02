@@ -576,3 +576,42 @@ test('the right-click menu copies what is selected and pastes the clipboard', as
   // What Copy put there.
   assert.deepEqual(inputs(app), [{ paste: 'picked text' }]);
 });
+
+// However the menu closes (its Copy, its Paste, Escape, a click elsewhere,
+// opening it again), it takes its listeners with it: left behind after
+// its own Paste, the Escape one swallowed the next Escape meant for the
+// shell (vim's). From the v0.185.0 review.
+test('a closed right-click menu leaves no listener to swallow the next Escape', async () => {
+  const clip = clipboard('echo x');
+  const app = await withTerminal({}, { globals: clip.globals });
+  const open = () => {
+    clip.select(app.el('ssh-lines'), 'picked text');
+    app.el('ssh-term').fire('contextmenu', { clientX: 20, clientY: 30 });
+    const menu = app.doc.body.querySelector('.term-menu');
+    assert.ok(menu, 'no menu');
+    return menu.querySelectorAll('.term-menu-item');
+  };
+  const escapeReachesTheShell = (how) => {
+    assert.equal(app.doc.body.querySelector('.term-menu'), null, `${how}: the menu stayed open`);
+    const ev = app.doc.fire('keydown', { key: 'Escape' });
+    assert.equal(ev.defaultPrevented, false, `${how}: a closed menu swallowed an Escape`);
+  };
+  open()[0].click();
+  await settle();
+  escapeReachesTheShell('Copy');
+  open()[1].click();
+  await settle();
+  escapeReachesTheShell('Paste');
+  open();
+  const esc = app.doc.fire('keydown', { key: 'Escape' });
+  assert.equal(esc.defaultPrevented, true, 'Escape did not close the open menu');
+  escapeReachesTheShell('Escape');
+  open();
+  app.doc.fire('mousedown', { target: app.el('ssh-status') });
+  escapeReachesTheShell('a click elsewhere');
+  open();
+  open();
+  app.doc.body.querySelector('.term-menu').querySelectorAll('.term-menu-item')[1].click();
+  await settle();
+  escapeReachesTheShell('opened twice');
+});
