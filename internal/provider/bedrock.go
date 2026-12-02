@@ -667,7 +667,11 @@ func (p *Bedrock) Chat(ctx context.Context, req ChatRequest) (<-chan StreamEvent
 	if err := ValidateRequestImages(req); err != nil {
 		return nil, err
 	}
-	messages, err := toBedrockMessages(req.Messages)
+	history := req.Messages
+	if len(req.Tools) == 0 {
+		history = toolCallsAsText(history)
+	}
+	messages, err := toBedrockMessages(history)
 	if err != nil {
 		return nil, err
 	}

@@ -519,7 +519,11 @@ func (p *AnthropicDirect) Chat(ctx context.Context, req ChatRequest) (<-chan Str
 			}
 		}
 	}
-	messages := toAnthropicMessages(req.Messages)
+	history := req.Messages
+	if len(tools) == 0 {
+		history = toolCallsAsText(history)
+	}
+	messages := toAnthropicMessages(history)
 	if req.CachePrefix {
 		// The conversation's own breakpoints: the last block of the last
 		// two messages. In an agent session the history is append-only,

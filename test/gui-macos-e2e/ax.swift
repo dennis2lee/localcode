@@ -3,6 +3,7 @@
 //   ax probe                 can this process post events, and do they move the cursor
 //   ax find <pid> <text>     the screen frame of the first element of the app whose
 //                            title, description or value contains text: "x y w h"
+//   ax show <pid> <text>     scroll that element into view, and print its frame as find does
 //   ax click <x> <y>         a left click at a point
 //   ax drag <x1> <y1> <x2> <y2>   press at the first point, move in steps, release at the second
 //   ax front <pid>           bring the app to the front
@@ -129,6 +130,22 @@ case "find":
     if let el = find(app, args[3], 0), let f = frame(el) {
       print("\(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
       exit(0)
+    }
+    usleep(500_000)
+  }
+  fail(1, "no element shows \(args[3])")
+case "show":
+  guard args.count == 4, let pid = Int32(args[2]) else { fail(2, "usage: ax show <pid> <text>") }
+  let app = AXUIElementCreateApplication(pid)
+  for _ in 0..<60 {
+    if let el = find(app, args[3], 0) {
+      let r = AXUIElementPerformAction(el, "AXScrollToVisible" as CFString)
+      if r != .success { fail(1, "\(args[3]) would not scroll into view: \(r.rawValue)") }
+      usleep(500_000)
+      if let f = frame(el) {
+        print("\(Int(f.minX)) \(Int(f.minY)) \(Int(f.width)) \(Int(f.height))")
+        exit(0)
+      }
     }
     usleep(500_000)
   }

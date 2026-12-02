@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.185.1
+
+Compaction works on Bedrock for a conversation that has called a tool.
+
+**Fixed**
+
+* Bedrock: compaction of a conversation with tool calls in it, automatic or `/compact`, refused with a 400 ("The toolConfig field must be defined"); the calls and their results now go to the summarizing call as text
+* Anthropic API: the same change for any request that offers no tools, which that API refuses on the same rule
+
 ## v0.185.0
 
 SSH connections and browser tabs come back after a restart, the terminal panels copy and paste like a terminal, and a background task's instructions read as markdown.

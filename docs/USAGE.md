@@ -1488,6 +1488,8 @@ Everything above stays in this conversation and in its log: scroll up, or reopen
 
 For OpenAI-compatible providers, a blank line separates the summary and next user prompt when adjacent messages with the same role are merged.
 
+On Bedrock and the Anthropic API the summarizing call offers no tools, so the conversation's tool calls and their results go to it as text. Both APIs refuse tool calls and results in a request that defines no tools.
+
 ### `/clear`
 
 `/clear` removes the model's conversation history without deleting the transcript or session log. It does not call a model.

@@ -159,6 +159,10 @@ fi
 
 echo "--- a group dragged above another"
 before="$(groups)"
+# The last header can sit half under the list's bottom edge, which moves
+# by a few pixels from run to run. A press there misses the header and
+# selects text instead of dragging, so it is scrolled into view first.
+"$W/ax" show "$GUI_PID" "Beta-group" || true
 if a="$(center "$GUI_PID" "Beta-group")" && b="$(center "$GUI_PID" "Alpha-group")"; then
   "$W/ax" drag $a $b
   sleep 2

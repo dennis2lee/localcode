@@ -574,6 +574,66 @@ func withoutName(s, name string) string {
 	return out.String()
 }
 
+// toolCallsAsText rewrites the history's tool calls and tool results as
+// text, for a request that offers no tools.
+//
+// Both Claude APIs refuse a request whose history holds a tool call or a
+// tool result and that defines no tools. Bedrock's Converse says "The
+// toolConfig field must be defined when using toolUse and toolResult
+// content blocks"; the Anthropic API says "Requests which include tool_use
+// or tool_result blocks must define tools". A request with no tools cannot
+// be continuing a tool call. The compaction call is one: it asks for a
+// summary of a history that is mostly tool calls, and on Bedrock it failed
+// with a 400 every time. As text, what was called and what came back stay
+// where the model can read them.
+//
+// The caller's messages are not changed; a message with a tool block is
+// copied before it is rewritten.
+func toolCallsAsText(msgs []Message) []Message {
+	names := map[string]string{}
+	out := msgs
+	copied := false
+	for i, m := range msgs {
+		has := false
+		for _, b := range m.Content {
+			if b.Type == BlockToolUse || b.Type == BlockToolResult {
+				has = true
+				break
+			}
+		}
+		if !has {
+			continue
+		}
+		if !copied {
+			out = append([]Message(nil), msgs...)
+			copied = true
+		}
+		blocks := make([]Block, 0, len(m.Content))
+		for _, b := range m.Content {
+			switch b.Type {
+			case BlockToolUse:
+				names[b.ToolUseID] = b.ToolName
+				blocks = append(blocks, TextBlock(fmt.Sprintf("[Called tool %s with input %s]", b.ToolName, SendableToolInput(b.ToolInput))))
+			case BlockToolResult:
+				name := names[b.ToolUseID]
+				if name == "" {
+					name = b.ToolUseID
+				}
+				head := "Result of tool " + name
+				if b.IsError {
+					head = "Tool " + name + " returned an error"
+				}
+				blocks = append(blocks, TextBlock("["+head+"]\n"+b.ToolResultContent))
+			default:
+				blocks = append(blocks, b)
+			}
+		}
+		m.Content = blocks
+		out[i] = m
+	}
+	return out
+}
+
 // SendableToolInput is a tool call's arguments as they go back to a model in
 // the history: as they are when they are a JSON object, and "{}" otherwise.
 //
