@@ -3062,9 +3062,12 @@ The model can open SSH connections and work in them, and you can work in the sam
 |---|---|
 | Typing, Enter, Tab, Escape, arrows, Ctrl+letter | Go to the shell. Escape does not stop the turn, Tab does not change the agent, and Ctrl+F does not open find, while the terminal has the keys. |
 | Korean and other input methods | The composed text is sent when the input method finishes it. |
-| Copy | Cmd+C on macOS; Ctrl+C or Ctrl+Shift+C elsewhere, while text in the terminal is selected. Without a selection, Ctrl+C is the interrupt. |
-| Paste | Cmd+V on macOS; Ctrl+Shift+V or Shift+Insert elsewhere. Sent as a bracketed paste when the shell asked for one. Ctrl+V alone goes to the shell. |
+| Copy | Selecting text copies it, as a terminal does: a drag, a double click (a word) or a triple click (a line), and "Copied" shows beside the status. Cmd+C on macOS, and Ctrl+C, Ctrl+Shift+C or Ctrl+Insert elsewhere, copy the selection as well. Without a selection, Ctrl+C is the interrupt. Each row's trailing blanks, and empty rows at the end, are left out. |
+| Paste | Cmd+V on macOS; Ctrl+Shift+V or Shift+Insert elsewhere; a middle click; the Paste button beside Hold; the right-click menu. Sent as a bracketed paste when the shell asked for one. Ctrl+V alone goes to the shell. |
+| Right-click | A menu with Copy (while text is selected) and Paste. |
 | Cmd shortcuts, Ctrl+plus and Ctrl+minus | The window's. |
+
+Copy and paste use the system clipboard. In the desktop window the window reads and writes it itself, for its own pages only: a page of any other site the window came to show cannot. In a browser it is the browser's clipboard, and the browser may ask once before the page reads it (the Paste button, the menu, a middle click; the paste shortcut is the browser's own paste and asks nothing).
 
 The terminal takes the size of the smallest panel showing it, so no window cuts off what another shows. A hidden panel does not count. Output already on the screen is not reflowed when the size changes.
 

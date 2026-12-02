@@ -41,8 +41,8 @@ Project rules for agents working in this repo.
   the attempt's log, and a force-cancelled attempt may keep none at all.
   The 44-minute hang above is still undiagnosed for exactly this reason.
 * What it runs, and why each is in it rather than left to memory:
-  * `go test ./... -race -parallel 8 -count=1 -timeout 20m` — 3,586 tests
-    and 1,661 subtests over 36 packages, two of the tests skipped on macOS.
+  * `go test ./... -race -parallel 8 -count=1 -timeout 20m` — 3,591 tests
+    and 1,663 subtests over 36 packages, two of the tests skipped on macOS.
     The same suite runs a second time without `-race`
     (`go test ./... -count=1 -timeout 20m`), because a test whose timing
     only holds at race-detector speed passes the race lane and fails for
@@ -55,10 +55,10 @@ Project rules for agents working in this repo.
     Measured: `-parallel 1` 10s, `-parallel 8` 9s, `-p 1` 61s.
   * `go vet ./...`, `go build -tags gui ./...`, and
     `go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m`
-    (33 tests, CGo). 26 of the 33 are behind the `gui` tag, and only this
+    (36 tests, CGo). 29 of the 36 are behind the `gui` tag, and only this
     check compiles them. The 7 in `chrome_test.go` and `logo_test.go` are
     untagged on purpose, so the race lane runs them too. The gate runs all
-    33 on macOS, and `gui-windows.yml` runs 31 of them on Windows: the 2 in
+    36 on macOS, and `gui-windows.yml` runs 34 of them on Windows: the 2 in
     `newwindow_other_test.go` test the macOS and Linux link path. Both
     cross-builds run too: `GOOS=windows GOARCH=amd64` and `CGO_ENABLED=0
     GOOS=linux GOARCH=amd64`. Windows and Linux are release targets built
@@ -69,7 +69,7 @@ Project rules for agents working in this repo.
     that is no longer reported. The "written, tested, never called" shape
     has shipped twice (v0.55.0, v0.57.0); `-test=false` is what makes it
     visible, at the cost of listing the functions only tests call.
-  * The Web UI suite (1,296 tests in 111 files, deliberately also run by
+  * The Web UI suite (1,302 tests in 111 files, deliberately also run by
     `TestWebUI`, which skips itself when node is absent), the doc-link
     checker, `gofmt`, and `git diff --check HEAD` — `HEAD` because the bare form
     compares against the index and so inspects nothing once changes are

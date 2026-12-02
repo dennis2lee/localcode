@@ -7,12 +7,19 @@
 //   ax drag <x1> <y1> <x2> <y2>   press at the first point, move in steps, release at the second
 //   ax front <pid>           bring the app to the front
 //   ax place <pid> <x> <y>   move the app's first window there
+//   ax rclick <x> <y>        a right click at a point
+//   ax mclick <x> <y>        a middle click at a point
+//   ax key <code> [cmd] [shift] [ctrl] [alt]   a key press, by virtual key code
+//   ax menu <pid> <menu> <item>   press a menu bar item (Edit, Copy)
+//   ax menuitems <pid>       the titles of the menu items now shown (a context menu)
+//   ax input <id>            enable and select an input source, and print the one now selected
 //
 // Exit status 3 is the runner refusing what this needs (no Accessibility
 // trust, events that do not arrive): an infrastructure failure, never a
 // pass.
 import AppKit
 import ApplicationServices
+import Carbon
 import Foundation
 
 func fail(_ code: Int32, _ msg: String) -> Never {
@@ -28,6 +35,40 @@ func post(_ type: CGEventType, _ p: CGPoint) {
 }
 
 func cursor() -> CGPoint { CGEvent(source: nil)?.location ?? .zero }
+
+func postRight(_ type: CGEventType, _ p: CGPoint) {
+  guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .right) else {
+    fail(3, "infrastructure: no mouse event could be made")
+  }
+  e.post(tap: .cghidEventTap)
+}
+
+func postMiddle(_ type: CGEventType, _ p: CGPoint) {
+  guard let e = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: .center) else {
+    fail(3, "infrastructure: no mouse event could be made")
+  }
+  e.post(tap: .cghidEventTap)
+}
+
+func children(_ el: AXUIElement) -> [AXUIElement] {
+  var kids: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &kids) == .success,
+        let arr = kids as? [AXUIElement] else { return [] }
+  return arr
+}
+
+func role(_ el: AXUIElement) -> String { string(el, kAXRoleAttribute) ?? "" }
+
+// menuItems lists the titles of every menu item under el that is shown.
+func menuItems(_ el: AXUIElement, _ depth: Int, _ out: inout [String]) {
+  if depth > 40 { return }
+  if role(el) == kAXMenuItemRole, let t = string(el, kAXTitleAttribute), !t.isEmpty {
+    var en: CFTypeRef?
+    let enabled = AXUIElementCopyAttributeValue(el, kAXEnabledAttribute as CFString, &en) == .success && (en as? Bool ?? false)
+    out.append(enabled ? t : "(\(t))")
+  }
+  for k in children(el) where role(k) != kAXMenuBarRole { menuItems(k, depth + 1, &out) }
+}
 
 func string(_ el: AXUIElement, _ attr: String) -> String? {
   var v: CFTypeRef?
@@ -141,6 +182,95 @@ case "front":
   }
   app.activate()
   usleep(500_000)
+case "rclick":
+  guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else { fail(2, "usage: ax rclick x y") }
+  let p = CGPoint(x: x, y: y)
+  post(.mouseMoved, p)
+  usleep(200_000)
+  postRight(.rightMouseDown, p)
+  usleep(80_000)
+  postRight(.rightMouseUp, p)
+case "mclick":
+  guard args.count == 4, let x = Double(args[2]), let y = Double(args[3]) else { fail(2, "usage: ax mclick x y") }
+  let p = CGPoint(x: x, y: y)
+  post(.mouseMoved, p)
+  usleep(200_000)
+  postMiddle(.otherMouseDown, p)
+  usleep(80_000)
+  postMiddle(.otherMouseUp, p)
+case "key":
+  guard args.count >= 3, let code = UInt16(args[2]) else { fail(2, "usage: ax key <code> [cmd] [shift] [ctrl] [alt]") }
+  var flags: CGEventFlags = []
+  for m in args.dropFirst(3) {
+    switch m {
+    case "cmd": flags.insert(.maskCommand)
+    case "shift": flags.insert(.maskShift)
+    case "ctrl": flags.insert(.maskControl)
+    case "alt": flags.insert(.maskAlternate)
+    default: fail(2, "unknown modifier \(m)")
+    }
+  }
+  guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+        let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
+    fail(3, "infrastructure: no key event could be made")
+  }
+  down.flags = flags
+  up.flags = flags
+  down.post(tap: .cghidEventTap)
+  usleep(60_000)
+  up.post(tap: .cghidEventTap)
+case "menu":
+  guard args.count == 5, let pid = Int32(args[2]) else { fail(2, "usage: ax menu <pid> <menu> <item>") }
+  let app = AXUIElementCreateApplication(pid)
+  var bar: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &bar) == .success else {
+    fail(1, "the app has no menu bar")
+  }
+  for top in children(bar as! AXUIElement) where string(top, kAXTitleAttribute) == args[3] {
+    for menu in children(top) {
+      for item in children(menu) where string(item, kAXTitleAttribute) == args[4] {
+        let r = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        if r == .success { exit(0) }
+        fail(1, "pressing \(args[3]) > \(args[4]) failed: \(r.rawValue)")
+      }
+    }
+  }
+  fail(1, "no menu item \(args[3]) > \(args[4])")
+case "input":
+  guard args.count == 3 else { fail(2, "usage: ax input <input source id>") }
+  // An input mode (Korean 2-Set) is selectable only once its input method
+  // (com.apple.inputmethod.Korean) is enabled: both are enabled, and the
+  // list is read again after, before the mode is selected.
+  func source(_ id: String) -> TISInputSource? {
+    let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+    let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]
+    return list?.first
+  }
+  let parts = args[2].split(separator: ".")
+  if parts.count > 1, let parent = source(parts.dropLast().joined(separator: ".")) {
+    let e = TISEnableInputSource(parent)
+    print("enabled \(parts.dropLast().joined(separator: ".")): \(e)")
+  }
+  guard let first = source(args[2]) else { fail(1, "no input source \(args[2]) on this machine") }
+  print("enabled \(args[2]): \(TISEnableInputSource(first))")
+  usleep(500_000)
+  guard let src = source(args[2]) else { fail(1, "\(args[2]) went away") }
+  var r = TISSelectInputSource(src)
+  for _ in 0..<10 where r != noErr {
+    usleep(300_000)
+    r = TISSelectInputSource(src)
+  }
+  if r != noErr { fail(1, "selecting \(args[2]) failed: \(r)") }
+  usleep(500_000)
+  let cur = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+  if let p = TISGetInputSourceProperty(cur, kTISPropertyInputSourceID) {
+    print(Unmanaged<CFString>.fromOpaque(p).takeUnretainedValue() as String)
+  }
+case "menuitems":
+  guard args.count == 3, let pid = Int32(args[2]) else { fail(2, "usage: ax menuitems <pid>") }
+  var out: [String] = []
+  menuItems(AXUIElementCreateApplication(pid), 0, &out)
+  print(out.joined(separator: "|"))
 default:
   fail(2, "unknown command \(args[1])")
 }

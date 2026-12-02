@@ -114,9 +114,23 @@ test('keys: text from input, keys from keydown, the window keeps its own', async
   assert.equal(keyAction(k('Escape'), false).kind, 'key');
   assert.equal(keyAction(k('Tab'), false).kind, 'key');
   assert.deepEqual(plain(keyAction(k('c', { ctrlKey: true }), false).key), { key: 'c', ctrl: true, alt: false, shift: false });
-  assert.equal(keyAction(k('c', { ctrlKey: true }), false, true).kind, 'pass', 'Ctrl+C with a selection copies');
-  assert.equal(keyAction(k('C', { ctrlKey: true, shiftKey: true }), false).kind, 'pass');
-  assert.equal(keyAction(k('v', { metaKey: true }), true).kind, 'pass', 'Cmd belongs to the window');
+  assert.equal(keyAction(k('c', { ctrlKey: true }), false, true).kind, 'copy', 'Ctrl+C with a selection copies');
+  assert.equal(keyAction(k('C', { ctrlKey: true, shiftKey: true }), false).kind, 'copy');
+  assert.equal(keyAction(k('Insert', { ctrlKey: true }), false, true).kind, 'copy');
+  assert.equal(keyAction(k('c', { metaKey: true }), true, true).kind, 'copy', 'Cmd+C with a selection copies');
+  assert.equal(keyAction(k('c', { metaKey: true }), true, false).kind, 'pass', 'Cmd+C with nothing selected is the window\'s');
+  assert.equal(keyAction(k('v', { metaKey: true }), true).kind, 'paste');
+  assert.equal(keyAction(k('V', { ctrlKey: true, shiftKey: true }), false).kind, 'paste');
+  assert.equal(keyAction(k('Insert', { shiftKey: true }), false).kind, 'paste');
+  assert.equal(keyAction(k('v', { ctrlKey: true }), false).kind, 'key', 'Ctrl+V on its own is the shell\'s');
+  assert.equal(keyAction(k('w', { metaKey: true }), true).kind, 'pass', 'other Cmd keys belong to the window');
+  // The Korean input source: the key types a jamo, and can come as an
+  // input method's key. Where it is on the keyboard decides.
+  assert.equal(keyAction(k('ㅍ', { metaKey: true, code: 'KeyV' }), true).kind, 'paste');
+  assert.equal(keyAction(k('ㅊ', { metaKey: true, code: 'KeyC' }), true, true).kind, 'copy');
+  assert.equal(keyAction(k('Process', { metaKey: true, code: 'KeyV', keyCode: 229 }), true).kind, 'paste');
+  assert.equal(keyAction(k('ㅍ', { ctrlKey: true, shiftKey: true, code: 'KeyV' }), false).kind, 'paste');
+  assert.equal(keyAction(k('ㅍ', { code: 'KeyV', isComposing: true }), true).kind, 'ime', 'without Cmd it is the input method\'s');
   assert.equal(keyAction(k('=', { ctrlKey: true }), false).kind, 'pass', 'zoom');
   assert.equal(keyAction(k('ㅎ', { isComposing: true }), false).kind, 'ime');
   assert.equal(keyAction(k('Process', { keyCode: 229 }), false).kind, 'ime');
@@ -433,4 +447,132 @@ test('a restored terminal says so on its status line', async () => {
     if (want) assert.match(status, want, JSON.stringify(extra));
     if (not) assert.doesNotMatch(status, not, JSON.stringify(extra));
   }
+});
+
+// Copy and paste go through the system clipboard: the desktop window's
+// own (lcClipboardRead and lcClipboardWrite, with the token the window
+// gives its own pages), or the browser's. The clipboard and the selection
+// here are fakes of the test's: nothing touches the real ones.
+function clipboard(start = '', token = 'tok') {
+  const clip = { text: start, writes: [], reads: 0, selection: null };
+  clip.globals = {
+    lcClipboardToken: token,
+    lcClipboardRead: async (t) => {
+      if (t !== 'tok') throw new Error('refused');
+      clip.reads += 1;
+      return clip.text;
+    },
+    lcClipboardWrite: async (t, text) => {
+      if (t !== 'tok') throw new Error('refused');
+      clip.writes.push(text);
+      clip.text = text;
+    },
+    getSelection: () => clip.selection || { isCollapsed: true, toString: () => '' },
+  };
+  // select makes the selection text in node.
+  clip.select = (node, text) => {
+    clip.selection = { isCollapsed: false, anchorNode: node, focusNode: node, toString: () => text };
+  };
+  return clip;
+}
+
+const inputs = (app) => app.callsTo('POST', /\/ssh\/t1\/input$/).map((c) => c.body);
+const pasteKey = (mac) => (mac
+  ? { key: 'v', metaKey: true, stopPropagation() {} }
+  : { key: 'V', ctrlKey: true, shiftKey: true, stopPropagation() {} });
+
+test('copied text drops each row\'s trailing blanks and the empty rows at the end', async () => {
+  const app = await load({ routes: settingsWith({ ssh: true }) });
+  const { copiedText } = app.internals;
+  assert.equal(copiedText('$ ls   \r\nfile one  \n\n\n'), '$ ls\nfile one');
+  assert.equal(copiedText('한글 \u00a0'), '한글');
+  assert.equal(copiedText(''), '');
+});
+
+test('a selection in the terminal is copied as the mouse lets go, and the copy shortcut copies it', async () => {
+  const clip = clipboard();
+  const app = await withTerminal({}, { globals: clip.globals });
+  const mac = app.internals.terminalIsMac();
+  const lines = app.el('ssh-lines');
+  clip.select(app.el('ssh-lines'), 'COPY-ME   \n');
+  lines.fire('mouseup', { button: 0 });
+  await settle();
+  assert.deepEqual(clip.writes, ['COPY-ME']);
+  assert.equal(app.el('ssh-flash').hidden, false, 'nothing says it was copied');
+  assert.equal(app.el('ssh-flash').textContent, 'Copied');
+  const key = app.el('ssh-term').fire('keydown', mac ? { key: 'c', metaKey: true, stopPropagation() {} } : { key: 'C', ctrlKey: true, shiftKey: true, stopPropagation() {} });
+  await settle();
+  assert.equal(key.defaultPrevented, true);
+  assert.deepEqual(clip.writes, ['COPY-ME', 'COPY-ME']);
+  // Neither goes to the shell.
+  assert.deepEqual(inputs(app), []);
+  // A selection outside the terminal is not the terminal's to copy.
+  clip.select(app.el('ssh-status'), 'not mine');
+  lines.fire('mouseup', { button: 0 });
+  await settle();
+  assert.deepEqual(clip.writes, ['COPY-ME', 'COPY-ME']);
+});
+
+test('paste sends the clipboard to the shell: the shortcut, the Paste button, and a middle click', async () => {
+  const clip = clipboard('echo pasted');
+  const app = await withTerminal({}, { globals: clip.globals });
+  const key = app.el('ssh-input').fire('keydown', pasteKey(app.internals.terminalIsMac()));
+  await settle();
+  assert.equal(key.defaultPrevented, true, 'the engine\'s own paste ran as well');
+  app.el('ssh-paste').click();
+  await settle();
+  app.el('ssh-lines').fire('auxclick', { button: 1 });
+  await settle();
+  assert.equal(clip.reads, 3);
+  assert.deepEqual(inputs(app), [{ paste: 'echo pasted' }, { paste: 'echo pasted' }, { paste: 'echo pasted' }]);
+});
+
+test('without the window\'s clipboard, the paste shortcut is left to the browser, from the typing box', async () => {
+  const app = await withTerminal();
+  const key = app.el('ssh-term').fire('keydown', pasteKey(app.internals.terminalIsMac()));
+  await settle();
+  assert.equal(key.defaultPrevented, false, 'the browser\'s paste was stopped');
+  assert.equal(app.doc.activeElement, app.el('ssh-input'), 'the paste would not land in the typing box');
+  app.el('ssh-term').fire('paste', { clipboardData: { getData: () => 'from the browser' } });
+  await settle();
+  assert.deepEqual(inputs(app), [{ paste: 'from the browser' }]);
+});
+
+test('without the token the window gives its own pages, its clipboard is not used', async () => {
+  const clip = clipboard('secret', '');
+  const app = await withTerminal({}, { globals: clip.globals });
+  app.el('ssh-paste').click();
+  await settle();
+  assert.equal(clip.reads, 0);
+});
+
+test('the right-click menu copies what is selected and pastes the clipboard', async () => {
+  const clip = clipboard('echo from menu');
+  const app = await withTerminal({}, { globals: clip.globals });
+  clip.select(app.el('ssh-lines'), 'picked text');
+  const menuEvent = app.el('ssh-term').fire('contextmenu', { clientX: 20, clientY: 30 });
+  assert.equal(menuEvent.defaultPrevented, true, 'the engine\'s own menu opened');
+  let menu = app.doc.body.querySelector('.term-menu');
+  assert.ok(menu, 'no menu');
+  let items = menu.querySelectorAll('.term-menu-item');
+  assert.equal(items[0].textContent, 'Copy');
+  assert.equal(items[0].disabled, false);
+  assert.equal(items[1].textContent, 'Paste');
+  // The right click took the selection away, as it did in the macOS
+  // window: what the menu copies is what was selected as it opened.
+  clip.selection = null;
+  items[0].click();
+  await settle();
+  assert.deepEqual(clip.writes, ['picked text']);
+  assert.equal(app.doc.body.querySelector('.term-menu'), null, 'the menu stayed open');
+  // Nothing selected: Copy is there and cannot be pressed.
+  clip.selection = null;
+  app.el('ssh-term').fire('contextmenu', { clientX: 20, clientY: 30 });
+  menu = app.doc.body.querySelector('.term-menu');
+  items = menu.querySelectorAll('.term-menu-item');
+  assert.equal(items[0].disabled, true);
+  items[1].click();
+  await settle();
+  // What Copy put there.
+  assert.deepEqual(inputs(app), [{ paste: 'picked text' }]);
 });

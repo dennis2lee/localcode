@@ -144,11 +144,23 @@ func newRestoreKeeper[T any](dir string, snapshot func() map[string]T, restore f
 // start takes what no running daemon holds, keeps this daemon's own from
 // now on when on, and, given the daemon this one replaced, takes its
 // files as it releases them.
+//
+// The take, turning it on and the first write are one hold of mu: a
+// release that comes first leaves the files on disk (nothing is taken),
+// and one that comes after writes down what was taken. Split, a stop
+// while the daemon started removed the files and wrote nothing back.
 func (k *restoreKeeper[T]) start(on bool, predecessor int) {
 	k.mu.Lock()
+	if k.released {
+		k.mu.Unlock()
+		return
+	}
 	k.take(k.free)
+	k.enabled = on
+	if on {
+		k.sync(false)
+	}
 	k.mu.Unlock()
-	k.setEnabled(on)
 	go k.loop()
 	if predecessor > 0 && predecessor != k.pid {
 		go k.watch(predecessor)
@@ -226,7 +238,10 @@ func (k *restoreKeeper[T]) take(want func(restoreOwner) bool) {
 		name := e.Name()
 		path := filepath.Join(k.dir, name)
 		if m := restoreMarkerName.FindStringSubmatch(name); m != nil {
-			if pid, _ := strconv.Atoi(m[1]); pid != k.pid && !pidAlive(pid) {
+			// This process's own is from before an exec: this daemon has
+			// released nothing yet, and left there, the next update's
+			// successor would stop watching at it before the drain.
+			if pid, _ := strconv.Atoi(m[1]); pid == k.pid || !pidAlive(pid) {
 				_ = os.Remove(path)
 			}
 			continue
@@ -425,7 +440,10 @@ func writeFileAtomic(path string, data []byte) error {
 // none.
 func (d *Daemon) StartRestore(predecessor int) {
 	d.restoreMu.Lock()
-	if d.restoreStarted {
+	if d.restoreStarted || d.restoreReleased {
+		// Started, or stopped already: a window closed while the daemon
+		// behind it was still starting takes nothing it would not write
+		// back.
 		d.restoreMu.Unlock()
 		return
 	}
@@ -455,6 +473,7 @@ func (d *Daemon) StartRestore(predecessor int) {
 // keeping never began.
 func (d *Daemon) ReleaseRestore() {
 	d.restoreMu.Lock()
+	d.restoreReleased = true
 	ssh, tabs := d.sshKeeper, d.browserKeeper
 	d.restoreMu.Unlock()
 	if ssh != nil {
@@ -526,7 +545,10 @@ func (d *Daemon) browserRestorable() map[string]browser.SavedTabs {
 	defer d.browserPendingMu.Unlock()
 	for conv, st := range d.browserPending {
 		if !on || !d.restorable(conv) {
+			// Dropped as dropBrowserPending drops them: an open under way
+			// takes nothing more off what is queued after.
 			delete(d.browserPending, conv)
+			d.browserGen++
 			continue
 		}
 		out[conv] = mergeTabs(out[conv], st)

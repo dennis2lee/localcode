@@ -13,6 +13,7 @@
 package gui
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -85,6 +86,23 @@ func Launch(title string, start func(progress func(string), setVersion func(stri
 	// a GUI feature, shown beside the conversation it works for. Not
 	// lcWindowCommand, which a window that keeps its OS frame never binds.
 	w.Init("window.lcGUI = true;")
+	// The system clipboard for the terminal panels, for the window's own
+	// pages only: see clipboard.go.
+	clipToken := newClipboardToken()
+	if clipboardAvailable {
+		w.Bind("lcClipboardRead", func(token string) (string, error) {
+			if !clipboardAllowed(clipToken, token) {
+				return "", errors.New("refused")
+			}
+			return clipboardRead()
+		})
+		w.Bind("lcClipboardWrite", func(token, text string) error {
+			if !clipboardAllowed(clipToken, token) {
+				return errors.New("refused")
+			}
+			return clipboardWrite(text)
+		})
+	}
 
 	// Written by the start goroutine, read after Run returns — the window
 	// closing is what synchronizes them, since Run does not return until
@@ -144,7 +162,13 @@ func Launch(title string, start func(progress func(string), setVersion func(stri
 		}
 		rememberPort(ln.Addr().String())
 		go func() { _ = http.Serve(ln, handler) }()
-		w.Dispatch(func() { w.Navigate("http://" + ln.Addr().String()) })
+		origin := "http://" + ln.Addr().String()
+		w.Dispatch(func() {
+			if clipboardAvailable {
+				w.Init(clipboardInit(origin, clipToken))
+			}
+			w.Navigate(origin)
+		})
 	}()
 
 	// The window size is applied from inside the message loop, not before

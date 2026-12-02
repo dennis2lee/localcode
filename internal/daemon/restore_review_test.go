@@ -53,6 +53,7 @@ func (s *stringKeeper) count() int {
 }
 
 func TestTwoStartsAtOnceRestoreEachFileOnce(t *testing.T) {
+	live := liveProcess(t)
 	for trial := 0; trial < 20; trial++ {
 		dir := filepath.Join(t.TempDir(), "restore")
 		gone := goneProcess(t)
@@ -66,6 +67,10 @@ func TestTwoStartsAtOnceRestoreEachFileOnce(t *testing.T) {
 		var a, b stringKeeper
 		ka := newRestoreKeeper(dir, a.snapshot, a.restore)
 		kb := newRestoreKeeper(dir, b.snapshot, b.restore)
+		// Two daemons are two processes. Two keepers of one process are
+		// one daemon before and after an exec, whose claims the later one
+		// takes over: the second is given a process of its own.
+		kb.pid = live
 		var wg sync.WaitGroup
 		for _, k := range []*restoreKeeper[string]{ka, kb} {
 			wg.Add(1)

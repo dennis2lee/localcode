@@ -1098,6 +1098,21 @@ main:has(> #ps-panel:not([hidden]):not(.collapsed)) > :is(#left-panel, #right-pa
   font-family: var(--f-mono); font-size: var(--t-code); color: transparent; background: transparent;
 }
 .ssh-w { display: inline-block; width: 2ch; text-align: center; }
+/* "Copied", for a moment beside the status line. */
+.ssh-flash { color: var(--ok); font-size: var(--t-fine); }
+.ssh-flash[hidden] { display: none; }
+/* The terminal's right-click menu: Copy and Paste. */
+.term-menu {
+  position: fixed; z-index: 30; display: flex; flex-direction: column; min-width: 120px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-ctl);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.term-menu-item {
+  text-align: left; padding: 4px 10px; background: transparent; border: 0; border-radius: var(--r-ctl);
+  color: var(--text); font: inherit; font-size: var(--t-ui); cursor: pointer;
+}
+.term-menu-item:hover:not([disabled]), .term-menu-item:focus-visible { background: var(--raised); outline: none; }
+.term-menu-item[disabled] { color: var(--faint); cursor: default; }
 .ssh-bold { font-weight: 700; }
 .ssh-faint { opacity: 0.6; }
 .ssh-italic { font-style: italic; }

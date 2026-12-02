@@ -372,6 +372,11 @@ func boundNames(t *testing.T) map[string]string {
 // window puts on every page, not a function it binds: the page reads it.
 var initAssign = regexp.MustCompile(`window\.(lc[A-Z]\w*)\s*=`)
 
+// initDefine is a value an Init script defines on window rather than
+// assigns, as clipboardInit defines the clipboard's token: in a string
+// the package builds its Init scripts from.
+var initDefine = regexp.MustCompile(`Object\.defineProperty\(window, "(lc[A-Z]\w*)"`)
+
 func initValues(t *testing.T) map[string]string {
 	t.Helper()
 	files, err := filepath.Glob("*.go")
@@ -388,6 +393,13 @@ func initValues(t *testing.T) map[string]string {
 			t.Fatalf("parse %s: %v", f, err)
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if js, err := strconv.Unquote(lit.Value); err == nil {
+					for _, m := range initDefine.FindAllStringSubmatch(js, -1) {
+						set[m[1]] = f
+					}
+				}
+			}
 			call, ok := n.(*ast.CallExpr)
 			if !ok || len(call.Args) != 1 {
 				return true

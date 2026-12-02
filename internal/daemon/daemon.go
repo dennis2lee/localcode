@@ -54,6 +54,7 @@ type Daemon struct {
 	BrowserRestoreDir string
 	restoreMu         sync.Mutex
 	restoreStarted    bool
+	restoreReleased   bool
 	sshKeeper         *restoreKeeper[sshterm.SavedConv]
 	browserKeeper     *restoreKeeper[browser.SavedTabs]
 	// browserPending is each conversation's tabs taken from a restart and

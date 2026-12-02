@@ -1,7 +1,8 @@
 # The desktop window on macOS with a real mouse (docs/IMPROVEMENTS.md item
-# 64): a link in the model's reply opens in the system browser, and a card
-# and a group are dragged to new places, through the Accessibility API and
-# posted mouse events (test/gui-macos-e2e). A runner that does not allow
+# 64): a link in the model's reply opens in the system browser, a card and
+# a group are dragged to new places, and text is copied out of and pasted
+# into the SSH panel, through the Accessibility API and posted mouse and
+# key events (test/gui-macos-e2e). A runner that does not allow
 # those fails the run with exit status 3 rather than passing it.
 #
 # By hand while it is shown to be stable (gh workflow run
@@ -41,3 +42,23 @@ jobs:
         with:
           name: gui-macos-e2e
           path: ${{ runner.temp }}/gui-macos-e2e/out
+
+  # Copy and paste in the SSH panel, out of the terminal and into it, with
+  # a real mouse and real keys, against an sshd of the run's own.
+  ssh-clipboard:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - name: Copy and paste in the SSH panel
+        timeout-minutes: 15
+        shell: bash
+        run: bash test/gui-macos-e2e/ssh.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-macos-ssh
+          path: ${{ runner.temp }}/gui-macos-ssh/out

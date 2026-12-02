@@ -75,3 +75,24 @@ func TestEditMenuIsANoOpOffMacOS(t *testing.T) {
 		t.Error("editmenu_other.go no longer defines installEditMenu as a no-op")
 	}
 }
+
+// Edit is a menu of its own on the bar. The first item of a main menu is
+// the application menu, and an Edit item put first was drawn as the
+// program's own menu, with no Edit on the bar (seen in the window on a
+// macOS runner, test/gui-macos-e2e/ssh.sh).
+func TestEditIsNotTheFirstItemOfANewMainMenu(t *testing.T) {
+	src, err := os.ReadFile("editmenu_darwin.go")
+	if err != nil {
+		t.Fatalf("read editmenu_darwin.go: %v", err)
+	}
+	body := string(src)
+	created := strings.Index(body, "main = [[[NSMenu alloc] init] autorelease];")
+	appItem := strings.Index(body, "[main addItem:appItem];")
+	edit := strings.Index(body, "[main addItem:editItem];")
+	if created < 0 || appItem < created || edit < appItem {
+		t.Fatalf("a new main menu does not get an application menu before Edit (at %d, %d, %d)", created, appItem, edit)
+	}
+	if strings.Contains(body, "terminate:") {
+		t.Fatal("the menu has a Quit: Cmd+Q would end the program without its stop")
+	}
+}

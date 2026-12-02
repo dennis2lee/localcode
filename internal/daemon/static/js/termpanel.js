@@ -25,6 +25,7 @@ import { session } from './state.js';
 import { api } from './api.js';
 import { zoomKey } from './zoom.js';
 import { expandPanel } from './resize.js';
+import { clipboardRead, clipboardWrite, copiedText, nativeClipboard } from './clipboard.js';
 
 // clear removes a node's children, keeping keep.
 function clear(node, keep = null) {
@@ -98,24 +99,42 @@ function rowEl(line) {
 
 // keyAction is what a key pressed in the terminal does:
 //   ime    an input method is composing; its text comes as input.
-//   pass   the window's own (zoom, Cmd shortcuts, copy, paste); left alone.
+//   pass   the window's own (zoom, Cmd shortcuts); left alone.
+//   copy   the terminal's selected text to the clipboard.
+//   paste  the clipboard's text to the shell.
 //   text   a character; the input event brings it.
 //   ignore a modifier on its own.
 //   key    a key for the shell, sent as {key, ctrl, alt, shift}.
 //
-// Copy is the window's while text is selected in the terminal: Cmd+C on
-// macOS, Ctrl+C or Ctrl+Shift+C elsewhere. Without a selection Ctrl+C is
-// the interrupt. Paste is the paste event's: Cmd+V, Ctrl+Shift+V,
-// Shift+Insert. Ctrl+V on its own goes to the shell.
+// Copy is Cmd+C on macOS, and Ctrl+C, Ctrl+Shift+C or Ctrl+Insert
+// elsewhere, while text in the terminal is selected; without a selection
+// Ctrl+C is the interrupt. Paste is Cmd+V, Ctrl+Shift+V or Shift+Insert.
+// Ctrl+V on its own goes to the shell. Both are the panel's own, through
+// the system clipboard (clipboard.js), rather than the engine's editing
+// commands, which in the macOS window did not reach the terminal.
 export function keyAction(e, mac = isMac(), selected = false) {
-  if (e.isComposing || e.keyCode === 229) return { kind: 'ime' };
-  if (zoomKey(e) !== null) return { kind: 'pass' };
+  // The copy and paste keys are read by where they are on the keyboard
+  // (e.code) as well as by what they type, and before an input method's
+  // claim: with the Korean input source on, Cmd+V types "ㅍ" and can come
+  // as an input method's key (keyCode 229), and was then neither a copy
+  // nor a paste.
   const k = typeof e.key === 'string' ? e.key : '';
   const lower = k.toLowerCase();
+  const code = typeof e.code === 'string' ? e.code : '';
+  const isC = lower === 'c' || code === 'KeyC';
+  const isV = lower === 'v' || code === 'KeyV';
+  const isIns = k === 'Insert' || code === 'Insert';
+  if (mac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    if (isC && selected) return { kind: 'copy' };
+    if (isV) return { kind: 'paste' };
+  }
+  if (!mac && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && isC) return { kind: 'copy' };
+  if (!mac && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && isV) return { kind: 'paste' };
+  if (!mac && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && (isC || isIns) && selected) return { kind: 'copy' };
+  if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && isIns) return { kind: 'paste' };
+  if (e.isComposing || e.keyCode === 229) return { kind: 'ime' };
+  if (zoomKey(e) !== null) return { kind: 'pass' };
   if (e.metaKey) return { kind: 'pass' };
-  if (!mac && e.ctrlKey && e.shiftKey && !e.altKey && (lower === 'c' || lower === 'v')) return { kind: 'pass' };
-  if (!mac && e.ctrlKey && !e.shiftKey && !e.altKey && lower === 'c' && selected) return { kind: 'pass' };
-  if (e.shiftKey && k === 'Insert') return { kind: 'pass' };
   if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Dead', 'Unidentified', 'Process', 'Compose', ''].includes(k)) {
     return { kind: 'ignore' };
   }
@@ -260,6 +279,86 @@ export function createTerminalPanel(cfg) {
     if (!e) return;
     e.textContent = msg || '';
     e.hidden = !msg;
+  }
+
+  // flash says something beside the status for a moment: that text was
+  // copied.
+  let flashTimer = null;
+  function flash(msg) {
+    const f = el('flash');
+    if (!f) return;
+    f.textContent = msg;
+    f.hidden = false;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { f.hidden = true; }, 1500);
+  }
+
+  // openMenu shows the terminal's right-click menu at a point: Copy (only
+  // with text selected, which is read as the menu opens, before a click on
+  // it can move the selection) and Paste. Escape, a click anywhere else,
+  // or the window losing the focus closes it.
+  let menuEl = null;
+  function closeMenu() {
+    if (menuEl) menuEl.remove();
+    menuEl = null;
+  }
+  function openMenu(x, y, text, copy, paste) {
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'term-menu';
+    menu.setAttribute('role', 'menu');
+    const item = (label, name, enabled, act) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'term-menu-item';
+      b.setAttribute('role', 'menuitem');
+      b.setAttribute('aria-label', name);
+      b.textContent = label;
+      b.disabled = !enabled;
+      // Pressing it neither moves the focus nor the selection.
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => {
+        closeMenu();
+        act();
+      });
+      menu.appendChild(b);
+      return b;
+    };
+    item('Copy', 'Copy the selected text', !!text, copy);
+    item('Paste', 'Paste what is on the clipboard', true, paste);
+    menu.style.left = `${Math.max(0, x)}px`;
+    menu.style.top = `${Math.max(0, y)}px`;
+    document.body.appendChild(menu);
+    menuEl = menu;
+    // Kept inside the window.
+    const r = typeof menu.getBoundingClientRect === 'function' ? menu.getBoundingClientRect() : null;
+    if (r && typeof window !== 'undefined') {
+      if (r.right > window.innerWidth) menu.style.left = `${Math.max(0, window.innerWidth - r.width - 4)}px`;
+      if (r.bottom > window.innerHeight) menu.style.top = `${Math.max(0, window.innerHeight - r.height - 4)}px`;
+    }
+    const first = [...menu.children].find((b) => !b.disabled);
+    if (first) first.focus({ preventScroll: true });
+    const away = (e) => {
+      if (menuEl && (e.type !== 'mousedown' || !menuEl.contains(e.target))) {
+        closeMenu();
+      }
+      if (!menuEl) {
+        document.removeEventListener('mousedown', away, true);
+        document.removeEventListener('keydown', esc, true);
+        window.removeEventListener('blur', away);
+      }
+    };
+    const esc = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        closeMenu();
+        away(e);
+      }
+    };
+    document.addEventListener('mousedown', away, true);
+    document.addEventListener('keydown', esc, true);
+    window.addEventListener('blur', away);
   }
 
   // send queues what the person typed. One request at a time, in order: two
@@ -830,12 +929,71 @@ export function createTerminalPanel(cfg) {
       }
     });
 
-    const selected = () => {
+    // The terminal's selected text, as it is copied; '' when nothing in it
+    // is selected.
+    const selection = () => {
       const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null;
-      return !!sel && !sel.isCollapsed && String(sel).length > 0;
+      if (!sel || sel.isCollapsed || !String(sel)) return '';
+      const inside = (n) => !!n && (n === lines || (typeof lines.contains === 'function' && lines.contains(n)));
+      if (!inside(sel.anchorNode) || !inside(sel.focusNode)) return '';
+      return copiedText(String(sel));
+    };
+    const selected = () => selection() !== '';
+    // copySelection puts the selected text on the clipboard, and says so
+    // for a moment beside the status. Given text, that text: the
+    // right-click menu copies what was selected as it opened, since the
+    // right click itself can take the selection away (it did in the macOS
+    // window).
+    const copySelection = async (given) => {
+      const text = typeof given === 'string' ? given : selection();
+      if (!text) return;
+      try {
+        await clipboardWrite(text);
+        flash('Copied');
+      } catch (err) {
+        // A browser that will not write from here: the engine's own copy,
+        // which the copy listener below fills.
+        try {
+          if (document.execCommand && document.execCommand('copy')) {
+            flash('Copied');
+            return;
+          }
+        } catch (e2) {
+          // Said below.
+        }
+        showError(`Not copied: ${err.message || err}`);
+      }
+    };
+    // paste sends the clipboard's text to the shell, as a paste.
+    const paste = async () => {
+      input.focus({ preventScroll: true });
+      try {
+        const text = await clipboardRead();
+        if (text) send({ paste: text });
+      } catch (err) {
+        showError(`Could not read the clipboard: ${err.message || err}`);
+      }
     };
     const onKey = (e) => {
       const a = keyAction(e, isMac(), selected());
+      if (a.kind === 'copy') {
+        e.preventDefault();
+        e.stopPropagation();
+        copySelection();
+        return;
+      }
+      if (a.kind === 'paste') {
+        e.stopPropagation();
+        if (nativeClipboard()) {
+          e.preventDefault();
+          paste();
+          return;
+        }
+        // A browser's own paste, from the typing box: the paste listener
+        // below sends it, and the browser asks nobody.
+        if (e.target !== input) input.focus({ preventScroll: true });
+        return;
+      }
       if (a.kind === 'pass') return;
       // A key an input method is composing with is the input method's: not
       // sent, not prevented, and not the page's either (Escape there would
@@ -910,10 +1068,39 @@ export function createTerminalPanel(cfg) {
       e.preventDefault();
       if (text) send({ paste: text });
     });
-    // A click puts the keys in the terminal; a drag selects text to copy.
-    lines.addEventListener('mouseup', () => {
-      if (!selected()) input.focus({ preventScroll: true });
+    // A copy the engine makes (its Edit menu, its own right-click menu)
+    // takes the terminal's text as it is copied, not the cells as drawn.
+    term.addEventListener('copy', (e) => {
+      const text = selection();
+      if (!text || !e.clipboardData) return;
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
     });
+    // A click puts the keys in the terminal. A drag (or a double or triple
+    // click) selects text, and what is selected is copied at once, as a
+    // terminal copies it. A middle click pastes.
+    lines.addEventListener('mouseup', (e) => {
+      if (e.button !== 0) return;
+      if (selected()) copySelection();
+      else input.focus({ preventScroll: true });
+    });
+    lines.addEventListener('mousedown', (e) => {
+      // No autoscroll, and no paste of the system's own selection into the
+      // field under the pointer: the middle button's paste is the panel's.
+      if (e.button === 1) e.preventDefault();
+    });
+    lines.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      paste();
+    });
+    // The right-click menu: Copy, while text is selected, and Paste.
+    term.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const text = selection();
+      openMenu(e.clientX, e.clientY, text, () => copySelection(text), paste);
+    });
+    el('paste')?.addEventListener('click', () => paste());
     // Nothing in the terminal's box is larger than it: its lines scroll in a
     // box of their own. A scroll of the terminal's box is the engine
     // bringing something into view, and it moves the whole screen: put back

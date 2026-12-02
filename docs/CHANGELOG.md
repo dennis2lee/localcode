@@ -2,7 +2,7 @@
 
 ## v0.185.0
 
-SSH connections and browser tabs come back after a restart, and a background task's instructions read as markdown.
+SSH connections and browser tabs come back after a restart, the terminal panels copy and paste like a terminal, and a background task's instructions read as markdown.
 
 **Added**
 
@@ -13,8 +13,16 @@ SSH connections and browser tabs come back after a restart, and a background tas
 * The model told in `list` and `read` that a terminal was reconnected after a restart, as a new shell, and whether it got back to its directory; the SSH panel's status line says so too
 * `/update` with SSH connections open says they are opened again after the update
 * Web UI: a background task's instructions rendered as markdown, in a box with an always-drawn scrollbar, at most a third of the window
+* SSH and PowerShell panels: selected text copied as it is selected; Copy and Paste in a right-click menu; a middle click and a Paste button that paste; copied text without each row's trailing blanks
+* Desktop window: the terminal panels read and write the system clipboard themselves, for the window's own pages only
+
+**Fixed**
+
+* macOS window: the Edit menu on the menu bar, where its items had been drawn under the program's name, so Edit > Copy and Edit > Paste were not there to choose
 
 **Changed**
+
+* SSH and PowerShell panels: the copy and paste keys read by their place on the keyboard as well as by what they type
 
 * What a restart restores kept current in `~/.localcode/restore` while localcode runs, so a crash or a quit that runs nothing still leaves it
 * An update hands its SSH connections and browser tabs to the new version once its turns have finished

@@ -26,6 +26,14 @@ static void lcInstallEditMenu(void) {
   NSMenu *main = [app mainMenu];
   if (main == nil) {
     main = [[[NSMenu alloc] init] autorelease];
+    // The first item of a main menu is the application menu, whatever it
+    // holds: with Edit first, its items were drawn under the program's
+    // name and there was no Edit menu on the bar. An application menu of
+    // its own comes first. It holds no Quit: Cmd+Q would end the program
+    // without the stop that writes down what a restart brings back.
+    NSMenuItem *appItem = [[[NSMenuItem alloc] init] autorelease];
+    [appItem setSubmenu:[[[NSMenu alloc] initWithTitle:@""] autorelease]];
+    [main addItem:appItem];
     [app setMainMenu:main];
   }
   for (NSMenuItem *item in [main itemArray]) {
