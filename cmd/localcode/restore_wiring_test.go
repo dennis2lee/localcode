@@ -59,7 +59,8 @@ func TestTheCleanupReleasesBeforeClosing(t *testing.T) {
 	}
 	s := string(src)
 	release := strings.Index(s, "d.ReleaseRestore()")
-	for _, closing := range []string{"browserManager.Close()\n", `sshManager.CloseAll("localcode stopped", true)`} {
+	// No line ends in what is looked for: a checkout on Windows has CRLF.
+	for _, closing := range []string{"browserManager.Close()", `sshManager.CloseAll("localcode stopped", true)`} {
 		at := strings.Index(s, closing)
 		if release < 0 || at < 0 || release > at {
 			t.Errorf("ReleaseRestore at %d, %q at %d: the release must come first", release, closing, at)

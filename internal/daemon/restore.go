@@ -282,19 +282,19 @@ func (k *restoreKeeper[T]) take(want func(restoreOwner) bool) {
 // back.
 func (k *restoreKeeper[T]) takeOne(conv, base, path string, want func(restoreOwner) bool) {
 	taken := filepath.Join(k.dir, base+".json.taken."+strconv.Itoa(k.pid)+"."+k.token)
-	if err := os.Rename(path, taken); err != nil {
+	if err := renameHeld(path, taken); err != nil {
 		return
 	}
 	rec, err := k.read(taken)
 	if err == nil && !want(rec.Owner) {
 		if _, serr := os.Stat(path); errors.Is(serr, os.ErrNotExist) {
-			_ = os.Rename(taken, path)
+			_ = renameHeld(taken, path)
 		} else {
-			_ = os.Remove(taken)
+			_ = removeHeld(taken)
 		}
 		return
 	}
-	_ = os.Remove(taken)
+	_ = removeHeld(taken)
 	if err == nil {
 		k.restore(conv, rec.State)
 	}
@@ -349,7 +349,7 @@ func (k *restoreKeeper[T]) setEnabled(on bool) {
 		return
 	}
 	for conv := range k.written {
-		_ = os.Remove(k.own(conv))
+		_ = removeHeld(k.own(conv))
 	}
 	k.written = map[string][]byte{}
 }
@@ -405,7 +405,7 @@ func (k *restoreKeeper[T]) sync(released bool) {
 	}
 	for conv := range k.written {
 		if _, ok := snap[conv]; !ok {
-			_ = os.Remove(k.own(conv))
+			_ = removeHeld(k.own(conv))
 			delete(k.written, conv)
 		}
 	}
@@ -427,12 +427,38 @@ func writeFileAtomic(path string, data []byte) error {
 		werr = os.Chmod(name, 0o600)
 	}
 	if werr == nil {
-		werr = os.Rename(name, path)
+		werr = renameHeld(name, path)
 	}
 	if werr != nil {
 		_ = os.Remove(name)
 	}
 	return werr
+}
+
+// renameHeld and removeHeld are os.Rename and os.Remove, tried again for
+// a moment while the file is open elsewhere: on Windows a file another
+// process is reading cannot be renamed or removed (a sharing violation),
+// where elsewhere it can. Two daemons taking files at once each read
+// files the other was renaming, and both let go of the ones they met
+// that way: the files stayed for the next start (seen on the Windows
+// runner). A file that is not there is final at once.
+func renameHeld(from, to string) error {
+	return heldRetry(func() error { return os.Rename(from, to) })
+}
+
+func removeHeld(path string) error {
+	return heldRetry(func() error { return os.Remove(path) })
+}
+
+func heldRetry(op func() error) error {
+	var err error
+	for i := 0; i < 40; i++ {
+		if err = op(); err == nil || errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return err
 }
 
 // StartRestore takes and restores what no running daemon holds, and
