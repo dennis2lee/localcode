@@ -213,14 +213,18 @@ p="$(center "$ROW")"
 sleep 1
 shot "$IN-3-right-click-selection"
 "$AX" menuitems "$GUI_PID" > "$OUT/native-menu-$IN-selection.txt"
+# Escape only for a menu still open: once closed, Escape goes to the shell,
+# and readline takes it as the start of the next key, which mangled the
+# paste after it.
 if c="$(center "Copy the selected text")"; then
   "$AX" click $c
   sleep 1
+else
+  "$AX" key 53
+  sleep 0.5
 fi
 echo "pasteboard: $(clip drag-right)"
 check "[$IN] the right-click menu's Copy copies what is selected" "$(has drag-right)"
-"$AX" key 53
-sleep 0.5
 
 # In: what the shell runs makes a file, so what arrived is read off the
 # disk rather than off the screen.
@@ -264,11 +268,11 @@ shot "$IN-5-right-click-empty"
 "$AX" menuitems "$GUI_PID" > "$OUT/native-menu-$IN-empty.txt"
 if c="$(center "Paste what is on the clipboard")"; then
   "$AX" click $c
+else
+  "$AX" key 53
 fi
 enter
 check "[$IN] the right-click menu's Paste pastes into the shell" "$(pasted right-paste)"
-"$AX" key 53
-sleep 0.5
 
 echo "--- [$IN] in: a middle click"
 runs middle
