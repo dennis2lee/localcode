@@ -500,6 +500,9 @@ func (c *Config) merge(other *Config) {
 	if other.RDP != nil {
 		c.RDP = other.RDP
 	}
+	if other.Apps != nil {
+		c.Apps = other.Apps
+	}
 	if other.Translate != nil {
 		t := *other.Translate
 		c.Translate = &t

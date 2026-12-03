@@ -400,6 +400,12 @@ func SetRDPInFile(path string, enabled bool) error {
 	})
 }
 
+// SetAppsInFile writes the top-level "apps" key, leaving every other key
+// untouched.
+func SetAppsInFile(path string, enabled bool) error {
+	return setBoolInFile(path, "apps", enabled)
+}
+
 // SetPowerShellInFile writes the top-level "powershell" key, leaving every
 // other key untouched.
 func SetPowerShellInFile(path string, enabled bool) error {

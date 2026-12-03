@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"localcode/internal/appctl"
 	"localcode/internal/commands"
 	"localcode/internal/config"
 	"localcode/internal/prompt"
@@ -272,6 +273,16 @@ type Loop struct {
 	// CloseRDP closes every remote desktop connection, for "/rdp off".
 	// Nil when there is no remote desktop panel.
 	CloseRDP func()
+	// Apps is the application windows on this computer the person
+	// connected to conversations. Nil where there is no daemon (a run):
+	// the apps tool is then never offered.
+	Apps *appctl.Manager
+	// AppsSnapshots is the directory the apps tool keeps its pictures in,
+	// one directory per conversation below it. Empty keeps none.
+	AppsSnapshots string
+	// CloseApps disconnects every app, for "/apps off". Nil when there is
+	// no daemon.
+	CloseApps func()
 	// ClosePowerShell closes every PowerShell terminal, for
 	// "/powershell off". Nil when there is no PowerShell manager.
 	ClosePowerShell func()

@@ -258,6 +258,144 @@ func (l *Loop) routeRDP(sessionID, text string) (bool, error) {
 	return true, l.replyText(sessionID, b.String())
 }
 
+// appsUsage is the usage line of "/apps".
+const appsUsage = "usage: /apps [on|off|list|connect [filter]|hold <id>|release <id>|disconnect <id>], or /connect-app [filter]"
+
+// appsConnectReply answers a connect that reached the daemon: connecting
+// is a pick the person makes in a client's picker, which the clients open
+// for these lines before sending them.
+const appsConnectReply = "Connecting a window is done in the picker: + connect app in the Apps section of the right panel, or /connect-app in the terminal. This client did not open it."
+
+// routeApps answers "/apps [on|off|list|connect [filter]|hold <id>|
+// release <id>|disconnect <id>]" and "/connect-app [filter]".
+//
+// A line the Command tool runs is the model's words, so through it the
+// model may not connect a window, hold or release one, or turn apps on:
+// each is the person's say over what the model reaches. Off, list and
+// disconnect only take reach away, and stay open to it.
+func (l *Loop) routeApps(ctx context.Context, sessionID, text string) (bool, error) {
+	byModel := inCommandRun(ctx)
+	if _, ok := matchToggleCommand(text, "/connect-app"); ok {
+		l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
+		if byModel {
+			return true, l.replyText(sessionID, appsNotByModel)
+		}
+		return true, l.replyText(sessionID, appsConnectReply)
+	}
+	arg, ok := matchToggleCommand(text, "/apps")
+	if !ok {
+		return false, nil
+	}
+	l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
+
+	verb, rest, _ := strings.Cut(arg, " ")
+	rest = strings.TrimSpace(rest)
+	switch strings.ToLower(verb) {
+	case "list":
+		return true, l.replyText(sessionID, l.appsList(sessionID))
+	case "connect":
+		if byModel {
+			return true, l.replyText(sessionID, appsNotByModel)
+		}
+		return true, l.replyText(sessionID, appsConnectReply)
+	case "hold", "release":
+		if byModel {
+			return true, l.replyText(sessionID, appsNotByModel)
+		}
+		return true, l.replyText(sessionID, l.appsHold(sessionID, rest, strings.EqualFold(verb, "hold")))
+	case "disconnect":
+		return true, l.replyText(sessionID, l.appsDisconnect(sessionID, rest))
+	}
+
+	want, valid := toggleArg(arg, l.Config.AppsLive())
+	if !valid {
+		return true, l.replyText(sessionID, appsUsage)
+	}
+	if want && byModel {
+		return true, l.replyText(sessionID, appsNotByModel)
+	}
+	l.Config.SetAppsRuntime(want)
+	if !want && l.CloseApps != nil {
+		l.CloseApps()
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "apps: %s", onOff(want))
+	switch {
+	case want && l.Apps == nil:
+		b.WriteString("\nSaved, and it does nothing here: apps on this computer are part of the daemon, and this localcode has none.")
+	case want:
+		if ok, why := l.Apps.Available(); !ok {
+			b.WriteString("\nSaved, and apps cannot work here now: " + why + ".")
+		} else {
+			b.WriteString("\nThe model is offered the apps tool in a conversation open in localcode on this computer. Nothing is connected until you connect a window: + connect app in the Apps section of the right panel, or /connect-app.")
+		}
+	default:
+		b.WriteString("\nEvery app was disconnected.")
+	}
+	b.WriteString(l.persist(func(path string) error { return config.SetAppsInFile(path, want) }))
+
+	l.announceConfig(sessionID)
+	return true, l.replyText(sessionID, b.String())
+}
+
+// appsNotByModel refuses what only the person may do.
+const appsNotByModel = "the model may not connect, hold or release an app, or turn apps on: those are the user's to do"
+
+// appsList is "/apps list": the conversation's apps.
+func (l *Loop) appsList(sessionID string) string {
+	if l.Apps == nil {
+		return "apps on this computer are not part of this localcode"
+	}
+	apps := l.Apps.List(sessionID)
+	if len(apps) == 0 {
+		return "No app is connected to this conversation. Connect one with + connect app, or /connect-app."
+	}
+	var b strings.Builder
+	for _, c := range apps {
+		fmt.Fprintf(&b, "%s  %s  %q  %s", c.ID, c.Exe, c.Title, c.State)
+		if c.Ended != "" {
+			fmt.Fprintf(&b, " (%s)", c.Ended)
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("/apps hold <id> keeps the model out of one; /apps release <id> lets it back; /apps disconnect <id> ends it.")
+	return b.String()
+}
+
+// appsHold is "/apps hold <id>" and "/apps release <id>". A release needs
+// the person at this computer: the key that sent the line counts.
+func (l *Loop) appsHold(sessionID, id string, held bool) string {
+	if l.Apps == nil {
+		return "apps on this computer are not part of this localcode"
+	}
+	if id == "" {
+		return appsUsage
+	}
+	c, err := l.Apps.Hold(sessionID, id, held)
+	if err != nil {
+		return err.Error()
+	}
+	if held {
+		return fmt.Sprintf("%s (%s) is held: the model neither acts in it nor reads it until you release it.", c.ID, c.Exe)
+	}
+	return fmt.Sprintf("%s (%s) is released: the model may work in it again.", c.ID, c.Exe)
+}
+
+// appsDisconnect is "/apps disconnect <id>".
+func (l *Loop) appsDisconnect(sessionID, id string) string {
+	if l.Apps == nil {
+		return "apps on this computer are not part of this localcode"
+	}
+	if id == "" {
+		return appsUsage
+	}
+	if err := l.Apps.Disconnect(sessionID, id); err != nil {
+		return err.Error()
+	}
+	return id + " is disconnected."
+}
+
 // routeOrchestrate answers "/orchestrate [on|off]".
 func (l *Loop) routeOrchestrate(sessionID, text string) (bool, error) {
 	arg, ok := matchToggleCommand(text, "/orchestrate")
@@ -502,6 +640,7 @@ func (l *Loop) announceConfig(sessionID string) {
 		"ssh_restore":          l.Config.SSHRestoreLive(),
 		"powershell":           l.Config.PowerShellLive(),
 		"rdp":                  l.Config.RDPLive(),
+		"apps":                 l.Config.AppsLive(),
 	})
 	l.announceSettings()
 }
@@ -573,6 +712,8 @@ func SlashCommands() []SlashCommand {
 		{Name: "ssh", Description: "let the model open SSH connections and work in them, shown in the SSH panel; /ssh restore on|off says whether a restart opens them again", Usage: "[on|off|restore [on|off]]"},
 		{Name: "powershell", Description: "let the model work in PowerShell on this computer, shown in the PowerShell panel (Windows)", Usage: "[on|off]"},
 		{Name: "rdp", Description: "let the model work in remote desktops, shown in the desktop window's remote desktop panel (Windows)", Usage: "[on|off]"},
+		{Name: "apps", Description: "let the model read and operate windows on this computer that you connect to the conversation (Windows); list, hold, release or disconnect them", Usage: "[on|off|list|connect [filter]|hold <id>|release <id>|disconnect <id>]"},
+		{Name: "connect-app", Description: "pick a window on this computer to connect to this conversation (Windows)", Usage: "[filter]"},
 		{Name: "orchestrate", Description: "turn delegation on or off: the specialists, Task, TaskBackground, TaskCollect and Orchestrate", Usage: "[on|off]"},
 		{Name: "workflow", Description: "saved orchestration plans: list them, show one, run one by name, resume a run, save the last plan, delete one", Usage: "[list|show <name>|run <name> [args]|resume [run]|save <name>|delete <name>]"},
 		{Name: "auto-delegate", Description: "turn auto-delegation on or off", Usage: "[on|off]"},

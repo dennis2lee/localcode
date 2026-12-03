@@ -230,11 +230,11 @@ func (l *Loop) toolsForTurn(ctx context.Context, agentCfg config.AgentConfig) []
 		// and naming it does not put a desktop window in front of anyone.
 		// The ssh tool likewise follows its setting and whether anybody
 		// can answer its questions.
-		browser, ssh, ps, rd := l.browserOffered(ctx), l.sshOffered(ctx), l.powershellOffered(ctx), l.rdpOffered(ctx)
-		if !browser || !ssh || !ps || !rd {
+		browser, ssh, ps, rd, apps := l.browserOffered(ctx), l.sshOffered(ctx), l.powershellOffered(ctx), l.rdpOffered(ctx), l.appsOffered(ctx)
+		if !browser || !ssh || !ps || !rd || !apps {
 			out := make([]string, 0, len(agentCfg.Tools))
 			for _, name := range agentCfg.Tools {
-				if (name == BrowserToolName && !browser) || (name == SSHToolName && !ssh) || (name == PowerShellToolName && !ps) || (name == RDPToolName && !rd) {
+				if (name == BrowserToolName && !browser) || (name == SSHToolName && !ssh) || (name == PowerShellToolName && !ps) || (name == RDPToolName && !rd) || (name == AppsToolName && !apps) {
 					continue
 				}
 				out = append(out, name)
@@ -456,6 +456,12 @@ func (l *Loop) hiddenTools(ctx context.Context) map[string]bool {
 	// to answer Windows' questions, as for SSH.
 	if !l.rdpOffered(ctx) {
 		hidden[RDPToolName] = true
+	}
+	// Apps on this computer while a client on this computer shows the
+	// conversation, for the same reason, and only in a turn somebody is
+	// in: the person answers its questions and can hold it.
+	if !l.appsOffered(ctx) {
+		hidden[AppsToolName] = true
 	}
 	// Answer belongs to one role in one situation: a stage that declared
 	// what it returns, which is given it explicitly through the pinned

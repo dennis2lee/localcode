@@ -96,6 +96,17 @@ func (l *Loop) PruneAllSnapshots(now time.Time, home string) int {
 			add(l.SessionDir(s.ID))
 		}
 	}
+	// The apps tool's pictures, one directory per conversation, kept
+	// apart from every workspace (see AppsTool.saveShot).
+	if l.AppsSnapshots != "" {
+		if entries, err := os.ReadDir(l.AppsSnapshots); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					dirs[filepath.Join(l.AppsSnapshots, e.Name())] = true
+				}
+			}
+		}
+	}
 	cutoff := now.AddDate(0, 0, -l.SnapshotMaxAgeDays())
 	removed := 0
 	for dir := range dirs {

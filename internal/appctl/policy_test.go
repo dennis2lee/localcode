@@ -190,7 +190,7 @@ func TestTextFromAWindowIsMadePrintable(t *testing.T) {
 		"evil\u202egnp.exe":          "evilgnp.exe",
 		"zero\u200bwidth\ufeff":      "zerowidth",
 		"\x1b[31mred\x1b[0m":         "[31mred[0m",
-		"  lots   of\n\n space  ":   "lots of space",
+		"  lots   of\n\n space  ":    "lots of space",
 		"bad\xffbyte":                "badbyte",
 		"line\u2028sep":              "line sep",
 		"한국어 제목":                     "한국어 제목",

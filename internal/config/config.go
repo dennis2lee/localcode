@@ -241,6 +241,12 @@ type Config struct {
 	// window and "/rdp on|off". See internal/rdp.
 	RDP *bool `json:"rdp,omitempty"`
 
+	// Apps lets the model read and operate application windows on the
+	// computer the daemon runs on, each one connected to a conversation
+	// by the person. Windows only, and off unless set; toggled from the
+	// settings window and "/apps on|off". See internal/appctl.
+	Apps *bool `json:"apps,omitempty"`
+
 	// PowerShellPath is the shell the PowerShell panel starts:
 	// powershell.exe (Windows PowerShell, the default), pwsh.exe
 	// (PowerShell 7), or a full path to either.

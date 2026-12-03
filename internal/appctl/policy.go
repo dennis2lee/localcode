@@ -88,8 +88,8 @@ var modifierNames = map[string]string{
 // keyNames are the named keys, each with its canonical name.
 var keyNames = map[string]string{
 	"enter": "enter", "return": "enter",
-	"tab":   "tab",
-	"esc":   "esc", "escape": "esc",
+	"tab": "tab",
+	"esc": "esc", "escape": "esc",
 	"space":     "space",
 	"backspace": "backspace", "bksp": "backspace",
 	"delete": "delete", "del": "delete",

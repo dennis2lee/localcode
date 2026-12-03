@@ -266,6 +266,7 @@ func TestMergeFieldsGuard(t *testing.T) {
 		"PowerShell":            true,
 		"PowerShellPath":        true,
 		"RDP":                   true,
+		"Apps":                  true,
 		"Translate":             true,
 		"BrowserPath":           true,
 		"Orchestrate":           true,
@@ -571,5 +572,47 @@ func TestUpdateMCPServersInFileRejectsInvalidJSON(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if string(data) != `{not json` {
 		t.Errorf("file = %s, want the broken original left untouched", data)
+	}
+}
+
+// Apps on this computer are off unless the file says so, the switch
+// writes only its own key, and its rule key is one a rule may name.
+func TestTheAppsSwitchIsOffUntilSetAndWritesOnlyItsKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"show_tps": false, "permission": {"apps_input": {"notepad.exe *": "allow"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadFile(path)
+	if err != nil {
+		t.Fatalf("a rule for apps_input did not load: %v", err)
+	}
+	if cfg.AppsLive() {
+		t.Error("apps are on with no key in the file")
+	}
+	if err := SetAppsInFile(path, true); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AppsLive() {
+		t.Error("apps written on did not load on")
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.Contains(string(data), `"show_tps"`) || !strings.Contains(string(data), `"apps_input"`) {
+		t.Errorf("other keys lost: %s", data)
+	}
+	cfg.SetAppsRuntime(false)
+	if cfg.AppsLive() {
+		t.Error("the runtime switch did not turn it off")
+	}
+	for _, key := range []string{AppsToolName, AppsInputToolName} {
+		if !ValidPermissionKey(key) {
+			t.Errorf("%q is not a permission key", key)
+		}
+	}
+	if d := cfg.ResolvePermission(AppsInputToolName, "notepad.exe click", true); d != DecisionAllow {
+		t.Errorf("an allow rule for notepad.exe * decided %q", d)
 	}
 }

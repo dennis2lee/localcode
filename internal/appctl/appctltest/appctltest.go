@@ -138,8 +138,10 @@ type Target struct {
 	mu sync.Mutex
 	W  appctl.Window
 	// Address is the active tab's address a browser reports; URLErr an
-	// error in its place.
+	// error in its place. URLs, when not empty, are answered first, one
+	// per call, before Address: a page that moves between two checks.
 	Address string
+	URLs    []string
 	URLErr  error
 	// Nodes is what Read and Find answer; TextOut what Text answers.
 	Nodes   []appctl.Node
@@ -221,6 +223,11 @@ func (t *Target) URL(context.Context) (string, error) {
 	}
 	if !t.W.Browser {
 		return "", nil
+	}
+	if len(t.URLs) > 0 {
+		next := t.URLs[0]
+		t.URLs = t.URLs[1:]
+		return next, nil
 	}
 	return t.Address, nil
 }

@@ -352,6 +352,7 @@ var RegisteredToolNames = []string{
 	"ssh",
 	"powershell",
 	"rdp",
+	"apps",
 	"Debate",
 	"update_plan",
 	"ask_user",
@@ -364,8 +365,9 @@ var RegisteredToolNames = []string{
 // RuleOnlyKeys are permission keys that name no tool of their own: the
 // ssh tool asks about connecting and about typing under these names, so
 // a rule can be written for each apart from the rules for its commands,
-// and the rdp tool about connecting and about working in a desktop.
-var RuleOnlyKeys = []string{SSHConnectToolName, SSHInputToolName, PowerShellInputToolName, RDPConnectToolName, RDPInputToolName}
+// the rdp tool about connecting and about working in a desktop, and the
+// apps tool about connecting and working in a window.
+var RuleOnlyKeys = []string{SSHConnectToolName, SSHInputToolName, PowerShellInputToolName, RDPConnectToolName, RDPInputToolName, AppsInputToolName}
 
 // IgnoredOpencodeTools lists opencode tools that localcode does not
 // implement. A rule for one of these is vacuous in localcode because
@@ -584,6 +586,20 @@ const (
 	RDPToolName        = "rdp"
 	RDPConnectToolName = "rdp_connect"
 	RDPInputToolName   = "rdp_input"
+)
+
+// The apps tool's rule names. AppsInputToolName's subject is the
+// window's image name in lower case, the action, and for type, set_value
+// and key the text or keys: "notepad.exe connect", "msedge.exe click",
+// "notepad.exe type hello". A deny rule refuses the connect and every
+// action, reads included; an allow rule skips the question; an ask rule
+// asks every time. With no rule, the first action in a window asks, and
+// an answer for the session covers that window (subject "<image> window
+// <handle>"); type and set_value ask every time with the text, and every
+// action in File Explorer asks every time.
+const (
+	AppsToolName      = "apps"
+	AppsInputToolName = "apps_input"
 )
 
 // IsShellTool reports a tool whose subject is a shell command line.

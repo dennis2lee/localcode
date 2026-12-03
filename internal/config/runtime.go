@@ -286,6 +286,21 @@ func (c *Config) SetRDPRuntime(v bool) {
 	c.RDP = &v
 }
 
+// AppsLive reports whether apps on this computer are on right now.
+func (c *Config) AppsLive() bool {
+	c.permMu.RLock()
+	defer c.permMu.RUnlock()
+	return c.Apps != nil && *c.Apps
+}
+
+// SetAppsRuntime changes the live apps setting. The in-memory
+// counterpart to SetAppsInFile.
+func (c *Config) SetAppsRuntime(v bool) {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	c.Apps = &v
+}
+
 // PowerShellLive reports whether the PowerShell panel is on right now.
 func (c *Config) PowerShellLive() bool {
 	c.permMu.RLock()
