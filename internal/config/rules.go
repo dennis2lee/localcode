@@ -719,8 +719,9 @@ func (c *Config) DeniedAnywhere(toolName, subject string) bool {
 
 // resolveRules resolves toolName and subject against a permissions map,
 // following the exact precedence: an exact rule for toolName first, then
-// any aliases covering toolName (strictest decision wins), then a "*"
-// fallback rule. It reports whether any rule matched; if none did, the caller
+// for an MCP tool any "mcp__" glob key matching it (strictest decision
+// wins), then any aliases covering toolName (strictest decision wins),
+// then a "*" fallback rule. It reports whether any rule matched; if none did, the caller
 // moves to the next precedence tier. literal is what a literal rule is
 // compared with; see resolveFor.
 func resolveRules(perms map[string]ToolPermission, toolName, subject, literal string) (Decision, bool) {
@@ -737,6 +738,33 @@ func resolveRules(perms map[string]ToolPermission, toolName, subject, literal st
 		}
 		if d, matched := match(subject, literal); matched {
 			return d, true
+		}
+	}
+	// Then an "mcp__" key with a glob in it, for an MCP tool it matches:
+	// "mcp__github__*" covers one server's tools and "mcp__*" every MCP
+	// tool. ValidPermissionKey has always accepted such keys and its error
+	// text names "mcp__*", while this lookup took exact names only, so a
+	// rule written that way was accepted and did nothing. Several matching
+	// keys give the strictest decision, as aliases do.
+	if strings.HasPrefix(toolName, "mcp__") {
+		var (
+			globDecision Decision
+			hasGlobMatch bool
+		)
+		for key, tp := range perms {
+			if key == toolName || !strings.HasPrefix(key, "mcp__") || !strings.ContainsAny(key, "*?") || !globMatch(key, toolName) {
+				continue
+			}
+			if d, matched := tp.resolveFor(subject, literal); matched {
+				if !hasGlobMatch {
+					globDecision, hasGlobMatch = d, true
+				} else {
+					globDecision = stricterDecision(globDecision, d)
+				}
+			}
+		}
+		if hasGlobMatch {
+			return globDecision, true
 		}
 	}
 	var (

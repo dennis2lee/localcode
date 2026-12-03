@@ -331,8 +331,9 @@ type Config struct {
 	AutoUpdate *bool `json:"auto_update,omitempty"`
 
 	// UpdateURL, when set, is where the update button looks instead of
-	// GitHub: one https address, or http to a host on a private network,
-	// at which the current installers are published, side by side, named
+	// GitHub: one http or https address at any host (over http nothing
+	// authenticates the host, which the panel says on every check), at
+	// which the current installers are published, side by side, named
 	// the way localcode names them.
 	//
 	// It exists for a machine that cannot reach github.com, or an
@@ -1402,10 +1403,11 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if c.AutoDelegate != nil {
-		if c.AutoDelegate.Agent == "" {
-			return fmt.Errorf("auto_delegate: agent is required")
-		}
+	// An auto_delegate block with no agent delegates nothing, and is what
+	// the settings panel writes for "(no agent chosen)" and what
+	// "/auto-delegate on" writes into a file with no block. Refusing it
+	// here made that one choice in the panel stop the next start.
+	if c.AutoDelegate != nil && c.AutoDelegate.Agent != "" {
 		if _, ok := c.Agents[c.AutoDelegate.Agent]; !ok {
 			return fmt.Errorf("auto_delegate references unknown agent %q", c.AutoDelegate.Agent)
 		}

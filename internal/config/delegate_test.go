@@ -76,10 +76,13 @@ func TestValidateRejectsUnknownDelegateAgent(t *testing.T) {
 		t.Fatal("expected an error for auto_delegate pointing at an unknown agent")
 	}
 
+	// No agent at all is not an unknown one: it delegates nothing, and it
+	// is what the settings panel writes for "(no agent chosen)". See
+	// TestAnAutoDelegateBlockWithNoAgentStillStarts.
 	cfg = delegateConfig("find *")
 	cfg.AutoDelegate.Agent = ""
-	if err := cfg.Validate(); err == nil {
-		t.Fatal("expected an error for auto_delegate with no agent")
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("auto_delegate with no agent should validate and delegate nothing, got %v", err)
 	}
 
 	if err := delegateConfig("find *").Validate(); err != nil {

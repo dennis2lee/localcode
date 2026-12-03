@@ -70,6 +70,12 @@ func TestParse(t *testing.T) {
 		{"내일 9시에 리포트", time.Date(2026, 8, 27, 9, 0, 0, 0, time.UTC), "리포트"},
 		{"오전 9시 리포트", time.Date(2026, 8, 27, 9, 0, 0, 0, time.UTC), "리포트"},
 		{"18:00 deploy", time.Date(2026, 8, 26, 18, 0, 0, 0, time.UTC), "deploy"},
+		// A leading zero is the twenty-four-hour clock, not a bare hour.
+		{"09:00 deploy", time.Date(2026, 8, 27, 9, 0, 0, 0, time.UTC), "deploy"},
+		{"at 07:30 stand-up", time.Date(2026, 8, 27, 7, 30, 0, 0, time.UTC), "stand-up"},
+		{"09시에 리포트", time.Date(2026, 8, 27, 9, 0, 0, 0, time.UTC), "리포트"},
+		// Without one the hour is still read the nearer way.
+		{"9:00 deploy", time.Date(2026, 8, 26, 21, 0, 0, 0, time.UTC), "deploy"},
 
 		// tonight was in the day list and the time list both, so the day
 		// list ate it and threw the hour away: it came out as nine in the

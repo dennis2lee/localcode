@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"context"
 	"net/http"
 	"sort"
 
 	"localcode/internal/agent"
+	"localcode/internal/config"
 )
 
 // AgentInfo is the client-facing view of a configured agent — enough to
@@ -16,12 +18,40 @@ type AgentInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Model       string `json:"model,omitempty"`
-	// Builtin marks one of the built-in specialists rather than an agent
-	// somebody declared. They come and go with the orchestration switch,
-	// which
-	// is worth a client saying rather than leaving a name to vanish out
-	// of a list with no explanation.
+	// Builtin marks an agent nobody declared: one of the built-in
+	// specialists, which come and go with the orchestration switch, or
+	// general-purpose when config.json has no entry for it. Worth a
+	// client saying rather than leaving a name to vanish out of a list
+	// with no explanation, and the auto-delegation target list leaves
+	// them out, since only a declared agent can be a target.
 	Builtin bool `json:"builtin,omitempty"`
+}
+
+// defaultAgent is the agent a conversation starts on unless it is told
+// otherwise. It needs no entry under agents: undeclared, it has every
+// tool and runs on default_profile.
+const defaultAgent = "general-purpose"
+
+// selectableAgents is every agent a person may switch a conversation to:
+// what a turn can run as (DelegatableAgents), and the default agent.
+//
+// DelegatableAgents holds the declared agents and the specialists, so an
+// undeclared general-purpose was in neither the listing nor the set the
+// switch is checked against. With any other agent declared, a new
+// conversation's dropdown showed nothing for the agent it was on, and a
+// conversation switched away from general-purpose could not be switched
+// back: the daemon answered "unknown agent".
+func (d *Daemon) selectableAgents(ctx context.Context) map[string]config.AgentConfig {
+	all := d.Loop.DelegatableAgents(ctx)
+	if _, ok := all[defaultAgent]; ok {
+		return all
+	}
+	out := make(map[string]config.AgentConfig, len(all)+1)
+	for name, a := range all {
+		out[name] = a
+	}
+	out[defaultAgent] = config.AgentConfig{}
+	return out
 }
 
 // handleListAgents returns every agent defined in config.json's agents
@@ -37,7 +67,7 @@ func (d *Daemon) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	// "localcode run --agent oracle" could not reach any of them. Nothing
 	// below this list was ever the obstacle: profileFor and agentConfig
 	// have always resolved a specialist by name.
-	all := d.Loop.DelegatableAgents(r.Context())
+	all := d.selectableAgents(r.Context())
 	names := make([]string, 0, len(all))
 	for name := range all {
 		names = append(names, name)
@@ -54,7 +84,9 @@ func (d *Daemon) handleListAgents(w http.ResponseWriter, r *http.Request) {
 		// an agent whose profile key is missing or unknown. Looking the map
 		// up directly reported no model at all for those agents, while the
 		// turn went ahead and answered with the default profile's.
-		if profile, err := d.Loop.Config.ResolveProfile(name); err == nil && declared {
+		// The default agent undeclared resolves the same way: to
+		// default_profile.
+		if profile, err := d.Loop.Config.ResolveProfile(name); err == nil && (declared || name == defaultAgent) {
 			info.Model = profile.Model
 		} else if p, ok := d.Loop.Config.Profiles[agentCfg.Profile]; ok {
 			// A specialist is not in Config.Agents, so ResolveProfile

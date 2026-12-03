@@ -249,3 +249,84 @@ test('the settings send the agent and the language, and a language not listed is
   assert.deepEqual(post.body, { agent: 'general-purpose', target: 'Esperanto' });
   assert.equal(told[told.length - 1], 'Esperanto', 'the window\'s menu item still names the old language');
 });
+
+// The balloon moves with a drag on its title row, stays inside the
+// window, and stays where it was put: the placing again that the finished
+// translation does would otherwise take it back beside the selection.
+test('a drag on the title row moves the balloon, inside the window, and the finished translation leaves it there', async () => {
+  let release;
+  const slow = new Promise((resolve) => { release = resolve; });
+  const { app } = await open(async () => {
+    await slow;
+    return { raw: lines({ type: 'done', text: '번역' }) };
+  });
+  const pop = app.el('translate-pop');
+  pop.getBoundingClientRect = () => {
+    const left = parseInt(pop.style.left, 10) || 0;
+    const top = parseInt(pop.style.top, 10) || 0;
+    return { left, top, width: 300, height: 200, right: left + 300, bottom: top + 200 };
+  };
+  app.window.innerWidth = 1000;
+  app.window.innerHeight = 700;
+  app.window.lcTranslateSelection('text', 100, 100);
+  await settle();
+  const at = () => [parseInt(pop.style.left, 10), parseInt(pop.style.top, 10)];
+  const [left0, top0] = at();
+
+  // On a button: Copy and the x are pressed, not dragged.
+  app.el('translate-head').fire('pointerdown', { button: 0, clientX: 150, clientY: 110, target: app.el('translate-copy') });
+  app.doc.fire('pointermove', { clientX: 400, clientY: 400 });
+  app.doc.fire('pointerup', {});
+  assert.deepEqual(at(), [left0, top0], 'a press on a button moved the balloon');
+
+  // A right-button press is not a drag either.
+  app.el('translate-head').fire('pointerdown', { button: 2, clientX: 150, clientY: 110 });
+  app.doc.fire('pointermove', { clientX: 400, clientY: 400 });
+  app.doc.fire('pointerup', {});
+  assert.deepEqual(at(), [left0, top0], 'a right-button press moved the balloon');
+
+  const down = app.el('translate-head').fire('pointerdown', { button: 0, clientX: left0 + 50, clientY: top0 + 10 });
+  assert.equal(down.defaultPrevented, true, 'the press would start a text selection');
+  app.doc.fire('pointermove', { clientX: left0 + 50 + 200, clientY: top0 + 10 + 150 });
+  assert.deepEqual(at(), [left0 + 200, top0 + 150]);
+  // Far past the bottom right: held inside the window.
+  app.doc.fire('pointermove', { clientX: 5000, clientY: 5000 });
+  assert.deepEqual(at(), [1000 - 300, 700 - 200]);
+  // And past the top left.
+  app.doc.fire('pointermove', { clientX: -5000, clientY: -5000 });
+  assert.deepEqual(at(), [0, 0]);
+  app.doc.fire('pointermove', { clientX: left0 + 50 + 200, clientY: top0 + 10 + 150 });
+  app.doc.fire('pointerup', {});
+  // After the drag ends, the pointer moves nothing.
+  app.doc.fire('pointermove', { clientX: 10, clientY: 10 });
+  assert.deepEqual(at(), [left0 + 200, top0 + 150], 'the balloon followed the pointer after the button came up');
+
+  release();
+  await settle();
+  await app.wait(30);
+  assert.match(app.el('translate-body').innerHTML, /번역/);
+  assert.deepEqual(at(), [left0 + 200, top0 + 150], 'the finished translation took the balloon back beside the selection');
+});
+
+test('a new translation is placed beside its own selection, wherever the last one was dragged', async () => {
+  const { app } = await open(() => ({ raw: lines({ type: 'done', text: 'x' }) }));
+  const pop = app.el('translate-pop');
+  pop.getBoundingClientRect = () => {
+    const left = parseInt(pop.style.left, 10) || 0;
+    const top = parseInt(pop.style.top, 10) || 0;
+    return { left, top, width: 300, height: 200, right: left + 300, bottom: top + 200 };
+  };
+  app.window.innerWidth = 1000;
+  app.window.innerHeight = 700;
+  app.window.lcTranslateSelection('first', 100, 100);
+  await settle();
+  await app.wait(30);
+  app.el('translate-head').fire('pointerdown', { button: 0, clientX: 120, clientY: 110 });
+  app.doc.fire('pointermove', { clientX: 620, clientY: 410 });
+  app.doc.fire('pointerup', {});
+  app.window.lcTranslateSelection('second', 300, 50);
+  await settle();
+  await app.wait(30);
+  assert.equal(parseInt(pop.style.left, 10), 300);
+  assert.equal(parseInt(pop.style.top, 10), 50 + 8);
+});

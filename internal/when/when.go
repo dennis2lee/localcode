@@ -476,7 +476,7 @@ func parseKoreanClock(rest string, now time.Time, days int, sawDay bool, hint in
 		// afternoon with "25시 deploy" as the request.
 		return time.Time{}, "", true, false
 	}
-	ambiguous := m[1] == "" && hint < 0 && raw >= 1 && raw <= 11
+	ambiguous := m[1] == "" && hint < 0 && raw >= 1 && raw <= 11 && !strings.HasPrefix(m[2], "0")
 	return rollForwardHour(now, days, hour, minute, sawDay, ambiguous), rest[len(m[0]):], true, true
 }
 
@@ -509,7 +509,7 @@ func parseWesternClock(rest string, now time.Time, days int, sawDay bool, hint i
 	if hour > 23 || minute > 59 {
 		return time.Time{}, "", true, false
 	}
-	ambiguous := m[3] == "" && hint < 0 && raw >= 1 && raw <= 11
+	ambiguous := m[3] == "" && hint < 0 && raw >= 1 && raw <= 11 && !strings.HasPrefix(m[1], "0")
 	return rollForwardHour(now, days, hour, minute, sawDay, ambiguous), rest[len(m[0]):], true, true
 }
 
@@ -526,7 +526,10 @@ func rollForward(now time.Time, days, hour, minute int, sawDay bool) time.Time {
 // rollForwardHour is rollForward with the twelve-hour question answered.
 //
 // ambiguous means the clock was a bare 1 to 11 with no 오전/오후, no
-// am/pm and no word in front of it. "5시까지 끝내줘" said at half past
+// am/pm, no word in front of it and no leading zero. A leading zero is
+// the twenty-four-hour clock: "09:00" said in the afternoon is nine
+// tomorrow morning, and reading it as nine tonight booked a daily
+// "every day at 09:00" for 21:00 every day. "5시까지 끝내줘" said at half past
 // four is one of those, and reading it as five in the morning tomorrow
 // booked the work nineteen hours after the half hour the person meant.
 //

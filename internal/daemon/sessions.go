@@ -754,7 +754,7 @@ func (d *Daemon) handleSwitchAgent(w http.ResponseWriter, r *http.Request) {
 	// just shown can actually be chosen. Checking Config.Agents alone is
 	// what made the specialists visible to delegation and unreachable by
 	// hand.
-	if _, ok := d.Loop.DelegatableAgents(r.Context())[req.Agent]; !ok {
+	if _, ok := d.selectableAgents(r.Context())[req.Agent]; !ok {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("unknown agent %q", req.Agent))
 		return
 	}

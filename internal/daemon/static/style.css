@@ -1078,7 +1078,9 @@ main:has(> #ps-panel:not([hidden]):not(.collapsed)) > :is(#left-panel, #right-pa
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
 }
 #translate-pop[hidden] { display: none; }
-.translate-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 4px 12px; border-bottom: 1px solid var(--border); }
+.translate-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 4px 12px; border-bottom: 1px solid var(--border); cursor: move; user-select: none; touch-action: none; }
+.translate-head button { cursor: pointer; }
+body.moving-translate { cursor: move; user-select: none; }
 .translate-title { flex: 1; min-width: 0; color: var(--muted); font-size: var(--t-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .translate-close { font-size: 15px; line-height: 1; padding: 0 6px; }
 .translate-body {

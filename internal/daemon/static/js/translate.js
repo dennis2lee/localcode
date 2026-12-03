@@ -13,8 +13,9 @@
 // The balloon is not a dialog: nothing behind it is covered or disabled,
 // and the text it translates stays readable beside it. It sits under the
 // selection, or over it when there is no room below, and closes with
-// Escape, its x, or a press anywhere else. The translation arrives as the
-// model writes it (docs/API.md, "Translate").
+// Escape, its x, or a press anywhere else. A drag on its title row moves
+// it, inside the window. The translation arrives as the model writes it
+// (docs/API.md, "Translate").
 
 import { app } from './state.js';
 import { translateStream } from './api.js';
@@ -33,6 +34,7 @@ let text = '';        // the translation so far
 let drawQueued = false;
 let wired = false;
 let menuOpenedOn = null; // { text, x, y }: the last right-click menu's selection and point
+let movedIn = 0;      // the translation (its run) the balloon was last dragged in
 
 function draw() {
   drawQueued = false;
@@ -185,7 +187,9 @@ export async function translate(selected, anchor) {
           const secs = ((Date.now() - started) / 1000).toFixed(1);
           const by = [line.agent, line.model].filter(Boolean).join(' · ') || model;
           setMeta(line.cut ? `${by}, ${secs}s. The model stopped before the end: select less to see the rest.` : `${by}, ${secs}s`, !!line.cut);
-          place(pop, anchor);
+          // Placed again for its finished height, unless the person has
+          // moved it: a balloon put somewhere on purpose stays there.
+          if (movedIn !== mine) place(pop, anchor);
           break;
         }
         case 'error':
@@ -198,6 +202,69 @@ export async function translate(selected, anchor) {
     setMeta(`Not translated: ${(err && err.message) || err}`, true);
   }
   if (mine === run) controller = null;
+}
+
+// wireDrag lets a drag on head move pop: the left button pressed on the
+// title row, not on its buttons. The balloon stays inside the window.
+// Pointer coordinates and getBoundingClientRect are the viewport's pixels
+// and the balloon's style is the page's, which a zoomed page (js/zoom.js)
+// does not count alike: the factor is the balloon's rectangle against its
+// layout width, as in place.
+export function wireDrag(pop, head) {
+  if (!pop || !head) return;
+  let start = null; // { x, y, left, top, w, h, f } as the press found them
+
+  function onMove(e) {
+    if (!start) return;
+    if (pop.hidden) {
+      end();
+      return;
+    }
+    const view = { width: window.innerWidth || 0, height: window.innerHeight || 0 };
+    let left = start.left + ((e.clientX || 0) - start.x);
+    let top = start.top + ((e.clientY || 0) - start.y);
+    if (left + start.w > view.width) left = view.width - start.w;
+    if (left < 0) left = 0;
+    if (top + start.h > view.height) top = view.height - start.h;
+    if (top < 0) top = 0;
+    pop.style.left = `${Math.round(left / start.f)}px`;
+    pop.style.top = `${Math.round(top / start.f)}px`;
+    movedIn = run;
+  }
+
+  function end() {
+    start = null;
+    pop.classList.remove('moving');
+    document.body.classList.remove('moving-translate');
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', end);
+    document.removeEventListener('pointercancel', end);
+  }
+
+  head.addEventListener('pointerdown', (e) => {
+    // Left button only, and not on Copy or the x, which are pressed.
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target && e.target.tagName === 'BUTTON') return;
+    const r = typeof pop.getBoundingClientRect === 'function' ? pop.getBoundingClientRect() : null;
+    if (!r) return;
+    start = {
+      x: e.clientX || 0,
+      y: e.clientY || 0,
+      left: r.left,
+      top: r.top,
+      w: r.width || 0,
+      h: r.height || 0,
+      f: pop.offsetWidth && r.width ? r.width / pop.offsetWidth : 1,
+    };
+    pop.classList.add('moving');
+    document.body.classList.add('moving-translate');
+    // On the document, not the row: the pointer outruns layout. And
+    // preventDefault, so the press starts no text selection.
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+    if (e.preventDefault) e.preventDefault();
+  });
 }
 
 // copyTranslation puts the translation on the clipboard.
@@ -258,6 +325,7 @@ export function initTranslate() {
   }
   el('translate-close')?.addEventListener('click', closeTranslate);
   el('translate-copy')?.addEventListener('click', copyTranslation);
+  wireDrag(el('translate-pop'), el('translate-head'));
   // Escape is main.js's: it puts the balloon away before it means
   // anything else, so it never also stops the turn.
   // A press anywhere but on the balloon puts it away, as a menu goes.
