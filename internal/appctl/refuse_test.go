@@ -95,10 +95,10 @@ func TestAvailabilityNeedsAPersonsDesktop(t *testing.T) {
 // The address check: what a browser may be on, and every spelling of
 // this machine it may not.
 func TestURLRefusal(t *testing.T) {
-	local := []string{"RUNNER-01", "runner-01.corp.example", "[::1]"}
+	local := []string{"RUNNER-01", "runner-01.corp.example", "[::1]", "10.1.0.4", "fe80::1"}
 	allowed := []string{
 		"https://example.com/",
-		"http://10.1.0.4:8080/chat",
+		"http://10.1.0.5:8080/chat",
 		"https://192.168.1.10/",
 		"about:blank",
 		"ABOUT:BLANK",
@@ -124,6 +124,9 @@ func TestURLRefusal(t *testing.T) {
 		"data:text/html,hi",
 		"view-source:https://example.com/",
 		"http://127.0.0.1:4096/",
+		"http://10.1.0.4:8080/chat",
+		"http://0xa.1.0.4/",
+		"http://[fe80::1]:4096/",
 		"http://127.1.2.3/",
 		"http://localhost:4096/",
 		"http://LOCALHOST./",

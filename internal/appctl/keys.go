@@ -23,7 +23,8 @@ const maxTextUnits = 8000
 
 // ComboRefusal says why a key combination may not be sent to an app, or
 // "" when it may. browser adds the keys that open a browser's developer
-// tools, which run script in the signed-in page.
+// tools, which run script in the signed-in page: F12, and ctrl+shift+i,
+// j, c and k (Firefox's console).
 //
 // Refused everywhere: the Windows key in any combination (it reaches the
 // whole desktop: Run, the clipboard history, the lock screen), the window
@@ -56,7 +57,7 @@ func ComboRefusal(combo string, browser bool) string {
 		switch {
 		case key == "f12" && len(mods) == 0:
 			return "developer tools run script in the page"
-		case has("ctrl") && has("shift") && len(mods) == 2 && (key == "i" || key == "j" || key == "c"):
+		case has("ctrl") && has("shift") && len(mods) == 2 && (key == "i" || key == "j" || key == "c" || key == "k"):
 			return "developer tools run script in the page"
 		}
 	}

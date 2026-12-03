@@ -163,6 +163,10 @@ type chunk struct {
 	// letGo is sent when the action stops after this chunk: a button a
 	// drag holds down.
 	letGo []inputRec
+	// stay leaves the pointer where the chunk put it, for a move whose
+	// point is to hover there; after anything else it goes back to
+	// where the person left it.
+	stay bool
 }
 
 var buttonFlags = map[string][2]uint32{
@@ -271,7 +275,7 @@ func (t *target) Pointer(ctx context.Context, p Pointer, front bool) (Change, er
 			}
 			return []chunk{{at: &at, recs: recs}}, nil
 		case "move":
-			return []chunk{{at: &at, recs: []inputRec{moveRec(int(at.X), int(at.Y))}}}, nil
+			return []chunk{{at: &at, recs: []inputRec{moveRec(int(at.X), int(at.Y))}, stay: true}}, nil
 		case "scroll":
 			var recs []inputRec
 			for range amount {
@@ -408,6 +412,7 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 			return err
 		}
 		cursor, haveCursor := cursorPos()
+		// pointer: the action moved the pointer, and it goes back after.
 		pointer := false
 		sent := 0
 		var letGo []inputRec
@@ -418,7 +423,7 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 					return err
 				}
 				if c.at != nil {
-					pointer = true
+					pointer = pointer || !c.stay
 					if !setCursorPos(int(c.at.X), int(c.at.Y)) {
 						return fmt.Errorf("the pointer could not be moved to (%d, %d)", c.at.X, c.at.Y)
 					}

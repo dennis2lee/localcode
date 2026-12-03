@@ -1074,6 +1074,14 @@ func TestAppsEdge(t *testing.T) {
 	if u, err := tg.URL(ctx); err != nil || !strings.HasPrefix(u, pageURL) {
 		e.fail(tg, "the page's address", "URL() = %q, %v; want %s", u, err, pageURL)
 	}
+	// A page this computer serves is refused on any of its addresses,
+	// not only on loopback.
+	if _, err := tg.Read(ctx, ReadOptions{}); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "this computer") {
+		e.fail(nil, "a page on this computer's own address", "Read() = %v, want refused", err)
+	}
+	// The one address the test's page may be on, from here on.
+	allowAddressForTest.Store(&ip)
+	t.Cleanup(func() { allowAddressForTest.Store(nil) })
 
 	var composer, send Node
 	if err := eventually(30*time.Second, func() error {

@@ -52,6 +52,13 @@ const (
 // into a stuck app, to see the timeouts and the watchdog end it.
 var skipHungCheckForTest atomic.Bool
 
+// allowAddressForTest is one of this computer's own network addresses
+// the end-to-end test serves its chat page on, taken off the addresses
+// a browser's tab is refused on. Every page this computer serves is
+// refused otherwise, and the test needs one it may act in; loopback
+// stays refused whatever this holds.
+var allowAddressForTest atomic.Pointer[string]
+
 type target struct {
 	b        *backend
 	hwnd     uintptr
@@ -340,7 +347,17 @@ func (t *target) checkURL(s *uiaState, w *worker) error {
 	if err != nil {
 		return err
 	}
-	if why := URLRefusal(raw, t.b.localNames()); why != "" {
+	local := t.b.localNames()
+	if allowed := allowAddressForTest.Load(); allowed != nil {
+		kept := make([]string, 0, len(local))
+		for _, l := range local {
+			if l != *allowed {
+				kept = append(kept, l)
+			}
+		}
+		local = kept
+	}
+	if why := URLRefusal(raw, local); why != "" {
 		return fmt.Errorf("%w: %s", ErrRefused, why)
 	}
 	u, _ := url.Parse(raw)

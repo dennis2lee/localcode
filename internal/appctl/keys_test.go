@@ -25,7 +25,7 @@ func TestTheDesignsRefusedKeysAreRefused(t *testing.T) {
 			t.Errorf("%q is allowed in a browser", c)
 		}
 	}
-	browserOnly := []string{"f12", "F12", "ctrl+shift+i", "ctrl+shift+j", "ctrl+shift+c", "Ctrl+Shift+I"}
+	browserOnly := []string{"f12", "F12", "ctrl+shift+i", "ctrl+shift+j", "ctrl+shift+c", "ctrl+shift+k", "Ctrl+Shift+I"}
 	for _, c := range browserOnly {
 		if ComboRefusal(c, true) == "" {
 			t.Errorf("%q is allowed in a browser", c)

@@ -80,7 +80,8 @@ func TestTheElementSlotsKeepTheHeadersShape(t *testing.T) {
 // The backend starts on any Windows machine and says whether it can
 // work, without the end to end gate: this runs in gui-windows.yml.
 func TestTheBackendStartsAndSaysWhetherItCanWork(t *testing.T) {
-	b := New(Options{Logf: t.Logf})
+	// Not t.Logf: the backend's threads outlive the test.
+	b := New(Options{})
 	ok, why := b.Available()
 	t.Logf("available: %v %s", ok, why)
 	if !ok && why == "" {

@@ -182,8 +182,9 @@ func AvailabilityReason(h HostState) string {
 
 // URLRefusal says why a browser whose active tab is at raw may not be
 // read or acted on, or "" when it may. local are names and addresses of
-// this machine beside the ones every machine has (its host name, the
-// daemon's listen host); they are compared without case.
+// this machine beside the loopback ones every machine has (its host
+// names, its interfaces' addresses, the daemon's listen host); names are
+// compared without case, addresses as addresses.
 //
 // The address is refused when it cannot be read, when the scheme is not
 // http or https (about:blank aside), and when the host is this machine:

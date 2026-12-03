@@ -342,6 +342,12 @@ func (b *backend) localNames() []string {
 	if n := computerName(computerNameNetBIOS); n != "" {
 		names = append(names, n)
 	}
+	// And its addresses: a page this computer serves on any of them can
+	// be another localcode's, or another local service's, signed in as
+	// the person.
+	for _, a := range LocalAddresses() {
+		names = append(names, a.String())
+	}
 	b.names, b.namesAt = names, time.Now()
 	return names
 }
