@@ -1,0 +1,87 @@
+# Apps on this computer, end to end, on a Windows runner: the backend in
+# internal/appctl reading and operating real apps on the runner's desktop
+# through UI Automation, PrintWindow and SendInput. Classic Notepad
+# (Hangul and an emoji typed and read back, Save As, the file read), File
+# Explorer (items read, a folder opened, the shell's location checked),
+# Edge on a local chat page (typed into, sent, read, a click placed from a
+# picture, refused once the tab is on 127.0.0.1), a console (refused), a
+# window that stops answering, a window over the app, and every UI
+# Automation vtable slot the backend calls. See
+# internal/appctl/e2e_windows_test.go. A failed step saves pictures of
+# the screen and the window, and the window's tree, to the artifact.
+name: apps-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - '.github/workflows/apps-e2e.yml'
+      - 'internal/appctl/**'
+      - 'test/apps-e2e/**'
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    # Normal is expected at about six minutes: building the test binary,
+    # Edge's first start on a fresh profile (up to 75 seconds measured
+    # for a browser on this image), and the apps' own waits.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      # Edge without its first-run pages, so the chat page is the active
+      # tab; the chat page's port open to the runner's own address; and
+      # what the test runs as, for reading its log.
+      - name: Edge policy, the page's port, and the desktop
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          New-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null
+          Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name HideFirstRunExperience -Value 1 -Type DWord
+          Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name StartupBoostEnabled -Value 0 -Type DWord
+          Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name BrowserSignin -Value 0 -Type DWord
+          New-NetFirewallRule -DisplayName 'apps-e2e chat page' -Direction Inbound -Protocol TCP -LocalPort 47815 -Action Allow | Out-Null
+          whoami /groups | Select-String 'Mandatory Label'
+          qwinsta
+          (Get-Item "$env:WINDIR\System32\notepad.exe").VersionInfo | Format-List FileVersion, ProductName
+          Get-CimInstance Win32_VideoController | Format-Table Name, CurrentHorizontalResolution, CurrentVerticalResolution
+
+      - name: The backend, end to end
+        timeout-minutes: 20
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          LOCALCODE_APPS_E2E: '1'
+          LOCALCODE_APPS_E2E_PORT: '47815'
+        run: |
+          mkdir -p out
+          export LOCALCODE_APPS_E2E_OUT="$PWD/out"
+          set +e
+          go test -count=1 -v -timeout 15m -run '^TestApps' ./internal/appctl/ 2>&1 | tee out/go-test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          exit $status
+
+      # What was on the desktop at the end, for a run whose test said
+      # too little.
+      - name: The desktop afterwards
+        if: always()
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object { $_.MainWindowTitle } | Format-Table Id, ProcessName, MainWindowTitle -AutoSize
+          Get-WinEvent -LogName Application -MaxEvents 20 -ErrorAction SilentlyContinue | Where-Object { $_.LevelDisplayName -eq 'Error' } | Format-Table TimeCreated, ProviderName, Message -Wrap
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apps-e2e
+          path: out

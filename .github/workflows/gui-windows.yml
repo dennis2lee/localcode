@@ -114,7 +114,10 @@ jobs:
       # handoff test in cmd/localcode starts this test binary as a
       # successor with inherited handles, which no other platform can
       # stand in for; the update package's rename-and-replace is the
-      # same story. Nothing here needs CGo.
+      # same story. internal/appctl here compiles the apps backend's
+      # Windows files under test and runs its unit tests there; its end
+      # to end tests skip themselves without LOCALCODE_APPS_E2E, which
+      # apps-e2e.yml sets. Nothing here needs CGo.
       # The three directory-resolution packages run whole: what decides
       # where skills, commands and rules are read from is a chain of
       # path joins, and "the same on Windows" is a claim that has to be
@@ -168,7 +171,7 @@ jobs:
         # step measures about 75 seconds.
         timeout-minutes: 10
         run: |
-          go test -timeout 5m ./internal/update/ ./internal/childproc/ ./internal/rdp/
+          go test -timeout 5m ./internal/update/ ./internal/childproc/ ./internal/rdp/ ./internal/appctl/
           go test -timeout 5m ./internal/userdirs/ ./internal/skills/ ./internal/rules/
           go test -timeout 5m ./internal/session/ ./internal/daemon/
           go test -timeout 5m ./cmd/localcode/

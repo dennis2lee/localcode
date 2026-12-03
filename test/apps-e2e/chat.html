@@ -1,0 +1,62 @@
+<!doctype html>
+<!--
+  The chat page internal/appctl/e2e_windows_test.go drives in Edge: a
+  composer that sends on Enter (as chat apps do, so a line break typed
+  as Enter would send early), a Send button, the list of sent messages,
+  a checkbox and a select. Every send and toggle is posted to the test's
+  server, which records it.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apps E2E Chat</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 24px; }
+  textarea { width: 420px; height: 90px; font: inherit; }
+  button { font: inherit; padding: 6px 18px; }
+  li { margin: 4px 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Apps E2E Chat</h1>
+<ul id="messages" aria-label="Messages"></ul>
+<p>
+  <textarea id="composer" aria-label="Message"></textarea>
+</p>
+<p>
+  <button id="send" type="button">Send</button>
+  <label><input id="urgent" type="checkbox"> Urgent</label>
+  <select id="priority" aria-label="Priority">
+    <option>Low</option>
+    <option>Normal</option>
+    <option>High</option>
+  </select>
+</p>
+<script>
+  const composer = document.getElementById('composer');
+  const list = document.getElementById('messages');
+  function post(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body });
+  }
+  function send() {
+    const text = composer.value;
+    if (text === '') return;
+    const li = document.createElement('li');
+    li.textContent = text;
+    list.appendChild(li);
+    composer.value = '';
+    post('/post', text);
+  }
+  document.getElementById('send').addEventListener('click', send);
+  composer.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+  document.getElementById('urgent').addEventListener('change', (e) => {
+    post('/toggle', e.target.checked ? 'on' : 'off');
+  });
+</script>
+</body>
+</html>
