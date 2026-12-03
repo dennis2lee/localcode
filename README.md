@@ -43,7 +43,7 @@ Every coding agent runs one model in one loop and asks it to review its own work
 
 **Remote desktops in the desktop window on Windows.** With remote desktops on, the model can [work in other Windows computers](docs/USAGE.md#remote-desktop) through Windows' own Remote Desktop client, in a panel of their own, by screenshots, clicks, keys and text. Windows asks you for the password and about the server's certificate; the model never sees either. It works only in the desktop the panel has on screen, and you can work in it too or hold it.
 
-**Translate what you select.** Select text in the desktop window on Windows or macOS, or in a terminal panel anywhere, right-click and choose [Translate](docs/USAGE.md#translate): the translation, into the one language the settings name, appears in a balloon beside the selection, written by the model of the agent the settings name.
+**Translate what you select.** Select text in the desktop window on Windows or macOS, or in a terminal panel anywhere, right-click and choose [Translate](docs/USAGE.md#translate): the translation, into the one language the settings name, appears in a balloon beside the selection, written by the model of the agent the settings name; drag the balloon by its title to move it.
 
 **You can see what the model will see.** [`/context`](https://dennis2lee.github.io/localcode/where-localcode-differs.html#prompt-inventory) reports the next request piece by piece (source, trust class, token estimate) without a model call. Another conversation reaches this one only through [`#name`](https://dennis2lee.github.io/localcode/where-localcode-differs.html#reference), as a tool result the model asked for, never spliced into your prompt.
 

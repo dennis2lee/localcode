@@ -1,37 +1,132 @@
 # Usage
 
-LocalCode supports interactive TUI, Web UI, desktop, daemon, and one-shot CLI workflows. Start with `localcode` for local interactive use. Use `localcode run` for scripts and `--server` for an existing daemon.
+localcode is a coding agent that runs on your machine. One daemon keeps the conversations and runs the tools; the TUI, the Web UI and the desktop window are views of it, and `localcode run` answers one prompt for a script. This manual covers every command, key, setting and panel.
 
-| Goal | Command |
-|---|---|
-| Start a local daemon and TUI | `localcode` |
-| Open the Web UI | Run `localcode`, then open `http://127.0.0.1:4096` |
-| Run one prompt and exit | `localcode run "<prompt>"` |
-| Start a daemon without a TUI | `localcode --headless` |
-| Connect a TUI to an existing daemon | `localcode --server <url>` |
-| Open the desktop window | `localcode-gui`. Releases ship it only in the Windows MSI. On macOS it is a `-tags gui` source build. Linux has no desktop window. |
+![The localcode Web UI: sessions and groups on the left, a conversation with tool calls, a table and code in the middle, scheduled tasks on the right, the status bar along the bottom](img/usage-main-window.png)
+
+## Start here
+
+| Goal | Command or action | See |
+|---|---|---|
+| Start a daemon and the TUI | `localcode` in the project directory | [First session](#first-session) |
+| Use the Web UI | Run `localcode`, open `http://127.0.0.1:4096` | [Part 6](#part-6-web-ui) |
+| Open the desktop window | `localcode-gui` (Windows MSI; macOS source build) | [Desktop window](#desktop-window-experimental) |
+| Answer one prompt and exit | `localcode run "<prompt>"` | [localcode run](#one-prompt-no-window-localcode-run) |
+| Run a daemon on a server | `localcode --headless --listen 127.0.0.1:4096` | [Remote daemon](#remote-daemon-over-an-ssh-tunnel) |
+| Attach a TUI to a daemon | `localcode --server <url>` | [Run modes](#run-modes) |
+| Add a model | `localcode login anthropic`, or `providers` and `profiles` in config.json | [Config file](#config-file-configjson) |
+| Add an MCP server | `localcode mcp add <name> -- <command>` | [localcode mcp](#managing-mcp-servers-with-localcode-mcp) |
+| Stop asking for a tool | **Always allow** on its prompt, or a `permission` rule | [Permission rules](#fine-grained-permission-rules) |
+| Find a command | `/help`, or the table in Part 4 | [Part 4](#part-4-commands-and-screen-controls) |
 
 ## Contents
 
 | Part | Sections |
 |---|---|
-| [1. Getting started](#part-1-getting-started) | [Terms](#terms), [First session](#first-session), [Run modes](#run-modes), [One prompt, no window](#one-prompt-no-window-localcode-run), [Desktop window](#desktop-window-experimental), [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel) |
-| [2. Configuration](#part-2-configuration) | [Config file (config.json)](#config-file-configjson), [Managing MCP servers](#managing-mcp-servers-with-localcode-mcp), [Permission rules](#fine-grained-permission-rules), [Answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always), [Permission settings panel](#viewing-and-changing-permission-settings-without-waiting-for-a-prompt), [Switching the workspace directory](#switching-the-workspace-directory), [Hooks](#hooks), [Authenticating with localcode login](#authenticating-with-localcode-login) |
-| [3. Project context](#part-3-project-context) | [Skills](#skills), [Where skills, commands and rules are read from](#where-skills-commands-and-global-rules-are-read-from), [AGENTS.md](#agentsmd-project-rules), [Per-model formatting notes](#per-model-formatting-notes), [Auto memory](#auto-memory) |
-| [4. Commands and screen controls](#part-4-commands-and-screen-controls) | [What stop reaches](#what-stop-reaches), [Screen controls](#screen-controls), [Running a skill](#running-a-skill), [/init](#init), [Custom commands](#custom-commands), [Shell escape](#shell-escape), [/tasks](#tasks), [/memory](#memory), [/config](#config), [/compact](#compact), [/clear](#clear), [/rewind](#rewind), [Sampling](#sampling-temperature-top_p-top_k), [/review](#review), [/redo](#redo), [/model-invocable](#model-invocable), [/usage totals](#usage-totals), [/export](#export), [/mcps](#mcps), [What the transcript shows](#what-the-transcript-shows), [Where localcode may connect](#where-localcode-may-connect), [What a session log holds](#what-a-session-log-holds-and-who-can-read-it), [/llm-doctor](#llm-doctor), [/context](#context), [The switches](#the-switches), [Other local commands](#other-local-commands) |
-| [5. Sessions](#part-5-sessions) | [Switching sessions](#switching-sessions), [Archive](#archiving-a-conversation), [Referring to another conversation](#referring-to-another-conversation-with-name), [Rename and delete](#renaming-and-deleting-sessions), [Context window](#context-window-management), [Session logs](#session-logs), [Restart recovery](#daemon-restart-and-session-recovery) |
-| [6. Web UI](#part-6-web-ui) | [Resizing and hiding the panels](#resizing-and-hiding-the-side-panels), [Left panel: sessions](#left-panel-sessions), [Right panel](#right-panel), [Drag and drop attach](#drag-and-drop-file-attach), [Pasting an image](#pasting-an-image), [Status bar](#status-bar-under-the-prompt), [Settings](#settings), [Switching agents with Tab](#switching-agents-with-tab), [Markdown rendering](#model-output-renders-as-markdown), [Watching a long turn](#watching-a-long-turn), [Redirecting a turn](#redirecting-a-turn-while-it-runs) |
-| [7. Agents and automation](#part-7-agents-and-automation) | [Available tools](#available-tools), [Combining agents](#combining-agents), [Orchestration](#orchestration), [Smart Agent](#smart-agent), [Browser](#browser), [SSH](#ssh), [Leaving the project](#leaving-the-project), [Plan mode](#plan-mode), [Auto delegation](#auto-delegation), [Debate](#debate), [Effort](#effort), [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps), [Debug log](#debug-log), [Scheduled tasks](#scheduled-tasks), [Repeating tasks](#repeating-tasks), [Background tasks](#background-tasks), [Switching models](#switching-models), [Python on Windows](#python-on-windows), [Local LLMs](#attaching-a-local-llm), [Checking for updates](#checking-for-updates) |
-| [Known limitations](#known-limitations) | |
+| [Quick reference](#quick-reference) | [Keys you will use every day](#keys-you-will-use-every-day), [Commands you will use every day](#commands-you-will-use-every-day), [Useful features you may not know](#useful-features-you-may-not-know) |
+| [Part 1. Getting started](#part-1-getting-started) | [Terms](#terms), [First session](#first-session), [Run modes](#run-modes), [One prompt, no window: localcode run](#one-prompt-no-window-localcode-run), [Desktop window (experimental)](#desktop-window-experimental), [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel) |
+| [Part 2. Configuration](#part-2-configuration) | [Config file (config.json)](#config-file-configjson), [Managing MCP servers with localcode mcp](#managing-mcp-servers-with-localcode-mcp), [Fine grained permission rules](#fine-grained-permission-rules), [Answering a permission prompt: once, this session, or always](#answering-a-permission-prompt-once-this-session-or-always), [Viewing and changing permission settings without waiting for a prompt](#viewing-and-changing-permission-settings-without-waiting-for-a-prompt), [Switching the workspace directory](#switching-the-workspace-directory), [Hooks](#hooks), [Authenticating with localcode login](#authenticating-with-localcode-login), [Checking a JWT key: localcode check-jwt-key](#checking-a-jwt-key-localcode-check-jwt-key) |
+| [Part 3. Project context](#part-3-project-context) | [Skills](#skills), [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from), [AGENTS.md project rules](#agentsmd-project-rules), [Additional instruction files](#additional-instruction-files), [Per-model formatting notes](#per-model-formatting-notes), [Auto memory](#auto-memory) |
+| [Part 4. Commands and screen controls](#part-4-commands-and-screen-controls) | [Command reference](#command-reference), [Screen controls](#screen-controls), [What stop reaches](#what-stop-reaches), [Running a skill](#running-a-skill), [/init](#init), [Custom commands](#custom-commands), [Shell escape](#shell-escape), [/tasks](#tasks), [/memory](#memory), [/config](#config), [/compact](#compact), [/clear](#clear), [/rewind](#rewind), [/redo](#redo), [/review](#review), [/model-invocable](#model-invocable), [/usage totals](#usage-totals), [/export](#export), [/mcps](#mcps), [/context](#context), [/llm-doctor](#llm-doctor), [The switches](#the-switches), [Status, workspace and reload commands](#status-workspace-and-reload-commands), [Other local commands](#other-local-commands), [What the transcript shows](#what-the-transcript-shows), [Replies in the terminal](#replies-in-the-terminal), [Sampling: temperature, top_p, top_k](#sampling-temperature-top_p-top_k), [Where localcode may connect](#where-localcode-may-connect), [What a session log holds, and who can read it](#what-a-session-log-holds-and-who-can-read-it) |
+| [Part 5. Sessions](#part-5-sessions) | [Switching sessions](#switching-sessions), [Archiving a conversation](#archiving-a-conversation), [Referring to another conversation with #<name>](#referring-to-another-conversation-with-name), [Renaming and deleting sessions](#renaming-and-deleting-sessions), [Context window management](#context-window-management), [Session logs](#session-logs), [Daemon restart and session recovery](#daemon-restart-and-session-recovery) |
+| [Part 6. Web UI](#part-6-web-ui) | [Screen map](#screen-map), [Keys in the Web UI](#keys-in-the-web-ui), [Resizing and hiding the side panels](#resizing-and-hiding-the-side-panels), [Left panel: sessions](#left-panel-sessions), [Right panel](#right-panel), [Drag and drop file attach](#drag-and-drop-file-attach), [Pasting an image](#pasting-an-image), [Status bar under the prompt](#status-bar-under-the-prompt), [Settings](#settings), [Switching agents with Tab](#switching-agents-with-tab), [Finding a word in the conversation](#finding-a-word-in-the-conversation), [Translate](#translate), [Model output renders as markdown](#model-output-renders-as-markdown), [Watching a long turn](#watching-a-long-turn), [Redirecting a turn while it runs](#redirecting-a-turn-while-it-runs), [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps) |
+| [Part 7. Agents and models](#part-7-agents-and-models) | [Choosing a mode](#choosing-a-mode), [Available tools](#available-tools), [Combining agents](#combining-agents), [Default agent](#default-agent), [Subagent delegation depth](#subagent-delegation-depth), [Orchestration](#orchestration), [Smart Agent](#smart-agent), [Plan mode](#plan-mode), [Auto delegation](#auto-delegation), [Debate](#debate), [Effort](#effort), [Switching models](#switching-models) |
+| [Part 8. Browser, terminals and remote desktop](#part-8-browser-terminals-and-remote-desktop) | [The four panels compared](#the-four-panels-compared), [Browser](#browser), [SSH](#ssh), [PowerShell](#powershell), [Remote desktop](#remote-desktop), [Leaving the project](#leaving-the-project), [Python on Windows](#python-on-windows) |
+| [Part 9. Scheduled and background work](#part-9-scheduled-and-background-work) | [Scheduled tasks](#scheduled-tasks), [Repeating tasks](#repeating-tasks), [Background tasks](#background-tasks) |
+| [Part 10. Updates and diagnostics](#part-10-updates-and-diagnostics) | [Debug log](#debug-log), [Checking for updates](#checking-for-updates) |
+| [Known limitations](#known-limitations) |  |
+| [Files and environment](#files-and-environment) | [Files localcode keeps](#files-localcode-keeps), [Environment variables](#environment-variables) |
+| [Changes from earlier versions](#changes-from-earlier-versions) |  |
+
+## Quick reference
+
+### Keys you will use every day
+
+| To | TUI | Web UI and desktop window |
+|---|---|---|
+| Send | **Enter** | **Enter** |
+| New line | **Ctrl+J** | **Shift+Enter** |
+| Stop the turn | **Esc** | **Esc**, or the stop button |
+| Let a waiting sub-agent run on | **Ctrl+B** | **let go** |
+| Next agent (previous) | **Tab** | **Tab** (**Shift+Tab**) |
+| Find in the conversation | **Ctrl+F** | **Ctrl+F** or **Cmd+F** |
+| Pick an earlier prompt | **Ctrl+R** on an empty prompt | |
+| Jump between your own prompts | | **Alt+Up**, **Alt+Down** |
+| Step the reasoning effort | **Ctrl+E** | the **effort** button |
+| Open folded reasoning | **Ctrl+O** | click the block's header |
+| Complete a command or `#name` | **Right arrow** | **Right arrow** |
+| Answer a permission prompt | `y` `s` `a` `n` `d` (upper case: every identical request waiting) | the dialog's buttons |
+| Zoom | the terminal's own | **Ctrl** or **Cmd** with **+**, **-**, **0**, or with the wheel |
+
+All keys: [Screen controls](#screen-controls).
+
+### Commands you will use every day
+
+| Command | Does |
+|---|---|
+| `/help` | Lists commands, skills and custom commands |
+| `/model [<profile>]` | Changes the model for this conversation and keeps the agent |
+| `/effort [off\|low\|medium\|high\|xhigh\|default]` | How hard the model thinks |
+| `/compact [instructions]` | Summarizes the conversation now to free context |
+| `/context` | What the next request is made of |
+| `/rewind`, `/redo` | Undo the last turn and its file changes; put it back |
+| `/review [staged\|head\|<revision>\|<path>]` | Reads a change and says what is wrong with it |
+| `/schedule <when> <what to do>` | Books a prompt for later or on repeat |
+| `/usage [all\|today\|week\|month]` | Tokens spent per model |
+| `/workspace [<path>]` | Shows or moves the conversation's directory |
+| `/init [focus]` | Writes or improves `AGENTS.md` |
+| `!<command>` | Runs a shell command and puts its output in the conversation, with no model call |
+| `#<name>` | Points the model at another conversation |
+
+Every command, with arguments and where it works: [Part 4](#part-4-commands-and-screen-controls).
+
+### Useful features you may not know
+
+| Feature | How | See |
+|---|---|---|
+| Change model, keep the agent | `/model <profile>`: the agent's prompt, tools and permissions stay | [Switching models](#switching-models) |
+| Undo a turn, files included | `/rewind`. Your prompt comes back to the box. `/redo` undoes the rewind. | [/rewind](#rewind) |
+| Try another direction safely | **fork** on a session card copies the conversation and switches to the copy | [Left panel: sessions](#left-panel-sessions) |
+| Hand the model another conversation | `#S2` or `#"title"` in a prompt; **Right arrow** completes the name | [Referring to another conversation](#referring-to-another-conversation-with-name) |
+| Run a shell command without the model | `!go test ./...`; `!!text` sends text starting with `!` | [Shell escape](#shell-escape) |
+| Talk to the model mid-turn | Type and send while it works; the message arrives at the next tool boundary | [Redirecting a turn](#redirecting-a-turn-while-it-runs) |
+| Let a slow sub-agent finish later | **Ctrl+B** or **let go**; read it with `/tasks <id>` | [Background tasks](#background-tasks) |
+| One answer for a fan-out | Upper-case `Y` `N` `S` `A` `D` in the TUI, or the "same answer" box in the dialog | [Answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always) |
+| Review before a commit | `localcode run "/review staged"` in a git hook | [localcode run](#one-prompt-no-window-localcode-run) |
+| Work on a schedule | `/schedule every day at 9am run the tests and report failures` | [Scheduled tasks](#scheduled-tasks) |
+| A second opinion, round after round | **debate**: another agent reviews this one's work | [Debate](#debate) |
+| Find where a path last came up | **Ctrl+F** searches newest first and opens folded tool results | [Finding a word](#finding-a-word-in-the-conversation) |
+| Translate any selection | Right-click, **Translate to** *language* | [Translate](#translate) |
+| Work beside the model | **Hold** in the SSH, PowerShell and remote desktop panels keeps the model out while you type | [Part 8](#part-8-browser-terminals-and-remote-desktop) |
+| Quiet one MCP server | `/mcps off <server>` in one conversation; `/reset-mcp <server>` reconnects it | [/mcps](#mcps) |
+| Cap a local GPU | `max_concurrent_tasks` on its provider: background tasks queue there, not everywhere | [Provider fields](#provider-fields) |
+| Find a project's sessions | The session filter matches the full workspace path, not only titles | [Left panel: sessions](#left-panel-sessions) |
+| Keep a one-shot conversation | `localcode run --session ...`, then continue it in the TUI or Web UI | [localcode run](#one-prompt-no-window-localcode-run) |
+| Run a skill file once | `/skill ./path/SKILL.md` without installing it | [Running a skill](#running-a-skill) |
+| Rerun a stopped plan | `/workflow resume`: finished agent turns are reused | [Saved workflows](#saved-workflows) |
 
 ## Part 1. Getting started
 
-Default operation: one local daemon, one attached TUI, and a Web UI on the same sessions. Other modes cover scripts, remote daemons, and the experimental desktop window.
+One daemon holds the conversations and runs the tools. The TUI, the Web UI and the desktop window are views of it; `localcode run` answers one prompt without a window.
+
+```mermaid
+flowchart LR
+  TUI["TUI<br/>(terminal)"] -->|HTTP and events| D
+  WEB["Web UI<br/>(browser tab)"] -->|HTTP and events| D
+  D[("Daemon<br/>127.0.0.1:4096<br/>sessions, tools, scheduler")]
+  GUI["Desktop window"] -->|private loopback port| GD[("Its own daemon")]
+  RUN["localcode run"] -.->|in process, or --session<br/>through a running daemon| D
+  D --> P["Model providers"]
+  D --> T["Tools: files, shell, MCP,<br/>browser, SSH, PowerShell, RDP"]
+```
 
 ### Terms
 
 | Term | Meaning |
 |---|---|
+| Daemon | The process that keeps sessions, runs turns and tools, and serves the Web UI and the HTTP API. `localcode` starts one; `--headless` runs one alone. |
+| Session, conversation | One conversation with its transcript, agent, workspace and settings. Kept in `~/.localcode/sessions/` until deleted. |
+| Workspace | The directory a conversation works in. File tools resolve relative paths against it, and leaving it asks first. |
 | Provider | A connection to a model service: `anthropic`, `bedrock` or `openai-compat`. Set under `providers`. |
 | Profile | One model on one provider, with its limits such as `max_tokens` and `context_window`. Set under `profiles`. |
 | `default_profile` | The profile a conversation uses when its agent names none. |
@@ -42,233 +137,240 @@ Default operation: one local daemon, one attached TUI, and a Web UI on the same 
 
 ### First session
 
-Run `localcode` in the project directory. The TUI opens in the terminal. The Web UI is at `http://127.0.0.1:4096` on the same sessions. When that port is taken, the startup output names the address used instead.
+Install, give localcode one model, run `localcode` in the project directory.
 
-| Action | TUI | Web UI |
+| Step | Do | Detail |
+|---|---|---|
+| 1. Install | Follow [INSTALL.md](INSTALL.md) | macOS, Linux and Windows packages; the Windows MSI also installs the desktop window |
+| 2. A model | `localcode login anthropic`, or a provider in `~/.localcode/config.json` | `login anthropic` stores the key and prints a complete starter config.json with `default_profile`. See [Config file](#config-file-configjson) and [Attaching a local LLM](#attaching-a-local-llm). |
+| 3. Start | `localcode` in the project directory | The TUI opens in the terminal. The terminal prints each startup step while the prompt is not there yet: configuration, model providers, sessions, skills and commands, conversation history, each MCP server by name. |
+| 4. Web UI (optional) | Open `http://127.0.0.1:4096` | Same sessions as the TUI, at the same time. When the port is taken, the startup output names the address used instead. |
+
+| Action | TUI | Web UI and desktop window |
 |---|---|---|
 | Send a message | **Enter** | **Enter** |
-| Answer a permission prompt | `y` allow once, `s` allow for session, `a` always allow when offered, `n` deny. The prompt box must be empty. | The buttons in the dialog |
-| Stop the running turn | **Esc** | **Esc** |
+| New line in the prompt | **Ctrl+J** | **Shift+Enter** |
+| Answer a permission prompt | `y` once, `s` this session, `a` always (when offered), `n` deny, `d` this directory (boundary prompts). Empty prompt box only. | The buttons in the dialog |
+| Stop the running turn | **Esc** | **Esc** or the stop button |
+| Let a waiting sub-agent run on | **Ctrl+B** | **let go** |
 | List commands | `/help` | `/help` |
-| Quit | **Ctrl+C** on an empty prompt, or `exit`, `quit`, `:q`, `/exit`, `/quit`, `/q` | Close the tab |
+| Quit | **Ctrl+C** on an empty prompt, or `exit`, `quit`, `:q`, `/exit`, `/quit`, `/q` | Close the tab or window |
+
+More keys: [Screen controls](#screen-controls). Every command: [Part 4](#part-4-commands-and-screen-controls).
+
+<details>
+<summary>Details: the banner and the version</summary>
+
+* The terminal banner and the window's splash name no version. Where a process cannot replace itself, it hands over to a newer staged copy a moment later, so the binary's own number can be the wrong one.
+* `/version` asks the daemon, which is the process serving the session. `localcode version` answers for the binary.
+* `--headless` prints no banner and no startup steps: it runs unattended into a log.
+
+</details>
 
 ### Run modes
 
 ```bash
-localcode --agent general-purpose
+localcode                                   # daemon + TUI
+localcode --headless --listen 0.0.0.0:4096  # daemon only, for a server
+localcode --server http://host:4096         # TUI only, attached to a daemon
+localcode-gui                               # desktop window (gui build)
 ```
 
-| Flag | Default | Meaning |
+| Flag | Default | Effect |
 |---|---|---|
-| `--config <path>` | none | Use only this file, and the files its `include` lists, as config. Without it, `~/.localcode/config.json` and `./.localcode/config.json` are merged, with the project file winning. |
-| `--agent <name>` | `general-purpose` | Which model profile to use, resolved through the `agents` map in config |
-| `--listen <host:port>` | `127.0.0.1:4096` | Address the daemon binds. The Web UI is served here too. See [When the port is already taken](#when-the-port-is-already-taken). |
-| `--server <url>` | none | Do not start a local daemon. Attach the TUI to an already running daemon, which may be remote. |
-| `--headless` | `false` | Run the daemon alone with no TUI, exposing the HTTP API and Web UI |
-| `--gui` | on for a `-tags gui` build, off otherwise | Open the native desktop window instead of the TUI. `--gui=false` forces the TUI on a build that has the window. |
-| `-version`, `--version` | `false` | Print the build version and exit |
+| `--config <path>` | none | Use only this file, and the files its `include` lists. Without it, `~/.localcode/config.json` and `./.localcode/config.json` are merged, the project file winning. |
+| `--agent <name>` | `default_agent`, else `general-purpose` | The agent a new session starts on. Resolved through `agents`. With `--server`, passed to that daemon as is and `default_agent` is not read. `--headless` and `--gui` ignore it. |
+| `--listen <host:port>` | `127.0.0.1:4096` | Address the daemon binds, and where the Web UI is served. See [When the port is already taken](#when-the-port-is-already-taken). |
+| `--server <url>` | none | Start no daemon. Attach the TUI to a running daemon, which may be remote. |
+| `--headless` | `false` | Daemon only: HTTP API and Web UI, no TUI. |
+| `--gui` | on in a `-tags gui` build, off otherwise | Open the desktop window instead of the TUI. `--gui=false` forces the TUI in a build that has the window. |
+| `-version`, `--version` | `false` | Print the binary's version and exit. Same as `localcode version`. |
 
-Subcommands: `run`, `login`, `check-jwt-key`, `mcp`, `version`. `localcode version` is equivalent to `-version`.
-
-### One prompt, no window: `localcode run`
-
-`localcode run` answers one prompt and exits. It is intended for scripts, pipes, and benchmarks.
-
-```
-localcode run "what does this repo do?"
-echo "summarise the last commit" | localcode run
-localcode run --format json --bare --model qwen3:32b "fix the failing test"
-```
-
-Default execution characteristics:
-
-* In-process execution with no bound port
-* In-memory conversation removed at process exit
-* No files under `~/.localcode/sessions`
-* No session-list entry
-
-| Flag | Default | What it does |
-|---|---|---|
-| `--format` | `text` | `text` streams the answer as it arrives; `json` prints one object at the end; `stream-json` prints one event per line, the same events every other client reads. The `json` object's `usage` is the whole run: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_read_or_write_tokens` and `calls`, summed over every model call it made, a sub-agent's and an automatic compaction's included |
-| `--agent <name>` | `general-purpose` | Which agent answers. The default `general-purpose` needs no entry under `agents` and runs on `default_profile`. Any other name must be declared under `agents`, or the run stops with an error. `default_agent` is not read. |
-| `--profile <name>` | the agent's own | Which model profile to use |
-| `--model <id>` | the profile's own | Override the model id inside that profile |
-| `--bare` | `false` | Load nothing but the base prompt |
-| `--skip-permissions` | `false` | Run tools without asking |
-| `--timeout <duration>` | none | Give up after this long, e.g. `90s` |
-| `--config <path>` | none | Same as the top-level flag |
-| `--session` | `false` | Keep the conversation so it can be continued in the TUI or Web UI. Prints its id on stderr |
-| `--server <url>` | none | Daemon to run a kept conversation through. Only meaningful with `--session` |
-| `--listen <host:port>` | `127.0.0.1:4096` | Where to look for a running daemon, for `--session` |
-
-The prompt may be an argument or stdin. Use stdin for prompts that contain newlines or quotes.
-
-| Behavior | Detail |
-|---|---|
-| `--bare` | Loads only the base system prompt, workspace, and tools. Excludes `AGENTS.md`, `CLAUDE.md`, skills, memory and the memory tools, custom commands, and hooks. Creates no memory directory. Suitable for controlled comparisons. |
-| Permission request | Refused immediately because no interactive client can answer it. `--skip-permissions` is equivalent to `/permission-skip-all` for the run. |
-| Failure | Non-zero exit status. JSON output includes an `error` field. |
-| Smart Agent | Supports the work-order prompt, `update_plan`, fallback, cache markers and credential-path checks when `smart_agent` is enabled. The turn log is not written, and `ask_user` is not offered. |
-| Orchestration | The six specialists plus `Task`, `TaskBackground` and `TaskCollect` when `orchestrate` is enabled. The `Orchestrate` tool is available too, but every plan requires permission, and there is nobody here to ask. Without one of the following settings the tool is not offered at all, so the model does not orchestrate rather than being refused after planning. |
-
-```
-localcode run --skip-permissions "..."
-```
-
-```json
-"permission": { "Orchestrate": "allow" }
-```
-
-`Task` delegation remains available. Each delegated session applies its own tool permissions.
-
-Unavailable tools:
-
-* `Schedule`: the process exits before scheduled execution
-* `session_read`: no other conversation is available
-* Debate: requires an interactive conversation
-* `ask_user`: nobody is present to answer
-* MCP tools: a turn `localcode run` builds itself does not start or connect MCP servers, with or without `--bare`. A `--session` turn routed to a running daemon uses the daemon's MCP tools.
-
-The process waits for outstanding background tasks before exit. The wait is reported on stderr and remains subject to `--timeout`.
-
-`--session` preserves the conversation:
-
-| Daemon state | Where it runs | When it appears |
-|---|---|---|
-| A daemon is listening | On the daemon | Immediately, in the TUI and Web UI |
-| Nothing is listening | Here, written to disk | Next time a daemon starts |
-
-The daemon reads the session directory only at startup. Routing a kept session through a running daemon provides immediate visibility and avoids concurrent writers.
-
-`--bare`, `--profile`, `--model`, and `--skip-permissions` apply to the local `run` process. When any of these flags is combined with `--session`, the turn runs locally even if a daemon is available. The command reports this choice.
-
-Common commands:
-
-| Command | What it does |
-|---|---|
-| `localcode` | Starts a local daemon and attaches the TUI. Open `http://127.0.0.1:4096` in a browser to use the Web UI on the same sessions at the same time. |
-| `localcode --headless --listen 0.0.0.0:4096` | Daemon only. Meant for a remote server. |
-| `localcode --server http://host:4096` | TUI only, attached to an existing daemon. |
-| `localcode-gui` | Experimental native desktop window. Built with `-tags gui`. Releases ship it only in the Windows MSI. On macOS it is a source build. See [Desktop window](#desktop-window-experimental). |
+* **Which mode wins:** `--headless`, then `--gui`, then `--server`. In a gui build `--gui` is on by default, so `localcode-gui --server <url>` opens the window and ignores `--server`. Add `--gui=false` to attach a TUI.
+* **Subcommands:** `run`, `login`, `check-jwt-key`, `mcp`, `version`. A word that is neither a flag nor a subcommand is refused with the list of subcommands.
 
 #### When the port is already taken
 
-`localcode` needs the `--listen` address for its daemon. Address conflicts are handled as follows:
+`localcode` needs the `--listen` address for its daemon.
 
 | What holds the address | What happens |
 |---|---|
-| A localcode daemon in the same directory | Attach the TUI and use that daemon's sessions. |
-| A localcode daemon in another directory, implicit default address | Start a new daemon on a free port and report both workspaces. |
-| A localcode daemon in another directory, explicit `--listen` | Return an error naming both directories. Run from that directory or choose another address. |
-| Another process, implicit default address | Bind a free port and report the Web UI address. |
-| Another process, explicit `--listen` | Return an error. Stop the process or choose another address. |
+| A localcode daemon in the same directory | The TUI attaches to it and uses its sessions. |
+| A localcode daemon in another directory, default address | A new daemon starts on a free port. Both workspaces are reported. |
+| A localcode daemon in another directory, explicit `--listen` | Error naming both directories. Run from that directory or choose another address. |
+| Another program, default address | A free port is bound and the Web UI address reported. |
+| Another program, explicit `--listen` | Error. Stop that program or choose another address. |
 
-Workspace matching uses resolved physical paths. A symlink and its target count as the same directory, including `/tmp` and `/private/tmp` on macOS.
+<details>
+<summary>Details: how the TUI recognises its own daemon</summary>
 
-Before attachment, the TUI verifies `GET /api/version` and `GET /api/workspace`. A non-localcode server is treated as another process. A localcode server that does not report its workspace is treated as a different workspace.
+* Workspaces are compared as resolved physical paths. A symlink and its target are the same directory, `/tmp` and `/private/tmp` on macOS included.
+* Before attaching, the TUI checks `GET /api/version` and `GET /api/workspace`. A server that is not localcode counts as another program. A localcode server that does not report its workspace counts as a different workspace.
+* The desktop window uses a port of its own and never meets this conflict.
 
-The desktop window uses an OS-assigned private port and does not have this conflict.
+</details>
+
+### One prompt, no window: `localcode run`
+
+Answers one prompt and exits. For scripts, pipes, git hooks and benchmarks.
+
+```bash
+localcode run "what does this repo do?"
+echo "summarise the last commit" | localcode run
+localcode run --format json --bare --model qwen3:32b "fix the failing test"
+localcode run "/review staged"          # a slash command, skill or custom command works too
+```
+
+| Flag | Default | Effect |
+|---|---|---|
+| `--format` | `text` | `text` streams the answer. `json` prints one object at the end. `stream-json` prints one event per line: the same events every client reads. |
+| `--agent <name>` | `general-purpose` | Which agent answers. `default_agent` is not read. In process, any name other than `general-purpose` must be declared under `agents`. A `--session` turn on a running daemon takes any name, and one that is no agent runs on `default_profile` with no prompt or tool list of its own. |
+| `--profile <name>` | the agent's own | Which model profile to use |
+| `--model <id>` | the profile's own | Override the model id inside that profile |
+| `--bare` | `false` | Base system prompt, workspace and tools only (see below) |
+| `--skip-permissions` | `false` | Run tools without asking. Same as `/permission-skip-all` for the run. |
+| `--timeout <duration>` | none | Give up after this long, e.g. `90s` |
+| `--config <path>` | none | Same as the top-level flag |
+| `--session` | `false` | Keep the conversation so the TUI or Web UI can continue it. Prints its id on stderr. |
+| `--server <url>` | none | Daemon to run a kept conversation through. Only with `--session`. |
+| `--listen <host:port>` | `127.0.0.1:4096` | Where to look for a running daemon, for `--session` |
+
+| Input and output | Behaviour |
+|---|---|
+| Prompt | An argument, or stdin when there is none or it is `-`. Use stdin for prompts with newlines or quotes. |
+| `json` object | `session_id`, `result`, `duration_ms`, `tools` (each `name`, `input`, `is_error`), `usage`, `error` |
+| `usage` | The whole run: `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_read_or_write_tokens`, `calls`, summed over every model call, sub-agents and automatic compaction included |
+| Exit status | `0` on success. `1` on a failed turn, `gave up after <d>` (the turn itself outran `--timeout`), `fell behind the event stream`, a bad `--format`, `--server` without `--session`, or no prompt. Errors go to stderr as `error: ...`. |
+| `error` field | Also filled by an error the turn recovered from, while the exit status is `0`. Scripts test the exit status. |
+| Background tasks | The process waits for them before it exits and says so on stderr. `--timeout` ends that wait too, and the run then reports the turn's own result: `0` when the turn succeeded. |
+
+**Default execution:** in process, no bound port, the conversation in memory and gone at exit, nothing under `~/.localcode/sessions`, no session-list entry.
+
+| Feature | In a run |
+|---|---|
+| `--bare` | Leaves out `AGENTS.md`, `CLAUDE.md`, skills, memory and the memory tools, custom commands and hooks. Creates no memory directory. For controlled comparisons. |
+| Permission request | Refused at once: nobody is there to answer. `--skip-permissions`, or an `allow` rule, authorizes the tool. |
+| Slash commands | Daemon commands, custom commands and skills run. `/schedule` answers that this build has no scheduler. `/rewind`, `/redo` and `/debate` are refused. A switch command applies to this run only. `/help` is a client command and is not answered. |
+| Smart Agent | Work-order prompt, `update_plan`, fallback, cache markers and credential-path checks, when `smart_agent` is on. No turn log, no `ask_user`. |
+| Orchestration | The six specialists plus `Task`, `TaskBackground` and `TaskCollect`, when `orchestrate` is on. Each delegated session applies its own tool permissions. The `Orchestrate` tool is offered only with `--skip-permissions` or `"permission": { "Orchestrate": "allow" }`, because every plan asks first. |
+
+| Not available in a run | Why |
+|---|---|
+| `Schedule` | The process exits before the time comes |
+| `session_read` | No other conversation is there |
+| Debate | Needs an interactive conversation |
+| `ask_user` | Nobody is there to answer |
+| `browser`, `ssh`, `powershell`, `rdp` | Never registered in a run |
+| MCP tools | A run does not start MCP servers, with or without `--bare`. A `--session` turn routed to a running daemon uses the daemon's. |
+
+**Keeping the conversation with `--session`:**
+
+| Daemon state | Where the turn runs | When the conversation appears |
+|---|---|---|
+| A daemon is listening | On the daemon | At once, in the TUI and Web UI |
+| Nothing is listening | Here, written to disk | When a daemon next starts (it reads the session directory at startup only) |
+
+* `--bare`, `--profile`, `--model` and `--skip-permissions` apply to this process. Any of them with `--session` keeps the turn local even when a daemon is listening, and the command says so.
+* `--config` is not one of them: a turn routed to a running daemon uses the daemon's config.
 
 ### Desktop window (experimental)
 
-The desktop build runs the Web UI in a native window on a private loopback port.
+The Web UI in a native window, on a private loopback port, with its own daemon.
 
-```bash
-./localcode-gui
-```
+| Platform | How you get it | Engine |
+|---|---|---|
+| Windows | The MSI installs `localcode-gui.exe` beside `localcode.exe` and a **LocalCode (Desktop)** shortcut, and runs the WebView2 Evergreen Bootstrapper when needed. A missing network, an existing runtime, or a bootstrapper that does not reinstall does not fail the install. | WebView2 |
+| macOS | Source build: `make gui-mac` builds `localcode-gui`, `make dist-mac-gui` a universal `LocalCode.app`. The `LocalCode.app` in a release opens the TUI in Terminal, not the window. An unsigned `.app` needs right-click and **Open** on first launch. | WKWebView |
+| Linux | None. `--gui` returns an error. Use the Web UI in a browser. | |
 
-A `-tags gui` build enables GUI mode by default. Use `--gui=false` for the TUI. The native views are WKWebView on macOS and WebView2 on Windows.
-
-Startup behavior:
-
-* Immediate startup screen with current phase and MCP server name
-* Lazy AWS configuration and credential loading on the first Bedrock request
-* Persistent error screen on startup failure
-* No console output requirement for `localcode-gui.exe`
-
-Platform support:
-
-| Platform | Support and build |
+| Window | Behaviour |
 |---|---|
-| macOS | `make dist-mac-gui` builds universal `LocalCode.app`. `make gui-mac` builds `localcode-gui`. WKWebView is part of macOS. |
-| Windows | `.github/workflows/gui-windows.yml` builds `localcode-gui.exe` on Windows. The MSI installs it with `localcode.exe`, adds a **LocalCode (Desktop)** shortcut, and runs the WebView2 Evergreen Bootstrapper when needed. Missing network access, an existing runtime, or a non-reinstalled bootstrapper does not fail installation. |
-| Linux | No desktop build. `--gui` returns an error. Use the browser Web UI. WebKitGTK would require a distribution-specific CGo build. |
+| Start | Splash screen at once with the current startup step and MCP server name. A start that fails keeps an error screen up. |
+| Size | 1100x800 the first time. The last port is remembered in `~/.localcode/window-port`. |
+| Title bar | macOS: transparent native title bar, native drag and window controls. Windows: frameless, a 28px drag area, six-pixel resize edges, double-click to maximize, the page's own window buttons; Alt+F4 and the taskbar's Close work. |
+| Menus | macOS: an Edit menu (Undo **Cmd+Z**, Redo **Shift+Cmd+Z**, Cut, Copy, Paste, Select All), which is what makes **Cmd+C** and **Cmd+V** work. No Quit item, so **Cmd+Q** does nothing: close the window, which records what a restart restores. |
+| Right-click | **Translate to** *language* after Copy when text is selected, on Windows and macOS. See [Translate](#translate). |
+| Workspace | Click the workspace path at the top: the Workspace dialog opens, with **Browse…** for the system folder picker. See [Switching the workspace directory](#switching-the-workspace-directory). |
+| Bedrock | AWS configuration and credentials load on the first Bedrock request, not at start. |
+| Console | `localcode-gui.exe` is linked with `-H windowsgui`: no console window, and `cmd` gets its prompt back at once. Run console subcommands (`version`, `mcp`, `login`) through `localcode.exe`. |
 
-`localcode-gui.exe` is linked with `-H windowsgui`. Launching it from `cmd` returns the prompt immediately and Explorer shows no console window. Run console-only subcommands such as `version`, `mcp`, and `login` through `localcode.exe`.
-
-Window chrome:
-
-| Platform | Behavior |
+| Link the model writes | Opens in |
 |---|---|
-| macOS | Transparent native title bar with hidden title text. Native drag and window controls remain available. |
-| Windows | Frameless window with a 28px drag area, six-pixel resize edges, double-click maximize, and page-provided window buttons. Alt+F4 and taskbar Close remain available. |
+| `http` or `https` | The system's default browser. On Windows, through the shell, so a changed default applies without a restart. On macOS, through `open`. |
+| Anything else | Nothing. On Windows the window shows nothing either. |
 
-Links in the window:
+<details>
+<summary>Details: which addresses are handed over, gui-frame.log, the system title bar</summary>
 
-| Platform | Behavior |
-|---|---|
-| Windows | A link a model writes (and any other request for a new window) opens in the system's default browser, the one chosen under Default apps for `http` and `https`. Only `http` and `https` addresses are handed over. Anything else is dropped without opening a window. |
-| macOS, Linux | A click on a web link (left or middle button) opens it in the system's default browser, through `open` on macOS and `xdg-open` on Linux. The window has no new-window request to answer there: without one, WKWebView and WebKitGTK did nothing with a click on a link the model wrote. The page sends the click to the window instead, and the window holds the address to the same rules as Windows. |
+* An address is dropped when it is empty, longer than 8192 bytes, not `http` or `https`, without a host, or contains a space, a control character, a double quote, `<` or `>`.
+* A `%` that does not start an escape (`/50%off`) is handed over as `%25`.
+* macOS: the page sends a click on a web link (left or middle button) to the window, which applies the same rules. WKWebView does nothing with such a click by itself.
+* Windows writes `%LOCALAPPDATA%\localcode\gui-frame.log` on every launch, replacing the last one: frame removal, window style changes, drag and resize messages, whether the new-window hook was installed, and links dropped or not opened (the rule and the scheme, never the rest of the address).
+* When the new-window hook cannot be installed, links open in an Edge-engine popup and `gui-frame.log` says why.
+* For frame, drag, resize or button problems on Windows, use the standard title bar:
 
-On every platform only `http` and `https` addresses are handed over. On Windows a dropped link shows nothing in the window. An address is dropped when it is empty, longer than 8192 bytes, not `http` or `https`, without a host, or when it contains a space, a control character, a double quote, `<` or `>`. A `%` that does not start an escape (`/50%off`) is not a reason to drop an address: it is handed over as `%25`, which the Windows shell can open and which a server reads the same way. `gui-frame.log` records the rule that dropped it and the scheme, never the rest of the address.
+  ```
+  set LOCALCODE_TITLEBAR=1
+  localcode-gui.exe
+  ```
 
-Windows asks the default browser through the shell, the same way any other program does, so changing the default browser changes where links open without restarting the window. When the hook cannot be installed, the window falls back to the earlier behavior (an Edge-engine popup) and `%LOCALAPPDATA%\localcode\gui-frame.log` says why.
+* An MSI with the window: `make dist-msi VERSION=x.y.z GUI_EXE=path/to/localcode-gui.exe`.
 
-Build an MSI containing the GUI with `make dist-msi VERSION=x.y.z GUI_EXE=path/to/localcode-gui.exe`.
-
-Windows writes `%LOCALAPPDATA%\localcode\gui-frame.log` on every launch. The file records frame removal, window-style changes, drag or resize messages, whether the new-window hook was installed, and links that were dropped or failed to open. It is replaced on each launch.
-
-For Windows frame, drag, resize, or button problems, enable the standard title bar:
-
-```
-set LOCALCODE_TITLEBAR=1
-localcode-gui.exe
-```
-
-The unsigned macOS `.app` requires right-click and **Open** on first launch. A non-GUI build accepts `--gui` and returns a clear error; GUI mode remains disabled by default. Other run modes are unchanged.
-
-Click the workspace path at the top of the window to open the OS folder picker. See [Switching the workspace directory](#switching-the-workspace-directory).
+</details>
 
 ### Remote daemon over an SSH tunnel
 
 ```bash
-# on the Linux server
+# on the server
 localcode --headless --listen 127.0.0.1:4096
 
 # on your laptop
-ssh -L 4096:127.0.0.1:4096 linux-box
+ssh -L 4096:127.0.0.1:4096 server
 localcode --server http://localhost:4096   # terminal
 # or open http://localhost:4096 in a browser
 ```
 
-> Binding `0.0.0.0` exposes an arbitrary code execution API, since the bash tool is part of it. There is no auth token yet. Always reach the daemon over loopback plus an SSH tunnel, and never bind it directly to an untrusted network.
+> **The API has no authentication.** It runs shell commands. Bind loopback and reach it through an SSH tunnel. Never bind it to an untrusted network.
 
-The daemon refuses requests that a web page in your browser could make: a page from another site or another port, and a page on a name pointed at this machine. It answers `403` with the reason. Names it answers to: an address, `localhost`, a name under `.localhost`, this machine's own name (with or without `.local`), and the host in `--listen`. To reach it by another name, start it with `--listen <name>:<port>`. The rules are in [docs/API.md](API.md#read-this-first-no-auth-no-stability).
-
-The full route list lives in [docs/API.md](API.md): method and path, inputs, answers, and errors for all 67 routes, plus the event stream.
+| Protection | Rule |
+|---|---|
+| Requests from web pages | Refused with `403` and the reason: a page from another site or port, and a page on a name pointed at this machine. |
+| Names it answers to | An address, `localhost`, a name under `.localhost`, this machine's own name (with or without `.local`), and the host in `--listen`. Start with `--listen <name>:<port>` to be reached by another name. |
+| Routes | Every route, its inputs, answers and errors, and the event stream: [docs/API.md](API.md#read-this-first-no-auth-no-stability). |
 
 ## Part 2. Configuration
 
-Configuration uses a global file plus an optional project override. Use `config.example.json` as the complete reference. Runtime controls can change selected settings without a restart.
+One file, `~/.localcode/config.json`, read once when the daemon starts. A project file in the start directory is laid over it. `config.example.json` names every key.
+
+| To | Do |
+|---|---|
+| Start from nothing | Run [`localcode login anthropic`](#localcode-login-anthropic), then write the minimal config below |
+| Change a switch now and keep it | The settings window or the switch's slash command. See [How config is merged and when it applies](#how-config-is-merged-and-when-it-applies) |
+| Pick up a hand edit | Restart localcode. `/reset-mcp` for `mcp_servers`, `/reset-skills` for skills and commands |
+| Add an MCP server | [`localcode mcp add`](#managing-mcp-servers-with-localcode-mcp) |
+| Stop being asked about one command | **Always allow** at the prompt, or a [`permission` rule](#fine-grained-permission-rules) |
+| Stop being asked in this conversation | The permission pill, or `/permission-skip-tools`, `/read-outside`, `/write-outside` |
+| Check a gateway JWT | [`localcode check-jwt-key <provider>`](#checking-a-jwt-key-localcode-check-jwt-key) |
 
 ### Config file (config.json)
 
-| Scope | Path | Precedence |
+| Scope | Path | Read |
 |---|---|---|
-| Global | `~/.localcode/config.json` | Base settings |
-| Project | `<project>/.localcode/config.json` | Overrides global settings |
+| Global | `~/.localcode/config.json` | Always |
+| Project | `<start directory>/.localcode/config.json` | Always, laid over the global file. The start directory is where the daemon was started, not the conversation's workspace. |
+| Explicit | `--config <file>` | Instead of both files above |
 
-A minimal config names one provider, one profile, and `default_profile`. Run [`localcode login anthropic`](#localcode-login-anthropic) first, so the key is stored outside the file.
+A minimal config names one provider, one profile and `default_profile`. Run [`localcode login anthropic`](#localcode-login-anthropic) first, so the key is stored outside the file.
 
 ```json
 {
   "providers": { "anthropic": { "type": "anthropic" } },
-  "profiles":  { "main": { "provider": "anthropic", "model": "claude-sonnet-4-6" } },
+  "profiles":  { "main": { "provider": "anthropic", "model": "claude-sonnet-5" } },
   "default_profile": "main"
 }
 ```
 
-The larger example below shows several providers, agents, and an MCP server together.
+Several providers, agents and an MCP server together:
 
 ```json
 {
@@ -295,29 +397,136 @@ The larger example below shows several providers, agents, and an MCP server toge
 
 | File | What it is |
 |---|---|
-| `config.example.json` | Complete key reference plus a working setup with three providers, three `smart-*` profiles, Smart Agent, and six specialist definitions for when orchestration is on. |
+| `config.example.json` | Complete key reference plus a working setup: three providers, three `smart-*` profiles, Smart Agent, and six specialist definitions for when orchestration is on |
+
+**Limits**
+* No config file at all stops startup, with a message naming the paths looked at and the README's First run section.
+* Invalid configuration stops startup with an error naming the key, for example a profile whose provider is not defined.
+* A key localcode does not know is ignored without a message. A misspelled key is therefore not an error.
+
+#### How config is merged and when it applies
+
+localcode reads its config files once, when the daemon starts. Each layer below is laid over the one before it, and the last layer that sets a key wins. Arrows point from a lower layer to the layer over it.
+
+```mermaid
+flowchart LR
+  GI["Files in the global include list"] --> G["~/.localcode/config.json"]
+  G --> PI["Files in the project include list"]
+  PI --> P["start directory/.localcode/config.json"]
+  P --> M["Merged config"]
+  CI["Files in its include list"] --> C["--config file"]
+  C -- "with --config, only this chain is read" --> M
+```
+
+| Order (low to high) | File | Note |
+|---|---|---|
+| 1 | Each file the global file lists under `include`, in list order | Read only when listed. See [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code). |
+| 2 | `~/.localcode/config.json` | |
+| 3 | Each file the project file lists under `include` | |
+| 4 | `<start directory>/.localcode/config.json` | The directory the daemon process was started in |
+| Instead of 1 to 4 | `--config <file>`, with its own `include` files under it | Nothing else is read |
+
+How a higher layer combines with a lower one:
+
+| Kind | Keys | Higher layer |
+|---|---|---|
+| Map, per entry | `providers`, `profiles`, `agents`, `mcp_servers`, `permission` | An entry with the same name replaces the lower entry whole. A project's `permission.bash` list replaces the global `bash` list; it does not add to it. |
+| Per event | `hooks` | A list for an event replaces the lower list for that event |
+| Whole list | `instructions`, `model_commands` | Replaced. `"model_commands": []` clears the lower list. |
+| Whole block | `auto_delegate`, `network`, `translate` | Replaced whole. Fields are not merged. |
+| Switches | Every `true`/`false` key | Set wins, `false` included |
+| Pointer numbers | `subagent_depth`, `memory_retire_days`, `repeat_limit` | Set wins, `0` included |
+| Plain numbers and strings | `default_profile`, `default_agent`, `shell`, `max_concurrent_tasks`, `auto_compact_percent`, `trace_max_age_days`, `trace_max_total_mb`, `snapshot_max_age_days`, `update_url`, `verify_command`, `browser_path`, `powershell_path` | Set wins. `0` or `""` does not override, so a project cannot reset these to the default. |
+
+Where a saved change goes:
+* Every switch saved by the settings window or a slash command, every **Always allow** rule and every rule added in the Permissions window goes to the `--config` file, or to `~/.localcode/config.json` when there is none.
+* The project file is never written. A project value for the same key wins again at the next start.
+* With no config path to write (no home directory), a change applies for this run only and the reply says so.
+
+When a change applies:
+
+| Change | Applies |
+|---|---|
+| Settings window or slash command | At once, and saved |
+| Hand edit of `mcp_servers`, or `localcode mcp add`/`remove` | `/reset-mcp`. It re-reads the config files from the same start directory and reconnects every server. `/reset-mcp <server>` reconnects one server as already loaded, without re-reading. |
+| Hand edit of a skill or a custom command | `/reset-skills`. Moving a conversation to another workspace does not reload them: project skills and commands come from the daemon's start directory. |
+| Hand edit of anything else | Restart localcode |
+| `mouse` | The next TUI start. Read on the machine running the TUI. |
+
+What can change a key without a hand edit:
+
+| Key | Settings window | Slash command (saved) | Other |
+|---|---|---|---|
+| `smart_agent` | Behavior: **Smart Agent** | `/smart-agent` | `/config smart_agent on\|off` (this run only) |
+| `repeat_limit` | Behavior: **Repeated tool calls** | `/repeat-limit` | |
+| `fold_thinking` | Behavior: **Reasoning** | `/fold-thinking` | |
+| `keep_going` | Behavior: **Keep going** | `/keep-going` | |
+| `browser`, `browser_restore` | Tools: **Browser**, **Restore tabs after a restart** | `/browser`, `/browser restore` | |
+| `ssh`, `ssh_restore` | Tools: **SSH**, **Restore SSH after a restart** | `/ssh`, `/ssh restore` | |
+| `powershell` | Tools: **PowerShell** (Windows) | `/powershell` | |
+| `rdp` | Tools: **Remote desktop** (Windows desktop window) | `/rdp` | |
+| `orchestrate` | Tools: **Orchestration** | `/orchestrate` | |
+| `model_invocable` | Tools: **Commands the model may run** | `/model-invocable` | |
+| `translate` | Tools: **Translate** (**Agent**, **Into**) | none | |
+| `auto_delegate` | The auto-delegation pill: enabled, agent, match | `/auto-delegate` (enabled only) | `/config auto_delegate on\|off` (this run only) |
+| `permission` | The Permissions window (rules) | none | **Always allow** at a prompt |
+| `show_thinking` | none | `/thinking` | |
+| `show_timestamps` | none | `/timestamps` | |
+| `auto_compact_enabled`, `auto_compact_percent` | none | `/auto-compact`, `/auto-compact <percent>` | `/config auto_compact on\|off` (this run only) |
+| `show_tps` | none | none | `/config show_tps on\|off` (this run only) |
+| `skip_permissions` | none | none | `POST /api/permissions/skip` (saved) |
+| `mcp_servers` | none | none | `localcode mcp` |
+| Every other key | none | none | Hand edit only |
+
+<details>
+<summary>Details: start directory, the four switches, API</summary>
+
+* The project file is the one in the directory the daemon process started in. Switching a conversation's workspace later does not read another project's file. Start `localcode` (or `localcode --headless`) from the project directory for its file to apply. A window started from a launcher starts wherever the launcher puts it.
+* `skip_tool_permissions`, `read_outside_workspace` and `write_outside_workspace` are only defaults. The Permissions window and `/permission-skip-*`, `/read-outside`, `/write-outside` set them per conversation and save them with the conversation, not in config.json. See [The four switches](#the-four-switches).
+* `/config` with no argument reports `auto_compact`, `show_tps`, `auto_delegate` and `smart_agent`.
+* A settings endpoint answers `applied` and `persisted` separately: a change that applied and could not be saved is reported as unsaved, not as failed.
+
+</details>
 
 #### Comments: the file is JSONC
 
-Supported JSONC syntax:
+config.json may hold comments and trailing commas. localcode keeps them when it writes to the file.
 
-* `//` line comments
-* `/* */` block comments
-* Trailing commas before `}` or `]`
-* Literal `//` inside strings, including `https://example.com/v1`
+| Syntax | Supported |
+|---|---|
+| `//` line comments | Yes |
+| `/* */` block comments | Yes |
+| Trailing comma before `}` or `]` | Yes |
+| `//` inside a string, such as `https://example.com/v1` | Kept as text |
 
-LocalCode writes a change into the file in place, with or without comments in it. Only the changed value is replaced. Comments, indentation, key order and unrelated bytes survive. The changed value is written with two-space indentation.
+What a write by localcode (a switch, a rule, `localcode mcp`) does to the file:
 
-* A key the file does not have yet is added at the end of the top-level object, on its own line. It goes after the last member and after any comments that follow it, so no existing comment moves.
-* A trailing comma after the last member is kept as the file's style.
-* Inside a section LocalCode writes (`mcp_servers`, `permission`), the entries keep their order and a new entry goes last.
-* A change that removes a top-level key cannot be written in place. `localcode mcp` makes such a change when it moves `mcp` or `mcpServers` to `mcp_servers`, or when it removes the last server. A file with comments is refused, with a message to edit it by hand. A file with no comments is rewritten whole, in its own key order, with two-space indentation.
+| Change | Result |
+|---|---|
+| A changed value | Replaced in place, written with two-space indentation. Comments, indentation, key order and other bytes stay. |
+| A new top-level key | Added at the end of the top-level object on its own line, after the last member and after any comments that follow it |
+| A new entry in `mcp_servers` or `permission` | Added last. Existing entries keep their order. |
+| A trailing comma after the last member | Kept |
+| A removed top-level key (`localcode mcp` moving `mcp` or `mcpServers` to `mcp_servers`, or removing the last server) | A file with comments is refused, with a message to edit it by hand. A file with no comments is rewritten whole, in its own key order, with two-space indentation. |
 
-Before v0.179.0 LocalCode refused to add a key to a commented file, and a switch turned on in the settings window was off again after a restart. Before v0.182.0 every change to a file with no comments rewrote it whole, with its keys sorted alphabetically.
+<details>
+<summary>Details: how the file is written</summary>
+
+* Every write goes to a temporary file in the same directory and is renamed over config.json, so a crash cannot leave a truncated file.
+* The written file has mode 0600: it can hold API keys and header values.
+* A config.json that is a symbolic link is replaced by a regular file on the first write. The link's target is not changed.
+
+</details>
 
 #### Values from the environment: `{env:NAME}`
 
-Any string value may include an environment placeholder. The syntax is compatible with opencode.
+Any string value may hold an environment placeholder, in opencode's syntax.
+
+| Form | Meaning |
+|---|---|
+| `{env:NAME}` | Required. The variable must be set and non-empty, or the config does not load. |
+| `{env:NAME:-fallback}` | Optional. The text after `:-` is used when the variable is unset or empty. `{env:NAME:-}` gives an empty string. |
+| `{file:...}` | Refused at load, naming the field. localcode does not read files into values. |
 
 ```json
 {
@@ -333,32 +542,25 @@ Any string value may include an environment placeholder. The syntax is compatibl
 }
 ```
 
-| Form | Meaning |
-|---|---|
-| `{env:NAME}` | Required. The variable must be set and non-empty, or the config does not load. |
-| `{env:NAME:-fallback}` | Optional. The text after `:-` is used when the variable is unset or empty. |
-
-Rules:
-
-* Valid in every string, including URLs, model IDs, MCP environments, and headers
-* Multiple placeholders and embedded placeholders supported
-* Missing required variable reported with its field and source file
-* Placeholder retained on disk during LocalCode updates
-* Invalid placeholder-like text such as `{envelope}` or `{env: something}` left unchanged
-
-Use placeholders for portable configuration without embedded secrets. [`localcode login`](#authenticating-with-localcode-login) stores Anthropic and Bedrock credentials outside config.json.
+* Valid in every string value: URLs, model IDs, MCP environments, headers. Keys are not expanded.
+* Several placeholders, and placeholders inside other text, are supported.
+* A missing required variable is reported with its field and source file.
+* A placeholder stays on disk when localcode writes the file.
+* Text that is not a placeholder, such as `{envelope}` or `{env: something}`, is left as it is. A name is letters, digits and `_`, not starting with a digit.
+* `ANTHROPIC_API_KEY` is read only through `{env:ANTHROPIC_API_KEY}`. The `anthropic` provider does not read the variable by itself.
+* [`localcode login`](#authenticating-with-localcode-login) stores Anthropic and Bedrock credentials outside config.json.
 
 #### Reading a config written for opencode or Claude Code
 
-localcode reads two config files by default, `~/.localcode/config.json` and the project's `.localcode/config.json`. It reads no file written for another program unless one of those two lists it under `include`.
+localcode reads no file written for another program unless one of its own config files lists it under `include`.
 
 | File | Read |
 |---|---|
 | `~/.localcode/config.json` | Always |
-| `<project>/.localcode/config.json` | Always, laid over the global file |
+| `<start directory>/.localcode/config.json` | Always, laid over the global file |
 | Any other file | Only when `include` in one of the two files above lists it |
 
-Before v0.154.0 localcode also read `~/.config/opencode/opencode.json`, the file `OPENCODE_CONFIG` names, and `<project>/opencode.json` on every start, and no setting turned that off. It no longer does. To keep reading them, list them in `~/.localcode/config.json`:
+To keep reading opencode's files, list them in `~/.localcode/config.json`:
 
 ```json
 {
@@ -375,140 +577,191 @@ A project lists its own in `<project>/.localcode/config.json`:
 { "include": ["../opencode.json"] }
 ```
 
-Each entry is a path:
-
 | Entry | Meaning |
 |---|---|
-| `~/x.json` | `x.json` in the home directory |
+| `~/x.json` | `x.json` in the home directory. `~\` works too. |
 | `../opencode.json` | Relative to the directory of the file that lists it, wherever localcode was started |
 | `/etc/shared.json`, `C:\shared.json` | That file |
-| `{env:OPENCODE_CONFIG:-}` | The file the variable names, and nothing when it is not set |
+| `{env:OPENCODE_CONFIG:-}` | The file the variable names. Nothing when it is not set. |
 
-An entry that is empty after `{env:}` is replaced is skipped without a message. An entry is the exact file: `opencode.json` and `opencode.jsonc` are different entries.
+* An entry is the exact file: `opencode.json` and `opencode.jsonc` are different entries.
+* An entry that is empty after `{env:}` is replaced is skipped without a message. So is the same file listed twice.
+* Files are read in list order, each laid over the one before. All of them sit under the file that lists them. Nothing read from a listed file can change what your config.json already says.
+* A listed file's own `include` is not followed; stderr names it. The list in your config.json is the one place that shows what was read.
+* Listed files are only read. Everything localcode writes still goes to `~/.localcode/config.json` (or the `--config` file).
+* `--config <file>` reads that file and the files it lists, and nothing else.
 
-The files are read in the order listed. Each is laid over the one before it, and all of them sit under the file that lists them. A project file's list sits over the home file's list and under the project file itself. That is the guarantee worth stating plainly: **nothing read from a listed file can change what your config.json already said.** Everything localcode writes (always allow, `/smart-agent`, `localcode mcp add`) still goes to `~/.localcode/config.json`, and listed files are only ever read.
+What a problem in a file does:
 
-A listed file that is missing, cannot be parsed, or holds a key localcode cannot honour is named on stderr and left out, and localcode starts without it. A listed file's own `include` is not followed, so the list in your config.json is the one place that shows what was read. `--config <file>` reads that file and the files it lists, and nothing else.
+| Problem | In your config.json or the `--config` file | In a listed file |
+|---|---|---|
+| Missing | Global or project file: that layer is skipped (both missing stops startup). `--config` file: localcode does not start. | Named on stderr; localcode starts without it |
+| Cannot be parsed | localcode does not start | Named on stderr (`config: set aside and not read: ...`); localcode starts without it |
+| A key localcode cannot honour (table below) | localcode does not start | The whole file is set aside, named on stderr; localcode starts without it |
+| A key localcode accepts and does not act on | A `config:` line on stderr | A `config:` line on stderr |
+| The merged result is invalid (a profile naming a provider nothing defines) | localcode does not start | localcode does not start. The error names the files read from `include`. |
 
-The merged result is checked as a whole, because a listed file may lean on a provider that another file defines. A listed file that makes the result invalid, such as a profile naming a provider nothing defines, stops localcode, and the error names the profile and the files read from `include`.
+A `default_profile`, an agent's `profile` or a `fallback` that names an `opencode:` profile stops localcode while no listed file defines it. The error says that an opencode file is read only when it is listed.
 
-A `default_profile`, an agent's `profile` or a `fallback` that names an `opencode:` profile stops localcode while no listed file defines that profile. The error says that an opencode file is read only when it is listed.
+Claude Code keeps MCP servers under `mcpServers` in `.mcp.json` and in `~/.claude.json`. List either file and the servers arrive; other keys in those files are ignored. `~/.claude/settings.json` has another shape and is not meant to be listed. [`localcode mcp import-claude`](#importing-from-claude-code) copies the servers into your config.json instead.
 
-Claude Code keeps MCP servers under `mcpServers` in `.mcp.json` and in `~/.claude.json`. List either file and the servers arrive, because localcode accepts `mcpServers` as a spelling of `mcp_servers`. Other keys in those files are ignored. `~/.claude/settings.json` is written in another shape and is not meant to be listed. `localcode mcp import-claude` copies the servers into your config.json instead of listing the file.
+Spellings localcode accepts, in a listed file or written directly into a localcode config.json:
 
-opencode's spellings also work written directly into a localcode `config.json`: `mcp` (and Claude Code's `mcpServers`) for `mcp_servers`, `tools` for `permission`, `autoupdate` for `auto_update`, `compaction.auto` for `auto_compact_enabled`, `provider` for `providers`, `agent` for `agents`, and `model` as one `provider/model` string. A `model` is split at its first slash, the left half naming a provider the same file defines. localcode never reaches a model catalogue, so a provider it has not been given an endpoint and a credential for is refused by name rather than guessed at. `localcode mcp add` and `localcode mcp remove` treat `mcp` and `mcpServers` as `mcp_servers` and write the servers back under `mcp_servers`. A file with comments in it is refused for that change, with a message to edit it by hand.
+| Their spelling | localcode reads it as | Notes |
+|---|---|---|
+| `mcp`, `mcpServers` | `mcp_servers` | Joined with `mcp_servers` when both are there. A server named in both is refused. `localcode mcp add`/`remove` write the servers back under `mcp_servers`; a file with comments is refused for that change. |
+| `mcp_servers.<name>.type`: `local`, `remote` | `stdio`, `http` | |
+| `mcp_servers.<name>.command` as an array | `command` and `args` | `args` beside it is refused. An empty array is refused. |
+| `mcp_servers.<name>.environment` | `env` | Both spellings on one server are refused |
+| `tools`: `{"<tool>": false}` | `permission`: `deny` (`true` is `allow`) | Names from opencode's `tools` vocabulary. See the row below. |
+| `permission`: `"ask"` (one string) | `permission`: `{"*": "ask"}` | Refused beside a `tools` block |
+| `permission` keys `edit`, `read`, `task`, `skill`, `bash`, `glob`, `grep` | Aliases | See [Fine grained permission rules](#fine-grained-permission-rules) |
+| `autoupdate`: `true`, `false`, `"notify"` | `auto_update` | `"notify"` reads as `false`. Disagreeing with `auto_update` in the same file is refused. |
+| `compaction.auto` | `auto_compact_enabled` | Disagreeing with `auto_compact_enabled` is refused |
+| `provider` | `providers` | Two different blocks under both names are refused |
+| `provider.<name>.npm` | `type` | `@ai-sdk/openai-compatible`: `openai-compat`. `@ai-sdk/anthropic`: `anthropic`. `@ai-sdk/amazon-bedrock`: `bedrock`. Any other package is refused. |
+| `provider.<name>.id` (no `npm`) | `type` | `anthropic`, `amazon-bedrock`. Any other is refused. |
+| `provider.<name>.options.baseURL`, `api` | `base_url` | On `anthropic`, one trailing `/v1` is taken off. Another path is refused. `openai-compat` without either is refused. |
+| `provider.<name>.options.apiKey` | `api_key` | |
+| `provider.<name>.env` (a list) | `api_key` | The first variable's value, when no key is set. `anthropic` and `openai-compat` only. |
+| `provider.<name>.options.region`, `options.profile` | `region`, `profile` | Bedrock |
+| `provider.<name>.options.headers` | `headers` | Refused on bedrock unless empty. Both spellings must send the same values. |
+| `provider.<name>.models.<id>.limit`, `.id` | `context_window`, `max_tokens`, and the model id sent | For profiles made from a `model` string |
+| `model`: `"<provider>/<model>"` | Profile `opencode:default`, and `default_profile` | Split at the first slash. The provider must be defined in some config file. No provider part is refused. |
+| `agent` (older spelling `mode`) | `agents` | |
+| `agent.<name>.model`, `temperature`, `top_p` | Profile `opencode:agent:<name>` | With no model anywhere to attach them to, the agent runs on the default profile and the settings are named on stderr |
+| `agent.<name>.maxSteps` | `steps` | Disagreeing with `steps` is refused |
+| `agent.<name>.mode`: `"all"` | Nothing to do | Every localcode agent is both switchable and delegatable |
 
-What localcode cannot honour it refuses, naming the key and saying what will not happen — `lsp`, `formatter`, `plugin`, `server`, `share` and the rest. What changes nothing it accepts and names on stderr. A file that is half obeyed should say which half.
+In a `tools` block, `write` is `write_file` alone, and `edit`, `patch` and `apply_patch` are `edit`. A tools entry becomes a permission rule, and in a permission block `edit` covers `write_file` too. So `"tools": {"write": false}` takes away `write_file` and leaves `edit`, while `"tools": {"edit": false}` takes away both.
 
-One thing a `tools` block does that is worth knowing before you write one. opencode has two vocabularies for tool names: in a `permission` block `edit` means every file modification and there is no `write` key, while in a `tools` block `write` and `edit` are separate tools. localcode keeps them apart — `"tools": {"write": false}` takes away `write_file` and leaves `edit` — with one seam: a tools entry becomes a permission rule, so `"tools": {"edit": false}` takes away `write_file` as well, because that is what `edit` means where the rule ends up. It is the stricter reading of the two, and it is the only one available while both land in the same block.
+Accepted, with no effect:
+* Named on stderr: `logLevel`, `watcher`, `username`, `layout`, `provider.<name>.name`, `provider.<name>.models.<id>.name`, `.cost`, `.release_date`, `.status`, `.experimental`, `agent.<name>.color`.
+* Silent, because localcode already does this: `snapshot: true`, `share: "disabled"`, `autoshare: false`, `formatter: false`, `lsp: false`, a provider's `options.timeout`, `options.headerTimeout` or `options.chunkTimeout` set to `false`.
+* Permission keys for opencode tools localcode does not have: `webfetch`, `websearch`, `todowrite`, `question`, `lsp`, `doom_loop`, `external_directory`, `list`.
 
-Whose file it is decides what a refusal does. A key localcode cannot honour in **your own** `config.json`, or in a file you named with `--config`, stops it starting: you wrote that for localcode, and finding out at startup beats finding out from behaviour. The same key in a **listed** file is said out loud and that file is set aside: it was written for another program, and another program's config is not a reason this one cannot start.
+Refused, each with a message naming the key and what will not happen:
 
-Two limits worth knowing. A provider's `whitelist` or `blacklist`, and `enabled_providers` / `disabled_providers`, are checked against the profiles in the same file: a profile added by a *different* file is not checked against them, because by then the lists are gone. And an agent that carries a `temperature` or `top_p` but no `model` has nothing to attach them to, since each file is read on its own and the default it would inherit may be in another one; the agent still runs on the default profile, and the settings that could not be applied are named on stderr.
+| Key | Why |
+|---|---|
+| `small_model`, `tool_output`, `attachment`, `experimental` | No equivalent setting |
+| `snapshot: false` | Every edited file is always copied for `/rewind` |
+| `plugin`, `enterprise`, `command`, `skills.paths`, `skills.urls`, `references`, `reference` | Nothing is installed, fetched or read from elsewhere. Commands are read from files only (`.opencode/command/<name>.md`). |
+| `share` (other than `"disabled"`), `autoshare: true` | There is no sharing |
+| `formatter`, `lsp` (other than `false`), `server` | Not run. The listen address comes from `--listen`. |
+| `compaction.prune`, `tail_turns`, `preserve_recent_tokens`, `reserved` | No such compaction setting |
+| `disabled_providers` naming a provider the file defines, `enabled_providers` leaving one out | The provider would still load |
+| A provider's `whitelist` or `blacklist` that hides a profile in the same file | `/model` lists profiles and cannot hide one |
+| `provider.<name>.options.endpoint`, `enterpriseUrl`, `setCacheKey`, and `timeout`, `headerTimeout`, `chunkTimeout` set to a number | Not applied |
+| `provider.<name>.models.<id>.family`, `options`, `headers`, `variants`, `provider`, `interleaved` (other than `reasoning` or `reasoning_content`), and `tool_call`, `attachment`, `temperature`, `reasoning` set to `false`, `modalities.input` without `"image"` | Not applied, or contradicted by what localcode sends |
+| `agent.<name>.disable`, `hidden`, `variant`, `options`, `mode` other than `"all"` | Not applied |
+| A profile name starting with `opencode:` | Reserved for profiles read from an opencode file |
+
+<details>
+<summary>Details: two limits of reading several files</summary>
+
+* A provider's `whitelist` or `blacklist`, and `enabled_providers` / `disabled_providers`, are checked against the profiles in the same file. A profile added by a different file is not checked against them.
+* An agent that carries a `temperature` or `top_p` but no `model` has nothing to attach them to, since each file is read on its own and the default it would inherit may be in another file. The agent still runs on the default profile, and the settings that could not be applied are named on stderr.
+* A key localcode cannot honour in your own config.json stops startup because the file was written for localcode. The same key in a listed file sets only that file aside, because it was written for another program.
+
+</details>
 
 #### Top level fields
 
-| Field | Meaning |
-|---|---|
-| `providers` | Model backend connection details. `type` is `bedrock`, `anthropic`, or `openai-compat`. Bedrock AWS configuration is loaded lazily on its first request. Opencode spelling `provider` is also accepted. |
-| `profiles` | A named provider and model pairing. `max_tokens`, `temperature`, `context_window` and `keep_going` are optional. |
-| `agents` | Maps an agent name to a profile. `--agent` resolves through this. An unknown name falls back to `default_profile`. Opencode spelling `agent` (and deprecated `mode`) is also accepted. |
-| `default_agent` | Default agent role when `--agent` is omitted. An explicitly passed `--agent` flag overrides it. Must resolve to an entry in `agents`, or `general-purpose`. `localcode run` does not read it. See [Default agent](#default-agent). |
-| `instructions` | Additional instruction files and glob patterns appended to workspace rules. Relative paths resolve against the project directory and must remain within it. Remote addresses are refused at load. See [Additional instruction files](#additional-instruction-files). |
-| `include` | Files written for another program that localcode reads, such as opencode's `opencode.jsonc` or Claude Code's `.mcp.json`. localcode reads none of them unless they are listed here. Each is laid under the file that lists it, in the order listed. See [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code). |
-| `shell` | The program every bash tool call, hook and custom command runs under. Unset means `sh`, or on a Windows machine with no `sh` installed, `cmd.exe`. Naming a shell localcode does not know to be POSIX turns every bash `allow` rule into a prompt, because the rule is decided by splitting the command at POSIX operators and that split is only the shell's where the shell reads them the POSIX way. See [Naming the shell](#naming-the-shell). |
-| `subagent_depth` | Maximum nesting depth for subagent delegation. Unset means 3, which is the limit localcode has always had. 1 lets a session delegate but stops a subagent from delegating again, and 0 turns delegation off. opencode defaults this key to 1, so a file written there that does not set it means something different here. See [Subagent delegation depth](#subagent-delegation-depth). |
-| `max_concurrent_tasks` | Maximum concurrent background tasks. Default: 1. Synchronous `Task` calls do not consume slots. Provider-specific limits are acquired first so waiting on one endpoint does not occupy a daemon-wide slot. |
-| `mcp_servers` | Same shape as Claude Code's `.mcp.json`, so existing entries copy over directly. Opencode spelling `mcp` is also accepted. |
-| `permission` | Fine grained allow/ask/deny rules per tool. Opencode spelling `tools` with boolean values is also accepted. See [Permission rules](#fine-grained-permission-rules). |
-| `update_url` | Where the update button looks instead of GitHub: an http or https address at which the current installers are published. Unset means GitHub. Over http nothing authenticates the host, and the panel says so on every check; see [Updating from somewhere other than GitHub](#updating-from-somewhere-other-than-github). |
-| `skip_permissions` | The daemon default for `skip_all`: turns every "ask" into "allow", the workspace boundary included. Off unless set; explicit deny rules still deny. See [The four switches](#the-four-switches). |
-| `skip_tool_permissions` | The daemon default for `skip_tools`: every tool prompt allowed, and a path that leaves the workspace still asked about. |
-| `read_outside_workspace` | The daemon default for `read_outside`: reading outside the session's workspace without being asked. |
-| `write_outside_workspace` | The daemon default for `write_outside`. |
-| `hooks` | Shell commands run at lifecycle points. See [Hooks](#hooks). |
-| `auto_delegate` | Sends matching prompts to a cheaper agent. See [Auto delegation](#auto-delegation). |
-| `smart_agent` | Turns on the work-order prompt, enhanced tools, fallback, the turn log, cache markers and credential-path checks. It delegates nothing. Off unless set to true; also `/config smart_agent` and the settings window. See [Smart Agent](#smart-agent). |
-| `browser` | Gives the model a web browser, shown in the desktop window's browser panel. Off unless set to true; also `/browser` and the settings window. See [Browser](#browser). |
-| `browser_restore` | Opens each conversation's browser tabs again after localcode starts, when a desktop window shows the conversation's browser panel. On unless set to false; also `/browser restore` and the settings window. See [Restoring after a restart](#restoring-after-a-restart). |
-| `ssh` | Gives the model SSH connections to work in, shown in the SSH panel of the desktop window and the Web UI. Off unless set to true; also `/ssh` and the settings window. See [SSH](#ssh). |
-| `ssh_restore` | Opens each conversation's SSH connections again when localcode starts, each in the directory its shell was in. On unless set to false; also `/ssh restore` and the settings window. See [Restoring after a restart](#restoring-after-a-restart). |
-| `browser_path` | The browser to run instead of the Chrome or Edge found in the usual places. |
-| `powershell` | Gives the model PowerShell terminals on this computer to work in, shown in the PowerShell panel. Windows only. Off unless set to true; also `/powershell` and the settings window. See [PowerShell](#powershell). |
-| `rdp` | Gives the model remote desktops to work in: other Windows computers through Windows' own Remote Desktop client, shown in the remote desktop panel. The desktop window on Windows only. Off unless set to true; also `/rdp` and the settings window. See [Remote desktop](#remote-desktop). |
-| `translate` | `{"agent", "target"}`: the agent whose model translates a selection (the default agent when empty), and the language every translation is into, at most 40 characters on one line (English when empty or not a name). Also the settings window's Tools tab. See [Translate](#translate). |
-| `powershell_path` | The shell the PowerShell panel starts: `powershell.exe` (Windows PowerShell, the default), `pwsh.exe` (PowerShell 7), or a full path to either. |
-| `model_invocable` | The switch for whether the model may run commands itself. Off unless set; `/model-invocable` toggles it. On opens nothing by itself: each built-in must be named in `model_commands`, and each custom command or skill must opt in from its own frontmatter. See [/model-invocable](#model-invocable). |
-| `model_commands` | Which built-in commands the model may run, each with its leading slash. Empty, the default, means none. Inert while `model_invocable` is off. |
-| `auto_compact_enabled` | Automatic compaction past the threshold. Opencode spelling `compaction.auto` is also accepted. On unless set to false; `/auto-compact` toggles it. |
-| `auto_compact_percent` | The threshold, as a percent of the context window, between 10 and 95. `50` unless set; `/auto-compact <percent>` changes it live and saves it, and refuses a percent outside that range, while a nonzero value outside it in config.json is clamped instead, without a message (`0` counts as unset, so it uses 50). |
-| `auto_memory_enabled` | The notes the model keeps for itself: per conversation, per project and for you. On unless set to false. See [Auto memory](#auto-memory). |
-| `memory_retire_days` | How many days a project or reference note may go unused, alongside 30 conversations, before it moves to the memory archive. `90` unless set; `0` turns retirement off. See [Auto memory](#auto-memory). |
-| `show_tps` | The tokens per second reading under the prompt. On unless set to false; also `/config show_tps`. |
-| `show_thinking` | Whether the clients paint the model's reasoning while it arrives. On unless set to false; `/thinking` toggles it. Daemon-wide, like `show_tps`. The Web UI and the desktop window paint every model's reasoning. The TUI paints only a Muse model's reasoning block (see `fold_thinking`) and otherwise shows a `thinking` state on the busy line. This changes nothing about what the model does, and nothing about what is kept: a Muse model's reasoning blocks are logged while `fold_thinking` is on, whatever this switch says, and other models' reasoning is never logged. See [What the transcript shows](#what-the-transcript-shows). |
-| `fold_thinking` | Whether a Muse model's reasoning is drawn as a block of its own: labelled Thinking with its running time, and folded to one line when the answer starts. On unless set to false; `/fold-thinking` and the Reasoning switch on the settings Behavior tab toggle it. Daemon-wide. Applies only to model IDs containing `muse`; other models keep the plain drawing. `show_thinking` off hides the block too. While it is on, each block is also written to the session log, so a reload draws it again. See [What the transcript shows](#what-the-transcript-shows). |
-| `show_timestamps` | Whether a time is shown beside each turn boundary in the Web UI and the desktop window. Off unless set to true; `/timestamps` toggles it. Daemon-wide. The TUI shows no turn-boundary times. See [What the transcript shows](#what-the-transcript-shows). |
-| `mouse` | Whether the TUI takes the mouse for a clickable scrollbar beside the transcript. Off unless set to true. Read from the config on the machine running the TUI, never from the daemon. See [Screen controls](#screen-controls). |
-| `trace_max_age_days` | How long a day of the Smart Agent turn log is kept. 30 when unset; zero or below means that default, not "keep forever". See [What it did](#the-turn-log). |
-| `snapshot_max_age_days` | How long the browser's and the remote desktop's snapshots are kept. 30 when unset; zero or below means that default, not "keep forever". See [Browser](#browser). |
-| `trace_max_total_mb` | Optional cap on the trace directory, and separately on the prompt-manifest directory beside it. When set, each is bounded on its own: the oldest files go until it fits, and today's file is never removed. See [What it did](#the-turn-log). |
-| `default_profile` | The profile a conversation runs on unless its agent names another. A config needs it unless every agent it uses names a profile. `general-purpose` with no entry under `agents` names none. |
-| `keep_going` | The carry-on nudge for Muse models. Daemon-wide, on unless set to false; `/keep-going` and the Keep going switch on the settings Behavior tab toggle it. The per-profile `keep_going` below is a different, numeric setting. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
-| `repeat_limit` | How many steps in a row may only repeat earlier tool calls before the turn ends. Daemon-wide; unset or `0` is off, the default, and a number arms the guard at that ceiling, at most 50. `/repeat-limit` changes it. See [A model that repeats itself](#a-model-that-repeats-itself). |
-| `orchestrate` | Delegation: the six built-in specialists, `Task`, `TaskBackground`, `TaskCollect`, the delegation prompt and the `Orchestrate` tool. Daemon-wide, off unless set. Off means the model delegates to no agent, including agents declared under `agents`. `/orchestrate` toggles it. See [Orchestration](#orchestration). |
-| `auto_update` | Whether a newer release is installed at startup. Daemon-wide, on unless set to false; a project config.json can turn it off for that checkout alone. See [At startup](#at-startup). |
-| `verify_command` | The one command this project is checked with. Backs the `check` tool, which runs exactly this in the session's workspace and takes no arguments. Unset means the tool is not registered at all. A project config.json wins over the global one. See [Debate](#debate). |
-| `network` | Bounds where localcode itself connects. Daemon-wide; a project config.json's `network` block replaces the global one entirely rather than adding to it. See [Where localcode may connect](#where-localcode-may-connect). |
+One row per top-level key. Defaults apply when the key is absent.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `providers` | none | Model endpoints by name. `type` is `anthropic`, `bedrock` or `openai-compat`. Spelling `provider` accepted. See [Provider fields](#provider-fields). |
+| `profiles` | none | A named provider and model pair, with nine optional fields: `max_tokens`, `temperature`, `top_p`, `top_k`, `context_window`, `effort`, `fallback`, `keep_going`, `vision`. See [Profile fields](#profile-fields). |
+| `agents` | none | Agent name to profile and agent settings. `--agent` resolves through it; an unknown name uses `default_profile`. Spellings `agent` and `mode` accepted. See [Agent fields](#agent-fields). |
+| `default_profile` | none | The profile a conversation runs on unless its agent names another. Required unless every agent used names a profile; `general-purpose` with no `agents` entry names none. |
+| `default_agent` | `general-purpose` | The agent the TUI starts on when `--agent` is omitted. Must name an `agents` entry or `general-purpose`. `localcode run` does not read it. See [Default agent](#default-agent). |
+| `instructions` | none | Extra instruction files and glob patterns, added to the workspace rules. Relative to the project. An absolute path, a path that leaves the project, or a URL stops startup. See [Additional instruction files](#additional-instruction-files). |
+| `include` | none | Files written for another program to read under this one. See [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code). |
+| `shell` | `sh` (Windows: below) | The program every `bash` call, hook and custom command runs under. A shell that is not POSIX turns every `bash` allow rule into a prompt. See [Naming the shell](#naming-the-shell). |
+| `subagent_depth` | `3` | Maximum nesting of delegation. `1`: a session delegates, a subagent does not. `0`: no delegation. Negative stops startup. opencode's default is `1`. See [Subagent delegation depth](#subagent-delegation-depth). |
+| `max_concurrent_tasks` | `1` | Background tasks running at once; `0` or below means 1. Synchronous `Task` calls take no slot. A provider's own limit is taken first. |
+| `mcp_servers` | none | MCP servers by name, in the shape of Claude Code's `.mcp.json`. Spellings `mcp` and `mcpServers` accepted. See [MCP server fields](#mcp-server-fields). |
+| `permission` | none | `allow`/`ask`/`deny` rules per tool. Spelling `tools` (booleans) accepted. See [Fine grained permission rules](#fine-grained-permission-rules). |
+| `update_url` | GitHub | Where the update check looks instead: an `http` or `https` address publishing the installers. Over `http` nothing authenticates the host, and the panel says so on every check. See [Updating from somewhere other than GitHub](#updating-from-somewhere-other-than-github). |
+| `skip_permissions` | `false` | The default of `skip_all` for a conversation that has not set it. `true` also allows tool prompts in every conversation; see [How a tool call is decided](#how-a-tool-call-is-decided). Deny rules still deny. Changed only by hand or `POST /api/permissions/skip`. See [The four switches](#the-four-switches). |
+| `skip_tool_permissions` | `false` | The default of `skip_tools`: every tool prompt allowed, a path leaving the workspace still asked about |
+| `read_outside_workspace` | `false` | The default of `read_outside`: reading outside the workspace without being asked |
+| `write_outside_workspace` | `false` | The default of `write_outside` |
+| `hooks` | none | Shell commands run at lifecycle events. See [Hooks](#hooks). |
+| `auto_delegate` | off | `{"enabled", "agent", "match"}`: send matching prompts to another agent. `agent` must name an `agents` entry. See [Auto delegation](#auto-delegation). |
+| `smart_agent` | `false` | Work-order prompt, enhanced tools, fallback, the turn log, cache markers and credential-path checks. Delegates nothing. `/smart-agent` and the Behavior tab save it; `/config smart_agent` lasts this run only. See [Smart Agent](#smart-agent). |
+| `browser` | `false` | A web browser for the model, shown in the desktop window's browser panel. `/browser`, Tools tab. See [Browser](#browser). |
+| `browser_restore` | `true` | Reopens each conversation's browser tabs after a restart, when a desktop window shows its browser panel. `/browser restore`, Tools tab. See [Restoring after a restart](#restoring-after-a-restart). |
+| `ssh` | `false` | SSH connections for the model, in the SSH panel of the desktop window and the Web UI. `/ssh`, Tools tab. See [SSH](#ssh). |
+| `ssh_restore` | `true` | Reopens each conversation's SSH connections at start, each in the directory its shell was in. `/ssh restore`, Tools tab. See [Restoring after a restart](#restoring-after-a-restart). |
+| `browser_path` | Chrome or Edge in the usual places | The browser program to run instead |
+| `powershell` | `false` | PowerShell terminals on this computer, in the PowerShell panel. Windows only. `/powershell`, Tools tab. See [PowerShell](#powershell). |
+| `rdp` | `false` | Remote desktops through Windows' own Remote Desktop client, in the remote desktop panel. The desktop window on Windows only. `/rdp`, Tools tab. See [Remote desktop](#remote-desktop). |
+| `translate` | default agent, English | `{"agent", "target"}`: the agent whose model translates a selection, and the language, one line of at most 40 characters (anything else means English). The agent is not checked at load; an unknown one fails each translation. Tools tab. See [Translate](#translate). |
+| `powershell_path` | `powershell.exe` | The shell the PowerShell panel starts: `powershell.exe` (Windows PowerShell), `pwsh.exe` (PowerShell 7), or a full path to either |
+| `model_invocable` | `false` | Whether the model may run commands at all. On opens nothing by itself: each built-in must be in `model_commands`, and each custom command or skill opts in from its frontmatter. `/model-invocable`, Tools tab. See [/model-invocable](#model-invocable). |
+| `model_commands` | `[]` | Built-in commands the model may run, each with its leading slash. No wildcard. Inert while `model_invocable` is off. |
+| `auto_compact_enabled` | `true` | Compaction past the threshold. Spelling `compaction.auto` accepted. `/auto-compact` saves it; `/config auto_compact` lasts this run only. |
+| `auto_compact_percent` | `50` | The threshold, percent of the context window, 10 to 95. `/auto-compact <percent>` saves it and refuses a value outside the range. In the file, a nonzero value outside it is clamped without a message, and `0` means 50. |
+| `auto_memory_enabled` | `true` | The notes the model keeps per conversation, per project and for you. See [Auto memory](#auto-memory). |
+| `memory_retire_days` | `90` | Days a project or reference note may go unused, alongside 30 conversations, before it moves to the memory archive. `0` turns retirement off. Negative stops startup. See [Auto memory](#auto-memory). |
+| `show_tps` | `true` | The tokens per second reading under the prompt. Daemon-wide. `/config show_tps` lasts this run only; no settings control saves it. |
+| `show_thinking` | `true` | Whether the clients paint the model's reasoning while it arrives. Display only. Daemon-wide. `/thinking` saves it. See [What the transcript shows](#what-the-transcript-shows). |
+| `fold_thinking` | `true` | A Muse model's reasoning drawn as a block labelled Thinking with its running time, folded when the answer starts, and logged so a reload draws it again. Model IDs containing `muse` only. Daemon-wide. `/fold-thinking`, Behavior tab (**Reasoning**). |
+| `show_timestamps` | `false` | A time beside each turn boundary in the Web UI and the desktop window. The TUI shows none. Daemon-wide. `/timestamps` saves it. |
+| `mouse` | `false` | The TUI takes the mouse for a clickable scrollbar beside the transcript. Read from the config on the machine running the TUI, never from the daemon. See [Screen controls](#screen-controls). |
+| `trace_max_age_days` | `30` | Days a day of the Smart Agent turn log is kept. `0` or below means 30, not "keep forever". See [The turn log](#the-turn-log). |
+| `snapshot_max_age_days` | `30` | Days the browser's and the remote desktop's snapshots are kept. `0` or below means 30. See [Browser](#browser). |
+| `trace_max_total_mb` | no cap | A cap on the trace directory, and separately on the prompt-manifest directory beside it. The oldest files go until each fits; today's file is never removed. See [The turn log](#the-turn-log). |
+| `keep_going` | `true` | The carry-on nudge for Muse models. Daemon-wide. `/keep-going`, Behavior tab. Different from the per-profile number. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
+| `repeat_limit` | `0` (off) | Steps in a row that only repeat earlier tool calls before the turn ends. Daemon-wide. Negative means off; above 50 means 50, without a message. `/repeat-limit`, Behavior tab. See [A model that repeats itself](#a-model-that-repeats-itself). |
+| `orchestrate` | `false` | Delegation: the six built-in specialists, `Task`, `TaskBackground`, `TaskCollect`, the delegation prompt and the `Orchestrate` tool. Off, the model delegates to no agent, `agents` entries included. Daemon-wide. `/orchestrate`, Tools tab. See [Orchestration](#orchestration). |
+| `auto_update` | `true` | Install a newer release at startup. A project file can turn it off for that checkout. Spelling `autoupdate` accepted. No settings control. See [At startup](#at-startup). |
+| `verify_command` | unset | The one command the project is checked with. Backs the `check` tool, which runs exactly this in the workspace and takes no arguments. Unset, the tool is not registered. A project file wins. See [Debate](#debate). |
+| `network` | unset (no check) | Bounds where localcode itself connects. A project block replaces the global one whole. See [Where localcode may connect](#where-localcode-may-connect). |
+
+<details>
+<summary>Details: shell on Windows, the display switches</summary>
+
+* `shell` unset on Windows: `sh` on PATH, else `Git\bin\bash.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LocalAppData%\Programs`, else `%ComSpec%` (cmd.exe), which is not POSIX.
+* `shell` set: POSIX when the program's name is `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh`, `zsh` or `busybox` (any case, `.exe` ignored, either path separator). It runs with `-c`, or `/c` for `cmd` and `command`. A blank value stops startup.
+* `show_thinking`: the Web UI and the desktop window paint every model's reasoning. The TUI paints only a Muse model's reasoning block (see `fold_thinking`) and otherwise shows a `thinking` state on the busy line. Off hides reasoning and deletes nothing: a Muse model's blocks are logged while `fold_thinking` is on, whatever this says, and other models' reasoning is never logged. `show_thinking` off hides the `fold_thinking` block too.
+* `show_tps`, `show_thinking`, `fold_thinking` and `show_timestamps` are daemon-wide: every client on the daemon shows the same.
+
+</details>
 
 #### Profile fields
 
-| Field | Meaning |
-|---|---|
-| `provider` | Key into `providers` |
-| `model` | Model id, as the provider names it |
-| `max_tokens` | Maximum output tokens per reply. Default: 4096. Reduced to fit remaining context space. Reaching the cap is reported. This is a configured limit, not a discovered model property. |
-| `temperature` | Sampling temperature |
-| `top_p` | Nucleus sampling threshold, above 0 and at most 1. `1.0` truncates nothing. Omit the key to send nothing at all. Reaches OpenAI-compatible, Anthropic, and Bedrock. Dropped while a Claude model is reasoning. See [Sampling](#sampling-temperature-top_p-top_k). |
-| `top_k` | Only sample from the top K candidates at each step. `0` is no limit on vLLM. Omit the key to send nothing at all. Native on Anthropic, in `additionalModelRequestFields` on Bedrock, and a vLLM extension on OpenAI-compatible servers. Dropped while reasoning. See [Sampling](#sampling-temperature-top_p-top_k). |
-| `effort` | How hard this model is asked to think. Unset sends nothing at all. See [Effort](#effort). |
-| `vision` | Whether this model is sent images: pasted ones, the ones already in the conversation, and `view_image`'s, which it is offered only when this is true. Unset, a model whose id contains `claude` is sent images, and any other model is shown a test image once and decides by its answer. `true` or `false` overrules the test. A model that is not sent images gets a note where each image was, so a conversation moved to it goes on. See [Which models are sent images](#which-models-are-sent-images). |
-| `keep_going` | Per-profile budget: maximum automatic continuations for Muse models. Zero or unset: 3. `-1`: disabled. Maximum: 10. A value outside `-1` to `10` stops startup. Ignored for other model families. This numeric per-profile setting is different from the daemon-wide top-level `keep_going` switch. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
-| `fallback` | Other profile names to try, in order, when a request to this one fails for a reason another model could survive. Read only with [Smart Agent](#smart-agent) on. See [Fallback chains](#fallback-chains-when-a-model-will-not-answer). |
-| `context_window` | Total input and output limit. Discovery uses `GET /v1/models` or llama.cpp `/props`, then model-ID matching, then 128k. An explicit value overrides discovery. Do not exceed the model's actual limit. |
+| Field | Default | Meaning |
+|---|---|---|
+| `provider` | required | Key into `providers` |
+| `model` | required | Model id, as the provider names it. `<provider>/<model>` where `<provider>` is a provider this config defines stops startup: write the model part only. Other slashes are part of the id (`google/gemma-3n-e4b`). |
+| `max_tokens` | `4096` | Maximum output tokens per reply. Reduced to fit the remaining context. Reaching the cap is reported. A configured limit, not a discovered model property. |
+| `temperature` | not sent | Sampling temperature. `0` is the same as unset, so an exact 0 cannot be sent. Dropped while a Claude model is reasoning. See [Sampling](#sampling-temperature-top_p-top_k). |
+| `top_p` | not sent | Nucleus sampling threshold, above 0 and at most 1; outside stops startup. `1.0` truncates nothing. Reaches OpenAI-compatible, Anthropic and Bedrock. Dropped while a Claude model is reasoning. See [Sampling](#sampling-temperature-top_p-top_k). |
+| `top_k` | not sent | Sample only from the top K candidates. `0` is no limit on vLLM; negative stops startup. Native on Anthropic, in `additionalModelRequestFields` on Bedrock, a vLLM extension on OpenAI-compatible servers. Dropped while a Claude model reasons on Anthropic or Bedrock; sent as set to an OpenAI-compatible server. See [Sampling](#sampling-temperature-top_p-top_k). |
+| `effort` | not sent | How hard the model is asked to think: `off`, `low`, `medium`, `high`, `xhigh`. Any other value stops startup. See [Effort](#effort). |
+| `vision` | the model is asked | Whether the model is sent images: pasted ones, the ones already in the conversation, and `view_image`'s, offered only when this is true. Unset: an id containing `claude` is sent images; any other model is shown a test image once and decides by its answer. `true` or `false` overrules the test. A model not sent images gets a note where each image was. See [Which models are sent images](#which-models-are-sent-images). |
+| `keep_going` | `0` (Muse: 3 carry-ons) | Maximum automatic carry-ons per turn for Muse models. `-1` disables it for this profile. Maximum 10. Outside `-1` to `10` stops startup. Ignored for other model families. Different from the daemon-wide top-level `keep_going`. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
+| `fallback` | none | Other profile names to try, in order, when a request fails for a reason another model could survive. Read only with [Smart Agent](#smart-agent) on. A name that is not a profile, or the profile itself, stops startup. See [Fallback chains](#fallback-chains-when-a-model-will-not-answer). |
+| `context_window` | discovered | Total input and output limit. Discovery: `GET /v1/models` or llama.cpp `/props`, then the model id, then 128k. A set value overrides discovery. Do not exceed the model's real limit. |
 
 #### A model that stops mid-task
 
-`keep_going` questions a Muse-model turn that ends after tool use, and carries it on only when the model itself says work remains. It does not apply to other model families.
+`keep_going` asks a Muse model whether its task is done when a turn ends after tool use, and carries it on only when the model says work remains. Other model families are never asked.
 
 1. The model stops with prose and no tool call. localcode asks: is the task complete? Answer DONE or MORE. The request carries the tools with `tool_choice: none`, so the model can answer but cannot act.
-2. An answer that reads as finished ends the turn: `DONE`, or plain words to the same effect (yes, complete, finished, nothing further, 완료). So does an answer localcode cannot read either way. Cost on a finished task: one short request.
-3. An answer that reads as unfinished sends the carry-on, with the tools callable again: `MORE`, or plain words to the same effect (not yet, incomplete, still needs, two callers remain, 남았). Bounded by the budget below.
-
-Only the first non-empty line of the answer is read. `DONE` and `MORE` win outright; after them, "no further changes" is matched before "no, X still needs the change", so an opening "no" is not read as unfinished on its own.
-
-Each question and carry-on is a user message marked `auto`, hidden by both clients and announced by a notice line that quotes the answer. The model's answer is shown as its reply.
+2. An answer that reads as finished ends the turn: `DONE`, or plain words to the same effect (yes, complete, finished, nothing further, and the Korean equivalents). So does an answer localcode cannot read either way. Cost on a finished task: one short request.
+3. An answer that reads as unfinished sends the carry-on, with the tools callable again: `MORE`, or plain words to the same effect (not yet, incomplete, still needs, two callers remain, and the Korean equivalents). Bounded by the budget below.
 
 | Control | Scope | Behavior |
 |---|---|---|
-| `/keep-going` or the Keep going switch in Settings | Daemon | Enables or disables the feature and saves the value to config.json |
+| `/keep-going`, or **Keep going** on the settings Behavior tab | Daemon | Turns the feature on or off and saves `keep_going` to config.json. Default on. |
 | Profile `keep_going` | Profile | Maximum carry-ons per turn (answers of MORE that are acted on) |
-| Unset or `0` on a Muse model | Profile | Default budget of 3 |
-| `-1` on a Muse model | Profile | Disabled for that profile |
-
-Model matching is case-insensitive and requires `muse` anywhere in the model ID, including `Muse-Glimmer-30B` and `my-muse-variant`.
-
-#### A model that repeats itself
-
-With the guard on, a turn whose steps only repeat tool calls it has already made is ended after a fixed number of them, with a notice naming the calls. This applies to every model. It is off by default.
-
-| Control | Scope | Behavior |
-|---|---|---|
-| `/repeat-limit on`, or the ticked box | Daemon | Turns the guard on at 3 steps. |
-| `/repeat-limit <steps>` or the number in the settings window | Daemon | Steps in a row that may add nothing new before the turn ends, at most 50. Saved to config.json as `repeat_limit`. |
-| `/repeat-limit off` or the unticked box | Daemon | The default. A turn is never ended for repeating itself; a model that will not stop runs until you stop it. |
-| `/repeat-limit` | Daemon | Reports the current ceiling. |
-
-A repeat is a call with the same tool and the same arguments as one made earlier in the turn, so a model alternating between two earlier reads is repeating even though no two consecutive calls are identical. The guard exists because a model that asked for the same tool a thousand times once held a session busy for everything typed afterwards; that particular runaway, a reviewer calling `Verdict` after its verdict, is now caught by the tool ending the turn, and the guard is the second layer. Some local models think by re-reading the same two places, and for them the guard ends turns that were about to act. That is a judgment the person watching can make and the guard cannot, which is why it is a setting and why it starts off.
+| Unset or `0` on a Muse model | Profile | Budget of 3 |
+| `-1` on a Muse model | Profile | Off for that profile |
 
 ```json
 {
@@ -519,37 +772,71 @@ A repeat is a call with the same tool and the same arguments as one made earlier
 }
 ```
 
-No continuation occurs in the following cases:
+No carry-on is sent when:
 
 | Not carried on when | Because |
 |---|---|
 | No tool ran | The turn may be a completed answer |
-| Last tool call refused | Further work lacks approval |
-| Reply ends with a question | User input is required |
-| Reply reached `max_tokens` | The notice under the reply names which limit cut it. The profile's own `max_tokens`: raise it, or set one if the profile has none and the built-in 4096 applied. The window: `/compact`, or a larger `context_window` if the figure in use was guessed or set too low. Both, when neither alone would let the next reply run longer. `/compact` is promised when it helps even with the longest summary a compaction keeps. It is offered with the longest summary that would still help when only a shorter one would. It is not offered when no summary would help. |
-| Previous continuation produced no new `write_file`, `edit` or `bash` call | The task is complete, or the model is only looking again |
-| User message already queued | The user message takes precedence |
+| The last tool call was refused | Further work lacks approval |
+| The reply ends with a question | User input is required |
+| The reply reached `max_tokens` | The notice under the reply names which limit cut it (see below) |
+| The previous carry-on produced no new `write_file`, `edit` or `bash` call | The task is complete, or the model is only looking again |
+| A user message is already queued | The user message takes precedence |
 
-A step counts as new work only when it makes a call not already made this turn and the step includes `write_file`, `edit` or `bash`. A new `read_file`, `grep`, `glob`, `check` or `Task` call alone is not new work. A build repeated after a file edit counts as new work because the intervening edit is new. Each automatic continuation is recorded in the transcript.
+<details>
+<summary>Details: what is read, what counts as new work, the max_tokens notice</summary>
+
+* Only the first non-empty line of the answer is read. `DONE` and `MORE` win outright. After them, "no further changes" is matched before "no, X still needs the change", so an opening "no" is not read as unfinished on its own.
+* Each question and carry-on is a user message marked `auto`, hidden by both clients and announced by a notice line that quotes the answer. The model's answer is shown as its reply. Each carry-on is recorded in the transcript.
+* Model matching is case-insensitive and needs `muse` anywhere in the model ID, including `Muse-Glimmer-30B` and `my-muse-variant`.
+* A step counts as new work only when it makes a call not already made this turn and the step includes `write_file`, `edit` or `bash`. A new `read_file`, `grep`, `glob`, `check` or `Task` call alone is not new work. A build repeated after a file edit counts, because the edit between is new.
+* The `max_tokens` notice names the profile's own `max_tokens` (raise it, or set one if the profile has none and the built-in 4096 applied), the window (`/compact`, or a larger `context_window` if the figure in use was guessed or set too low), or both, when neither alone would let the next reply run longer. `/compact` is promised when it helps even with the longest summary a compaction keeps. It is offered with the longest summary that would still help when only a shorter one would. It is not offered when no summary would help.
+
+</details>
+
+#### A model that repeats itself
+
+With the guard on, a turn whose steps only repeat tool calls it already made ends after a set number of such steps, with a notice naming the calls. Every model. Off by default.
+
+| Control | Scope | Behavior |
+|---|---|---|
+| `/repeat-limit on`, or the ticked box on the Behavior tab | Daemon | Turns the guard on at 3 steps |
+| `/repeat-limit <steps>`, or the number on the Behavior tab | Daemon | Steps in a row that may add nothing new before the turn ends, 1 to 50. Saved as `repeat_limit`. |
+| `/repeat-limit off`, or the unticked box | Daemon | The default. A turn is never ended for repeating itself; a model that will not stop runs until you stop it. |
+| `/repeat-limit` | Daemon | Reports the current ceiling |
+
+* A repeat is a call with the same tool and the same arguments as one made earlier in the turn. A model alternating between two earlier reads is repeating, though no two consecutive calls are identical.
+* Off by default because some local models think by re-reading the same two places, and the guard ends those turns just before they act.
 
 #### Provider fields
 
 | Field | Meaning |
 |---|---|
-| `bedrock.region` | AWS region, for example `us-west-2` |
-| `bedrock.profile` | AWS named profile to use, such as one created by `localcode login bedrock`. Omit it to use the default AWS credential chain. |
-| `anthropic.api_key` | Optional. Omit it and the key stored by `localcode login anthropic` in `~/.localcode/credentials.json` is used. |
-| `anthropic.base_url` | Defaults to `api.anthropic.com`. Override it to go through a corporate proxy. |
+| `type` | `anthropic`, `bedrock` or `openai-compat`. Any other value stops startup. |
+| `bedrock.region` | AWS region, for example `us-west-2`. Unset: the AWS SDK's own lookup (`AWS_REGION`, or the profile's `region`). |
+| `bedrock.profile` | AWS named profile, such as `localcode-bedrock` from `localcode login bedrock`. Unset: the default AWS credential chain, `AWS_PROFILE` included. |
+| `anthropic.api_key` | Optional. Unset: the key `localcode login anthropic` stored in `~/.localcode/credentials.json`, read on each request, so a new login applies without a restart. |
+| `anthropic.base_url` | Default `https://api.anthropic.com`. localcode appends `/v1/messages`. Override it to go through a gateway. |
 | `openai-compat.base_url` | The URL prefix in front of `/chat/completions` |
-| `openai-compat.api_key` | Optional, usually unnecessary for a local server. Sent as `Authorization: Bearer <key>`. A JWT that a gateway issues works as is. [`localcode check-jwt-key`](#checking-a-jwt-key-localcode-check-jwt-key) checks that the endpoint accepts it. When the endpoint refuses a JWT that carries an expiry or a start date (401 or 403), the error the turn ends with says one of four things: the token expired and when, it is not valid until a date, the endpoint says it expired while this machine's clock says it is valid until a date, or it is valid until a date and so its date is not the cause. When the refusal says a request header is missing or required, the error says that instead: whether this provider sends the header, and so whether to add it under `headers` or check its value. An `anthropic` provider's refusal gets the same header hint. `/llm-doctor` reports refusals the same way. |
-| `<type>.headers` | `openai-compat` and `anthropic` only. Request headers sent on every request to the endpoint, beside the ones localcode sets itself. For a gateway that wants a second credential next to the bearer token in `api_key`. See [Provider headers](#provider-headers). |
-| `<type>.max_concurrent_tasks` | Concurrent background-task limit for one provider endpoint. Acquired before the global limit. Zero or unset: no per-provider limit, so the endpoint is bounded only by the daemon-wide `max_concurrent_tasks`, which defaults to 1. Maximum: 64. Validated at startup. |
+| `openai-compat.api_key` | Optional, usually unnecessary for a local server. Sent as `Authorization: Bearer <key>`. A gateway's JWT works as is; [`localcode check-jwt-key`](#checking-a-jwt-key-localcode-check-jwt-key) checks that the endpoint accepts it. |
+| `<type>.headers` | `openai-compat` and `anthropic` only. Headers sent on every request, beside localcode's own. See [Provider headers](#provider-headers). |
+| `<type>.max_concurrent_tasks` | Background tasks at once against this endpoint, taken before the daemon-wide limit. `0` or unset: no per-provider limit, so only the daemon-wide `max_concurrent_tasks` (default 1) applies. 0 to 64; outside stops startup. |
 
-See [MODELS.md](MODELS.md) for real model IDs, region prefixes, and Bedrock troubleshooting.
+* Bedrock's AWS configuration is loaded on its first request, so an unused `bedrock` entry does not need `~/.aws` or an AWS profile.
+* See [MODELS.md](MODELS.md) for real model IDs, region prefixes, and Bedrock troubleshooting.
+
+<details>
+<summary>Details: what an endpoint's refusal says</summary>
+
+* When an `openai-compat` endpoint refuses a JWT that carries an expiry or a start date (401 or 403), the turn's error says one of four things: the token expired and when; it is not valid until a date; the endpoint says it expired while this machine's clock says it is valid until a date; or it is valid until a date, so its date is not the cause.
+* When the refusal says a request header is missing or required, the error says whether this provider sends that header, and so whether to add it under `headers` or check its value. An `anthropic` provider's refusal gets the same header hint.
+* `/llm-doctor` reports refusals the same way.
+
+</details>
 
 #### Provider headers
 
-`headers` adds request headers to every HTTP request a provider sends. Use it when a gateway wants a header besides `Authorization`, such as a client key next to a JWT.
+`headers` adds request headers to every request a provider sends. Use it when a gateway wants a header besides `Authorization`, such as a client key next to a JWT.
 
 ```json
 "providers": {
@@ -564,30 +851,61 @@ See [MODELS.md](MODELS.md) for real model IDs, region prefixes, and Bedrock trou
 
 | Rule | Detail |
 |---|---|
-| Providers | `openai-compat` and `anthropic`. A `headers` block on a `bedrock` provider is refused at load, because the AWS SDK builds those requests. |
+| Providers | `openai-compat` and `anthropic`. A `headers` block on a `bedrock` provider is refused at load: the AWS SDK builds those requests. |
 | Requests | Every request the provider makes: chat, `GET /models`, the context-window probes, and the `/llm-doctor` probes. `localcode check-jwt-key` sends them on both of its requests. |
-| Values | Text, `{env:NAME}`, or `{env:NAME:-fallback}`, as anywhere in the file. Trimmed of surrounding spaces and line ends, as `api_key` is. A value that is empty after trimming is not sent, so `{env:NAME:-}` leaves the header off when the variable is unset. |
-| Refused at load | An empty name. A name that is not an HTTP token. Two names that differ only in case. A value with a line break or a control character inside it. `Authorization` (use `api_key`) and `Content-Type`. On `anthropic`, also `x-api-key` (use `api_key`) and `anthropic-version`. `Host`, `Content-Length`, `Transfer-Encoding`, `Trailer`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade` and `TE`, which the HTTP client writes itself. `Accept-Encoding`: the HTTP client asks for compression itself and unpacks an answer only when it did the asking. Names are compared without case. The error names the provider and the header, never the value. |
-| Secrecy | Values are treated as `api_key` is. `localcode check-jwt-key` and `/llm-doctor` print names only, and take the key and each value out of what an endpoint wrote back (a run of 12 or more of a value's characters, or the whole value when it is shorter than 12; values under 8 characters are not looked for), in the report and in `/llm-doctor`'s saved runs. A debug log replaces each value with `[redacted]`. A redirect to another host or port does not carry them, from that hop on; a URL with no port has its scheme's, so `http` to `https` on one host is a change of port. |
-| Merging | A project's provider block replaces the home directory's block of the same name whole, `headers` included. |
-| opencode | A provider's `options.headers` is read as `headers`. On a bedrock provider it is refused, unless it is empty. Both spellings on one provider must send the same values once trimmed. A model's own `headers` is refused, because localcode sends headers per provider. |
+| Values | Text, `{env:NAME}`, or `{env:NAME:-fallback}`. Trimmed of surrounding spaces and line ends, as `api_key` is. A value empty after trimming is not sent, so `{env:NAME:-}` leaves the header off when the variable is unset. |
+| Refused at load | An empty name. A name that is not an HTTP token. Two names that differ only in case. A value with a line break or a control character in it. `Authorization` (use `api_key`) and `Content-Type`. On `anthropic`, also `x-api-key` (use `api_key`) and `anthropic-version`. `Host`, `Content-Length`, `Transfer-Encoding`, `Trailer`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Upgrade` and `TE`, which the HTTP client writes itself. `Accept-Encoding` other than `identity`: the HTTP client asks for compression itself and unpacks an answer only when it did the asking. Names are compared without case. The error names the provider and the header, never the value. |
+| Merging | A project's provider block replaces the global block of the same name whole, `headers` included. |
+| opencode | A provider's `options.headers` is read as `headers`. On a bedrock provider it is refused unless empty. Both spellings on one provider must send the same values once trimmed. A model's own `headers` is refused: localcode sends headers per provider. |
+
+<details>
+<summary>Details: how header values are kept secret</summary>
+
+* Values are treated as `api_key` is. `localcode check-jwt-key` and `/llm-doctor` print names only.
+* Both take the key and each value out of what an endpoint wrote back, in the report and in `/llm-doctor`'s saved runs: a run of 12 or more of a value's characters, or the whole value when it is shorter than 12. Values under 8 characters are not looked for.
+* A debug log replaces each value with `[redacted]`.
+* A redirect to another host or port does not carry them, from that hop on. A URL with no port has its scheme's, so `http` to `https` on one host is a change of port.
+
+</details>
+
+#### Attaching a local LLM
+
+An OpenAI-compatible local server, such as LM Studio's, is an `openai-compat` provider.
+
+1. Load a model in LM Studio and start its local server, by default `http://localhost:1234/v1`.
+2. Point `providers.local.base_url` at that address.
+3. Set the profile's `model` to exactly the model name LM Studio shows.
+4. Point an `agents` entry at that profile and run with `--agent`.
+5. Images need nothing set. The model is shown a test image the first time a turn runs on it, and is sent images when it names the colour. Set `"vision": true` or `false` on the profile to overrule the test. See [Which models are sent images](#which-models-are-sent-images).
+
+See [MODELS.md](MODELS.md#local-llms-over-an-openai-compatible-endpoint) for more, including remote proxies that need an API key.
+
+| Reasoning arrives as | Handled |
+|---|---|
+| A `reasoning_content` or `reasoning` stream field | Shown as reasoning |
+| A `<think>…</think>` block at the very start of the answer | Split off and shown as reasoning. LM Studio does this with its "separate reasoning_content" developer setting off; llama.cpp, older Ollama, and servers without a reasoning parser do it for models whose templates use think tags. |
+| A `<think>` block anywhere else, or a second block after the first | Content: shown and kept as content |
+| Both a field and a block at the start | The field's copy is shown; the block is dropped |
+
+* Reasoning split off this way is never sent back to the model, not logged, and left out of compaction summaries. A reload removes it, except a Muse model's folded blocks, which are logged and drawn again.
+* The TUI shows `thinking`. The Web UI shows the reasoning above the answer. A Muse model's reasoning is a labelled block in both clients that folds when the answer starts (`fold_thinking`).
 
 #### Agent fields
 
 | Field | Meaning |
 |---|---|
-| `profile` | Which provider and model this agent uses. Omitted, the agent uses `default_profile`. An agent with no profile and no `default_profile` stops startup. |
+| `profile` | Which provider and model the agent uses. Omitted: `default_profile`. An agent with no profile and no `default_profile` stops startup; a profile name that does not exist stops startup. |
 | `description` | One line shown to other agents choosing a delegate through the `Task` tool |
 | `prompt` | Extra system prompt appended when running as this agent |
-| `tools` | Restricts this agent to the listed tools. Leave it out for full access. An object of booleans switches named tools off instead. |
-| `permission` | Per-agent allow/ask/deny rules. An agent rule wins over the top-level `permission` block. |
-| `steps` | Maximum tool rounds per turn for this agent. When reached, the model is asked for a final answer without tools. `maxSteps` is accepted as an alias. |
+| `tools` | An array restricts the agent to the listed tools. An object of booleans switches named tools off instead. Omitted: every tool. Both forms on one agent stop startup. |
+| `permission` | The agent's own allow/ask/deny rules, checked before the top-level block. A matching agent rule wins, over a top-level deny too. |
+| `steps` | Maximum tool rounds per turn. When reached, the model is asked for a final answer without tools. `0` or unset: no limit. Negative stops startup. `maxSteps` is an alias; the two disagreeing stops startup. |
 
 See [Combining agents](#combining-agents) for the full picture.
 
-#### MCP notes
+#### MCP server fields
 
-Supported transports: `stdio` for a local child process, `http` for streamable HTTP, and `sse` for legacy HTTP+SSE. All tools use the name `mcp__<server>__<tool>`.
+Each entry under `mcp_servers` is one server. Its tools are named `mcp__<server>__<tool>`.
 
 ```json
 {
@@ -599,21 +917,31 @@ Supported transports: `stdio` for a local child process, `http` for streamable H
 }
 ```
 
-* Omitted `type`: `http` when `url` exists, otherwise `stdio`. Legacy SSE requires explicit `"type": "sse"`.
-* Remote credentials: `headers`. `mcp list` and `mcp get` print header names but never values. User headers cannot replace protocol headers.
-* Timeout: none by default. `"timeout": <milliseconds>` on a server bounds each call to it. A remote server that never sends response headers fails after 60 seconds.
-* `"enabled": false` keeps a server from starting. `cwd` sets a stdio server's working directory.
-* Permission: every MCP tool call requires confirmation, regardless of server annotations.
-* Connection failure: only the affected server is skipped. The daemon starts and logs a warning.
-* If a connected server's session dies, the next call retries the connection once.
-* Input schema: MCP requires an object. A tool listed with any other top-level schema is skipped with a warning that names the server and the tool. The server's other tools stay available.
-* Bedrock: Converse accepts tool names of 1 to 64 characters from `[a-zA-Z0-9_-]` and refuses an empty description. A name outside that rule is sent with other characters replaced by `_`, cut to fit, and ended with a hash of the full name. A tool with no description is sent with its name as the description. Permission rules, hooks, and the transcript still use the original name.
+| Field | Transport | Meaning |
+|---|---|---|
+| `type` | all | `stdio` (alias `local`): a child process. `http` (alias `remote`): streamable HTTP. `sse`: the older HTTP+SSE. Unset: `http` when `url` is set, else `stdio`. SSE always needs `"type": "sse"`. |
+| `command` | stdio | The program. An array (`["npx", "-y", "pkg"]`) carries the arguments too; `args` beside it stops startup. |
+| `args` | stdio | Arguments |
+| `env` | stdio | Variables added on top of the daemon's environment. `environment` is an alias; both on one server stop startup. |
+| `cwd` | stdio | Working directory, an absolute path. Unset: the daemon's working directory. A relative path stops startup. |
+| `url` | http, sse | `http` or `https` address |
+| `headers` | http, sse | Request headers, such as `Authorization`. Cannot replace protocol headers. `mcp list` and `mcp get` print names, never values. |
+| `enabled` | all | `false` keeps the server from starting |
+| `timeout` | all | Milliseconds per call. Unset or `0`: no limit. Negative stops startup. |
 
-Invalid configuration, including a profile with a missing provider, stops startup with an error.
+| Situation | What happens |
+|---|---|
+| A tool call | Asks every time unless a rule allows it, whatever the server's annotations say. See [Fine grained permission rules](#fine-grained-permission-rules). |
+| A server fails to connect | That server is skipped with a warning. The daemon starts. |
+| A connected server's session dies | The next call reconnects once |
+| A remote server sends no response headers | The call fails after 60 seconds |
+| A tool whose input schema is not an object | Skipped with a warning naming the server and the tool. The server's other tools stay. |
+| Bedrock and a tool name outside 1 to 64 characters of `[a-zA-Z0-9_-]` | Sent with other characters replaced by `_`, cut to fit, ended with a hash of the full name. Rules, hooks and the transcript use the original name. |
+| Bedrock and a tool with no description | Sent with its name as the description |
 
 ### Managing MCP servers with `localcode mcp`
 
-`localcode mcp` manages the `mcp_servers` map without starting the daemon or TUI. A running daemon applies changes after restart or reconnect.
+`localcode mcp` edits `mcp_servers` without starting the daemon or the TUI. A running daemon picks the change up on `/reset-mcp` or a restart.
 
 ```bash
 # register a stdio MCP server, global by default in ~/.localcode/config.json
@@ -631,7 +959,7 @@ localcode mcp add --transport sse legacy https://example.com/sse
 # copy an existing .mcp.json entry across as raw JSON (either shape)
 localcode mcp add-json weather '{"command":"node","args":["weather-server.js"],"env":{"API_KEY":"xyz"}}'
 
-localcode mcp list          # scope, command, and a live connection test per server
+localcode mcp list          # name, scope, and a live connection test per server
 localcode mcp list --no-test # just the listing, without starting anything
 localcode mcp get github    # command, args, and env names (values hidden) for one server
 localcode mcp remove github # unregister
@@ -640,20 +968,31 @@ localcode mcp remove github # unregister
 localcode mcp import-claude
 ```
 
-| Detail | Behavior |
+| Subcommand | Does |
 |---|---|
-| `-t`, `--transport` | `stdio` (the default), `http`, or `sse`. With `http`/`sse` the single positional argument after the name is the server's url instead of a command. |
-| `-e`, `--env KEY=VALUE` | Repeatable. stdio servers only. |
-| `-H`, `--header "Key: Value"` | Repeatable. Remote servers only. Use for authentication headers. |
-| `-s`, `--scope` | `global`, the default, or `project` |
-| `--` | Everything after it is the command and its arguments. Always use it so flags meant for the server, such as `-y`, do not get read as flags for `localcode mcp` itself. |
-| `remove` without `-s` | If the same name exists in both global and project, nothing is deleted and you get an ambiguity error. Say which with `-s global` or `-s project`. |
+| `add <name> -- <command> [args]` | Registers a stdio server |
+| `add --transport http\|sse <name> <url>` | Registers a remote server |
+| `add-json <name> '<json>'` | Registers from raw JSON, either shape |
+| `list` (alias `ls`) | One line per server, with a connection test |
+| `get <name>` | One server's full definition, header and env values hidden |
+| `remove <name>` (alias `rm`) | Unregisters |
+| `import-claude` | Copies Claude Code's servers in |
+| `help`, `-h`, `--help`, or no subcommand | Prints the usage |
 
-The commands modify only `mcp_servers`. Manual JSON edits remain supported.
+| Flag | Behavior |
+|---|---|
+| `-t`, `--transport` | `stdio` (the default), `http`, or `sse`. With `http`/`sse` the one positional argument after the name is the URL. |
+| `-e`, `--env KEY=VALUE` | Repeatable. stdio servers only. |
+| `-H`, `--header "Key: Value"` | Repeatable. Remote servers only. For authentication headers. |
+| `-s`, `--scope` | `global` (`~/.localcode/config.json`, the default) or `project` (`./.localcode/config.json`, in the current directory) |
+| `--` | Everything after it is the command and its arguments. Always use it, so flags meant for the server, such as `-y`, are not read by `localcode mcp`. |
+| `remove` without `-s` | Removes the entry from the scope that has it. A name in both scopes: nothing is deleted, and an ambiguity error asks for `-s global` or `-s project`. |
+
+The commands change only `mcp_servers`. Hand edits still work.
 
 #### `mcp list` tests each connection
 
-`localcode mcp list` starts or connects to every server, completes the MCP handshake, lists tools, and prints one status line per server.
+`localcode mcp list` starts or connects to every server, completes the MCP handshake, lists tools, and prints one line per server.
 
 ```
 github         global    ok (26 tools)
@@ -664,13 +1003,14 @@ weather        project   failed: connect (node): fork/exec node: no such file or
 1 of 4 server(s) failed to connect.
 ```
 
-Output excludes config paths, commands, URLs, environment keys, and header keys. Use `localcode mcp get <name>` for the full definition.
-
-Connection failures are status results, not command failures. Each check has a 20-second timeout. Use `--no-test` to list registrations without starting or connecting to servers.
+* Each check times out after 20 seconds.
+* A failed connection is a status line, not a command failure: the exit code is 0.
+* The output leaves out config paths, commands, URLs, environment keys and header keys. `localcode mcp get <name>` shows the definition.
+* `--no-test` (alias `--no-connect`) lists the registrations without starting or connecting to anything.
 
 #### Importing from Claude Code
 
-`localcode mcp import-claude` imports servers from project `./.mcp.json`, global `~/.claude.json`, and its current-project block. Project entries override global entries with the same name. Local and remote fields are copied without conversion: `type`, `url`, `headers`, `command`, `args`, and `env`.
+`localcode mcp import-claude` copies servers from the project's `./.mcp.json`, the global `~/.claude.json`, and that file's block for the current project.
 
 ```bash
 localcode mcp import-claude                  # into ~/.localcode/config.json (global, the default)
@@ -678,27 +1018,37 @@ localcode mcp import-claude -s project       # into ./.localcode/config.json ins
 localcode mcp import-claude --skip-existing  # leave servers that already exist under that name alone
 ```
 
-Default behavior overwrites existing names. `--skip-existing` preserves them. Entries without a command or URL are reported by name and skipped.
+* Read in this order, the later winning for a name: `./.mcp.json`, then `~/.claude.json`'s global `mcpServers`, then its block for the current project. A global `~/.claude.json` entry therefore replaces a `./.mcp.json` entry of the same name.
+* Local and remote fields are copied without conversion: `type`, `url`, `headers`, `command`, `args`, `env`.
+* By default an existing name is overwritten. `--skip-existing` keeps it.
+* An entry with neither a command nor a URL is reported by name and skipped.
 
 ### Fine grained permission rules
 
-Default behavior without any rules:
+`permission` in config.json maps a tool to `allow`, `ask` or `deny`. A rule overrides the tool's built-in default. A `deny` holds against every switch.
 
-| Tool | Confirmation |
+Defaults with no rules:
+
+| Tool | Default |
 |---|---|
-| `read_file`, `view_image`, `glob`, `grep`, `check`, and every built-in tool not named below | Runs immediately |
-| `bash` running a `git` command | Runs immediately except for the command execution forms below |
-| `write_file`, `edit`, `bash` running anything else, `Orchestrate`, `Schedule`, `Debate`, MCP tools | Always asks |
-
-Ordinary Git commands run without confirmation by default. Git options and subcommands that run another command require confirmation even when an explicit rule allows Git. An explicit tool rule overrides its built-in default.
+| `read_file`, `view_image`, `glob`, `grep` | Runs. A path outside the workspace asks; see [Leaving the project](#leaving-the-project). |
+| `write_file`, `edit` | Asks. A write into `.git` asks every time. |
+| `bash` | Asks, except `git` and `git *`, which run unless the line uses a form listed under [The Git guard](#the-git-guard) |
+| `check`, `Skill`, `Task`, `TaskBackground`, `TaskCollect`, `Answer`, `Verdict`, `session_read`, `update_plan`, `ask_user`, `memory_read`, `memory_search`, `Command` | Runs |
+| `memory_save`, `memory_forget` | Runs in `session` and `project` scope. Asks in `user` scope. |
+| `Orchestrate`, `Schedule`, `Debate` | Asks |
+| `browser` | Runs. Opening a file outside the workspace asks the `read_file` question; a `read_file` deny rule refuses it. |
+| `ssh`, `powershell`, `rdp` | The call runs, and the tool asks inside: for connecting, each command, and typed input. See [What each pattern matches](#what-each-pattern-matches). |
+| MCP tools (`mcp__<server>__<tool>`) | Asks |
+| With Smart Agent on: `read_file`, `view_image`, `write_file`, `edit` on a credential path (`.env`, `*.pem`, `*.key`, `id_rsa`, `.ssh/`, `.aws/credentials`, `.npmrc` and similar) | Denied, unless one of your rules matches the call (a `*` rule included) |
 
 ```json
 {
   "permission": {
     "bash": [
-      { "match": "*",       "decision": "ask" },
-      { "match": "git *",   "decision": "allow" },
-      { "match": "rm *",    "decision": "deny" }
+      { "match": "*",     "decision": "ask" },
+      { "match": "git *", "decision": "allow" },
+      { "match": "rm *",  "decision": "deny" }
     ],
     "read_file": "allow",
     "*": "ask"
@@ -706,63 +1056,166 @@ Ordinary Git commands run without confirmation by default. Git options and subco
 }
 ```
 
-| Rule form | Behavior |
-|---|---|
-| String value (`"allow"`, `"ask"`, `"deny"`) | Applies to every call of that tool |
-| Array value | A list of `{"match": pattern, "decision": ...}` checked in order, where **the last matching rule wins** |
-| `"*"` key | Fallback consulted whenever the tool's own rules do not match the subject, as well as when the tool has no named entry at all. Where both match, the exact tool name wins. |
-| No rule matches | Falls back to that tool's built in default from the table above |
+In this example `git status` matches `*` (ask) and `git *` (allow); allow wins because it comes later. `rm -rf x` matches `*` and `rm *`, so deny wins. `"*": "ask"` makes every tool without a rule of its own ask.
 
-In the example, `git status` matches both `*` (ask) and `git *` (allow), and allow wins because it comes later. `rm -rf` matches `*` and `rm *`, so deny wins.
-
-A decision must be exactly `allow`, `ask` or `deny`: spelling, case and padding all count. Anything else fails the config load, so the daemon does not start; the rule-adding endpoint rejects it, and the registry denies it if it somehow reaches it.
-
-What each pattern matches:
-
-| Tool | Match target |
-|---|---|
-| `bash` | The full command string |
-| `read_file`, `view_image`, `write_file`, `edit` | Target file path |
-| `grep`, `glob` | Search directory |
-| `check` | Configured verification command |
-| `Debate`, `Schedule` | Reviewers and task summary; the time as written plus prompt summary |
-| Every other built-in tool, and all MCP tools | No subject; use a flat decision or `*` pattern |
-
-Answering "always allow" writes a rule to `config.json`. For most programs the rule generalizes to the program, so approving `cargo test` writes `cargo *`. Two families keep the whole command instead, because the program is not what was approved:
-
-| Family | Examples | Rule written |
+| Rule form | Example | Behavior |
 |---|---|---|
-| Interpreters and shells | `sh`, `bash`, `python3`, `node`, `perl`, `ruby`, `powershell`, `cmd`, `env`, `xargs`, `Start-Process`, `Invoke-Expression`, `Start-Job`, `Import-Module`, `.` (dot-sourcing), `schtasks`, `wmic`, `forfiles`, `msiexec`, `Invoke-Item` | The exact command. `python3 *` is not permission to run a command, it is permission to run any code written later. |
-| Privilege and destructive commands | `sudo`, `su`, `doas`, `rm`, `dd`, `shred`, `chmod`, `chown`, `kill`, `del`, `erase`, `rd`, `format`, `Remove-Item`, `icacls`, `taskkill`, `Stop-Process`, `reg`, `sc`, `net`, `shutdown`, `robocopy`, `vssadmin`, `cipher` | The exact command. `rm -rf build` and `rm -rf ~` are one rule apart under `rm *`. |
+| String | `"read_file": "allow"` | Every call of that tool |
+| Array | `[{"match": "*", "decision": "allow"}, {"match": "git push*", "decision": "ask"}]` | Checked in order. **The last matching rule wins**, so the broad rule goes first. |
+| Object of patterns (opencode) | `"edit": {"*": "deny", "src/*.go": "allow"}` | The same as an array, in file order. The last match wins, so the broad pattern goes first. |
+| One string for the whole block | `"permission": "ask"` | The same as `{"*": "ask"}` |
+| `"literal": true` on an array rule | `{"match": "/proj/a*b", "decision": "allow", "literal": true}` | Matches only a subject equal to `match`, with no wildcards |
 
-The lists are not exhaustive: a program on neither generalizes to `<program> *`, so answer "once" for a command whose argument is the whole question. On Windows the privilege list also has registry, service, firewall, boot and Defender commands, among them `Set-ItemProperty`, `Set-Item`, `New-Service`, `Stop-Service`, `netsh`, `Set-NetFirewallProfile`, `bcdedit` and `Set-MpPreference`.
+Permission keys, and what each covers:
 
-`always` stays available for both; a repeated `rm -rf build` stops asking. The rule is matched against the program's base name without case or executable extensions (`.exe`, `.com`, `.bat`, `.cmd`), so `/usr/bin/sudo` and `sudo`, or `format.com` and `format`, are the same answer.
+| Key | Covers |
+|---|---|
+| A tool name: `bash`, `read_file`, `browser` ... | That tool only |
+| A rule name: `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect`, `rdp_input` | One question a tool asks. See the next table. |
+| `mcp__<server>__<tool>` | That MCP tool |
+| `mcp__` with `*` or `?` in it | Every MCP tool the pattern matches: `"mcp__github__*"` one server's tools, `"mcp__*"` every MCP tool |
+| `edit` | `edit` and `write_file` |
+| `read` | `read_file` and `view_image` |
+| `task` | `Task`, `TaskBackground`, `TaskCollect` |
+| `skill`, `bash`, `glob`, `grep` | `Skill`, `bash`, `glob`, `grep` |
+| `*` | Any tool, when no key above matched |
+| `webfetch`, `websearch`, `todowrite`, `question`, `lsp`, `doom_loop`, `external_directory`, `list` | Accepted for opencode files. No effect: localcode has no such tool. |
+| Anything else | Stops startup, with the list of accepted keys |
 
-Patterns are globs where `*` is zero or more characters and `?` is exactly one. Backslashes are literal.
+Order within one permission block, first match wins:
+1. The tool's exact name.
+2. `mcp__` pattern keys that match an MCP tool. Several matching: the strictest decision (`deny`, then `ask`, then `allow`).
+3. Alias keys that cover the tool. Several matching: the strictest decision.
+4. `*`.
 
-A rule with `"literal": true` matches only a subject equal to its `match`, with no wildcards. localcode writes one when an approved subject contains `*` or `?`. Approving the path `/proj/a*b` stores the rule below, which allows `/proj/a*b` and nothing else:
+The running agent's own `permission` block is checked first, in the same order. Then the top-level block. Then, with Smart Agent on, the credential-path guard. Then the built-in `git` rule, then the tool's default.
 
 ```json
-{ "match": "/proj/a*b", "decision": "allow", "literal": true }
+{
+  "permission": {
+    "mcp__github__*": "allow",
+    "mcp__github__delete_repository": "deny"
+  }
+}
 ```
 
-For bash the subject is the command as approved, quotes included: approving `rm "a*b"` does not allow `rm a*b`. A command whose program name contains `*` or `?` is kept whole rather than generalized. A rule can be written with `"literal": true` by hand; a rule without it is a glob, as before. The settings window marks a literal rule `(exact)`. Removing a rule there removes both kinds with the same match and decision. Rules written before v0.169.3 for a subject with `*` or `?` are globs and stay globs; review them in the settings window.
+Every tool of the `github` server runs unasked, except `delete_repository`, which its exact name denies. Other servers' tools still ask.
+
+* Patterns do not narrow each other. Add `"mcp__*": "ask"` to the block above and a GitHub tool matches both patterns, so the strictest, `ask`, wins. Name exceptions by exact tool name instead.
+* A key without `*` or `?` is an exact tool name: `mcp__github__create_issue` covers that tool only.
+
+#### What each pattern matches
+
+A pattern is a glob: `*` matches any run of characters, `/` included, and `?` exactly one. A backslash is an ordinary character. Matching is case-sensitive, except for `powershell` rules.
+
+| Key | The subject a pattern is matched against |
+|---|---|
+| `bash` | Each command of the line, as written and with its quotes removed. See [How a bash line is checked](#how-a-bash-line-is-checked). |
+| `read_file`, `view_image`, `write_file`, `edit` | The file path as the model wrote it |
+| `glob` | The fixed directory part of the pattern |
+| `grep` | The search path; `.` when none is given |
+| `check` | The configured `verify_command` |
+| `Debate` | `<reviewers>: <task summary>` |
+| `Schedule` | `<time as written>: <prompt summary>` |
+| `memory_save`, `memory_forget` | `<scope>:<name>`, such as `user:prefers-tabs` |
+| `browser` | The address of a `navigate`, normalized as the browser opens it. Other actions have no subject. A `deny` rule also refuses any action on a page whose address it matches, for every agent. |
+| `ssh` | A command `run` sends, checked as a shell line. It is split as bash splits it only when the remote shell is an integrated bash or zsh; otherwise an allow becomes ask. A grant covers the command on every host. |
+| `ssh_connect` | Where a connection goes: `<alias> user@host:port via <jump>,<jump>`, the alias only when it differs from the host, `via` only with jump hosts. A deny also keeps the model out of a terminal the person opened to that host. |
+| `ssh_input`, `powershell_input` | `type <text>` (ending in a line break when Enter is sent) or `key <keys>`. Asked every time unless a rule answers. |
+| `powershell` | A command `run` sends. Matched in any case. Never split as bash: an allow that would need the split is asked. |
+| `rdp_connect` | `user@host:port`, or `host:port` with no user named |
+| `rdp_input` | The connection's `host:port`. Clicks, keys and text are asked about by where they go; screenshots are not asked. |
+| Every other tool, and MCP tools | No subject. Use a flat decision, or a `*` pattern. |
+
+<details>
+<summary>Details: decisions, rule-only keys, older rules</summary>
+
+* A decision must be exactly `allow`, `ask` or `deny`: spelling, case and padding count. Anything else fails the config load, so the daemon does not start. The rule-adding endpoint rejects it, and the tool registry denies a call that somehow reaches it.
+* `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect` and `rdp_input` name no tool of their own. They are the questions the `ssh`, `powershell` and `rdp` tools ask, so a rule can answer each apart from the others.
+* For `powershell`, when a deny rule is set for `powershell` and a line is more than one plain command, the line is asked every time, even with prompts skipped.
+* A `bash` rule's glob is matched against the command as written and with its quoting removed. A literal rule is compared with the command as written only.
+* A hook `matcher` is a regular expression (`mcp__github__.*`), not a glob. See [Hooks](#hooks).
+* A rule written by an older build for a subject with `*` or `?` has no `literal` flag and is a glob. Review such rules in the Permissions window.
+
+</details>
+
+#### What Always allow writes
+
+**Always allow** writes a rule to config.json. For most programs it generalizes to the program: approving `cargo test` writes `cargo *`.
+
+| Approved | Rule written |
+|---|---|
+| A `bash` command whose program is on neither list below | `<program> *` |
+| A one-word command, such as `ls` | That word, exactly |
+| A command whose program name contains `*` or `?` | The whole command, as a literal rule |
+| Interpreters and shells: `sh`, `bash`, `python3`, `node`, `perl`, `ruby`, `powershell`, `cmd`, `env`, `xargs`, `Start-Process`, `Invoke-Expression`, `Start-Job`, `Import-Module`, `.` (dot-sourcing), `schtasks`, `wmic`, `forfiles`, `msiexec`, `Invoke-Item` | The exact command. `python3 *` would be permission to run any code written later. |
+| Privilege and destructive commands: `sudo`, `su`, `doas`, `rm`, `dd`, `shred`, `chmod`, `chown`, `kill`, `del`, `erase`, `rd`, `format`, `Remove-Item`, `icacls`, `taskkill`, `Stop-Process`, `reg`, `sc`, `net`, `shutdown`, `robocopy`, `vssadmin`, `cipher` | The exact command. `rm -rf build` and `rm -rf ~` are one rule apart under `rm *`. |
+| A file path, or any other subject | The exact subject. One containing `*` or `?` is written as a literal rule. |
+| A tool with no subject (MCP tools, `Orchestrate` ...) | `*` for that tool |
+
+* The two lists are not exhaustive. A program on neither generalizes to `<program> *`, so answer **Allow once** for a command whose argument is the whole question.
+* On Windows the privilege list also has registry, service, firewall, boot and Defender commands, among them `Set-ItemProperty`, `Set-Item`, `New-Service`, `Stop-Service`, `netsh`, `Set-NetFirewallProfile`, `bcdedit` and `Set-MpPreference`.
+* **Always allow** stays available for both lists: a repeated `rm -rf build` stops asking.
+* The lists are matched against the program's base name, without case or the extensions `.exe`, `.com`, `.bat`, `.cmd`. `/usr/bin/sudo` and `sudo`, or `format.com` and `format`, are the same answer.
+* For bash a literal subject is the command as approved, quotes included: approving `rm "a*b"` does not allow `rm a*b`.
+* The Permissions window marks a literal rule `(exact)`. Removing a rule there removes both kinds with the same match and decision.
+* A rule can be written with `"literal": true` by hand. A rule without it is a glob.
+
+#### How a tool call is decided
+
+```mermaid
+flowchart TD
+  A[Tool call] --> H{pre_tool_use hook blocks?}
+  H -- yes --> R[Refused]
+  H -- no --> D["Rules: agent block, top-level block,<br/>Smart Agent guard, built-in, tool default"]
+  D --> X{deny?}
+  X -- yes --> R
+  X -- no --> B{"Path outside the workspace,<br/>outside switch off?"}
+  B -- yes --> SA{skip_all?}
+  SA -- yes --> RUN[Runs]
+  SA -- no --> BQ[Boundary question]
+  B -- no --> G{"Write into .git?"}
+  G -- "yes, becomes ask" --> SK
+  G -- no --> AK{ask?}
+  AK -- no --> RUN
+  AK -- yes --> SK{"skip_tools or skip_all?"}
+  SK -- yes --> RUN
+  SK -- no --> SG{"Covered by a session grant?"}
+  SG -- yes --> RUN
+  SG -- no --> P[Permission prompt]
+```
+
+* A hook that allows does not skip the rules. A `pre_tool_use` hook can only block.
+* A `deny` from any rule is final. No switch and no session grant reaches past it.
+* The workspace boundary asks whatever the rules said: a rule that allows `write_file` everywhere is about this project. `read_outside` or `write_outside` (or a directory approved at an earlier boundary question) lets the path through.
+* A write into `.git` becomes an ask whatever the rules said. An answer covers that one write, and no session grant covers it. Outside the project it is asked as a plain question, not a boundary one.
+* `skip_tools` stops at the workspace edge. Only `skip_all` crosses it.
+
+<details>
+<summary>Details: skip_permissions in config.json, unattended turns, the PowerShell exception</summary>
+
+* `skip_permissions: true` in config.json is the default of `skip_all`, and it also turns every remaining tool `ask` into `allow` daemon-wide. A conversation that turned its own `skip_all` off still has its tool prompts allowed. It is still asked at the workspace boundary and for a write into `.git`.
+* In an unattended turn (a scheduled run) a question nobody answers is refused after 5 minutes. See [Scheduled tasks](#scheduled-tasks).
+* A `powershell` line asked because a deny rule cannot be held to it is asked even with `skip_tools` or `skip_all` on.
+* The question shows which rule a session or always answer would write.
+
+</details>
 
 #### The four switches
 
-Permission switches belong to each conversation. Configuration values provide the initial defaults.
+Four switches belong to each conversation. config.json holds their defaults for a conversation that has not set them.
 
-| Switch | Command | What it allows without asking |
-|---|---|---|
-| `skip_all` | `/permission-skip-all` | Everything, the workspace boundary included |
-| `skip_tools` | `/permission-skip-tools` | Every tool prompt, and **not** a path that leaves the workspace |
-| `read_outside` | `/read-outside` | Reading outside the workspace (`read_file`, `view_image`, `grep`, `glob`) |
-| `write_outside` | `/write-outside` | Writing outside the workspace (`write_file`, `edit`) |
+| Switch | Command | Default key | Allows without asking |
+|---|---|---|---|
+| `skip_all` | `/permission-skip-all` | `skip_permissions` | Everything, the workspace boundary included |
+| `skip_tools` | `/permission-skip-tools` | `skip_tool_permissions` | Every tool prompt, and **not** a path that leaves the workspace |
+| `read_outside` | `/read-outside` | `read_outside_workspace` | Reading outside the workspace (`read_file`, `view_image`, `grep`, `glob`) |
+| `write_outside` | `/write-outside` | `write_outside_workspace` | Writing outside the workspace (`write_file`, `edit`) |
 
-Use `skip_tools` to suppress tool prompts while retaining workspace-boundary prompts.
-
-config.json holds the **defaults** for a conversation that has not answered for itself:
+* Each command takes `on` (or `true`, `yes`), `off` (or `false`, `no`), or nothing to flip it. `/read-outside mem-clear` and `/write-outside mem-clear` forget the directories approved at a prompt, and leave the switch alone.
+* The commands and the Permissions window save the change with the conversation, not in config.json.
+* A background task follows its parent conversation's current switches, unless it set its own.
+* Use `skip_tools` to stop tool prompts and keep the workspace-boundary prompts.
 
 ```json
 {
@@ -773,9 +1226,7 @@ config.json holds the **defaults** for a conversation that has not answered for 
 }
 ```
 
-The panel and commands save changes with the session. Background tasks follow their parent conversation's current settings.
-
-> `skip_all` allows file writes and shell commands anywhere on the machine without confirmation. Use it only in an acceptable isolation boundary. Explicit `deny` rules remain effective.
+> `skip_all` allows file writes and shell commands anywhere on the machine without confirmation. Use it only inside an acceptable isolation boundary. Explicit `deny` rules remain effective.
 
 ```json
 {
@@ -784,179 +1235,274 @@ The panel and commands save changes with the session. Background tasks follow th
 }
 ```
 
-`deny` can block tools that never needed confirmation. For example, this blocks reading `.env` files while leaving every other read alone:
+A `deny` also blocks tools that never needed confirmation. This blocks reading `.env` files and leaves every other read alone:
 
 ```json
 { "read_file": [{ "match": "*", "decision": "allow" }, { "match": "*.env", "decision": "deny" }] }
 ```
 
-`bash` rules apply to each command segment. LocalCode splits unquoted `&&`, `||`, `;`, `|`, `&`, and newlines. Every segment must resolve to `allow`; any `deny` rejects the full line. Separators that are quoted or backslash-escaped remain part of their command.
+#### How a bash line is checked
 
-A deny also checks command text after leading shell control words and assignments, recognized wrappers, the `-c` string of `sh`, `bash`, `zsh`, `dash`, `ksh`, `mksh`, `ash` and `su` (after a `--` too), `env -S`, `watch`, `eval`, and `find` execution actions. A `$'...'` string is decoded as bash decodes it, so `$'rm' -rf x` is `rm -rf x`. A command `xargs` runs is checked as if it had arguments, since it gets them from input. It checks command and process substitution bodies outside single quotes. A command word is also tried by its program's base name, so `/bin/rm -rf x` and `RM -rf x` are denied by `rm *`. These checks only add denies. An allow still depends on the segment's own text. Nested command strings and substitution bodies are checked through four levels.
+A `bash` line is split into commands, and every command must be allowed for the line to run unasked. Any `deny` rejects the whole line.
 
-The wrapper list is `denyReachWrappers` in [internal/config/deny_reach.go](../internal/config/deny_reach.go). Common entries include `command`, `exec`, `nohup`, `sudo`, `env`, `timeout`, `nice`, and `xargs`. After a wrapper, every later word is tried as the start of a command. This can deny an argument that is not executed: `xargs echo rm -rf x` is denied by `rm *`.
+| Step | Rule |
+|---|---|
+| Split | At unquoted `&&`, `\|\|`, `;`, `\|`, `&` and newlines. A quoted or backslash-escaped separator stays part of its command. |
+| Each command | Matched as written and with its quoting removed. Deny needs one reading; allow needs both. |
+| Unsafe forms | `$(...)`, `` `...` ``, `<(...)`, `>(...)`, `>`, `>>`, an unquoted `(`, and Git's command-execution forms are asked even when a rule allows the command |
+| Non-POSIX shell | An allow decided by splitting becomes ask. Deny still applies. See [Naming the shell](#naming-the-shell). |
 
-Deny reach does not determine commands from:
+* With `skip_all` or `skip_tools` on, a line whose every command resolves to `allow` runs with an unsafe form in it.
+* A matched `deny` rejects the line even with `skip_all` or `skip_permissions`, within the deny-reach limits below.
+* For an unsafe form, **Allow for session** covers only the answered line. A broader session grant does not cover another such line. A stored **Always allow** rule does not bypass the check.
+* In zsh, unquoted parentheses in a word are glob qualifiers that run code, such as `*(e:'...')`. In other POSIX shells they start subshells or extglobs.
 
+<details>
+<summary>Details: deny reach, extra splits, what deny cannot see</summary>
+
+A deny also checks:
+* The text after leading shell control words and assignments.
+* Recognized wrappers. The list is `denyReachWrappers` in [internal/config/deny_reach.go](../internal/config/deny_reach.go); common entries include `command`, `exec`, `nohup`, `sudo`, `env`, `timeout`, `nice` and `xargs`. After a wrapper every later word is tried as the start of a command, so `xargs echo rm -rf x` is denied by `rm *`.
+* The `-c` string of `sh`, `bash`, `zsh`, `dash`, `ksh`, `mksh`, `ash` and `su` (after a `--` too), `env -S`, `watch`, `eval`, and `find` execution actions.
+* A `$'...'` string decoded as bash decodes it: `$'rm' -rf x` is `rm -rf x`.
+* A command `xargs` runs, checked as if it had arguments.
+* Command and process substitution bodies outside single quotes.
+* A command word by its program's base name: `/bin/rm -rf x` and `RM -rf x` are denied by `rm *`.
+* Nested command strings and substitution bodies, through four levels.
+
+These checks only add denies. An allow still depends on the command's own text.
+
+Deny reach does not see a command from:
 * A command built at run time, such as `$CMD` or `$(echo rm)`.
 * A function or alias defined earlier.
 * A script file.
 * An interpreter's own code, such as `python -c`.
 * A wrapper outside the recognized list.
-* A command git runs for an alias or configuration (`git -c alias.x='!rm -rf x' x`). The git guard asks for these, and `skip_all` allows them.
+* A command git runs for an alias or configuration (`git -c alias.x='!rm -rf x' x`). The Git guard asks for these, and `skip_all` allows them.
 
-A line is split once more for each other way a shell can read its quotes, and the segments of every split are checked:
+A line is split once more for each other way a shell can read its quotes, and the commands of every split are checked:
 
 | Construct in the line | Extra split |
 |---|---|
-| A backslash at the end of a line | The line joined to the next, as the shell joins it before it reads quotes. |
-| `$'...'` | A backslash escapes the next character inside it, `'` included, as in bash and zsh. |
-| `#` or `<<` outside quotes | Quotes and backslashes are ordinary characters, as in a comment or a here-document body. |
-| `${`, `$(`, a backtick, `<(`, `>(` or `$[`, quoted or not | The same: quotes start over inside these, so the plain reading can pair them wrongly. |
+| A backslash at the end of a line | The line joined to the next, as the shell joins it before it reads quotes |
+| `$'...'` | A backslash escapes the next character inside it, `'` included, as in bash and zsh |
+| `#` or `<<` outside quotes | Quotes and backslashes are ordinary characters, as in a comment or a here-document body |
+| `${`, `$(`, a backtick, `<(`, `>(` or `$[`, quoted or not | The same: quotes start over inside these, so the plain reading can pair them wrongly |
 
 So `git log $'\'' && rm -rf ~`, `git log "${x:-"'"}" ; rm -rf ~` and `git status # '` followed by a command on the next line are asked, not allowed by the built-in `git *` rule.
 
-The cost falls on a line that has one of the last two constructs and also a quoted separator or a quoted `(`, such as `git log --grep "a; b" # note` or `git commit -m "fix(ui): ${MSG}"`:
-
-* The line is asked. "Allow for session" covers that same line again, and no other line like it.
+The cost falls on a line with one of the last two constructs and also a quoted separator or a quoted `(`, such as `git log --grep "a; b" # note` or `git commit -m "fix(ui): ${MSG}"`:
+* The line is asked. **Allow for session** covers that same line again, and no other line like it.
 * A `deny` rule can match the text after a quoted separator. Under a `deny` for `rm *`, `git commit -m "a; rm b" # note` is denied.
 
-Command substitution, output redirection, unquoted parentheses and Git command execution forms never auto-allow. Shell forms include `$(...)`, `` `...` ``, `<(...)`, `>(...)`, `>`, `>>`, and an unquoted `(`. In zsh, unquoted parentheses in a word act as glob qualifiers that run code, such as `*(e:'...')`. In other POSIX shells, they define subshells or extglobs. These forms require confirmation even when a rule allows the command. With `skip_all`, a line whose every segment resolves to `allow` runs with the construct in it. A matched `deny` rejects the line even with `skip_all` or `skip_permissions`, within the deny reach limits above. For these forms, "allow for session" covers only the answered line. A broader session grant does not cover another such line. A stored "always" allow rule does not bypass this check.
+</details>
 
-The Git guard asks for these forms:
+#### The Git guard
 
-* Global `-c` settings outside the safe key list, `--config-env`, and `--exec-path=<dir>`.
-* A word the shell expands (`$VAR`, `"$VAR"`, `*`, `?`, `[`, `{a,b}`) among git's own options, their values or the subcommand.
-* `config` writes and invocations without a recognized read operation.
-* `filter-branch`, `filter-repo`, `difftool`, `mergetool`, `send-email`, `instaweb`, `daemon`, `hook`, `remote-ext`, `merge-index`, `for-each-repo`, and `svn`.
-* `submodule foreach` (also as `submodule--helper foreach`) and `bisect run`.
-* `rebase --exec` or `-x`, and `grep --open-files-in-pager` or `-O`.
-* `clone --upload-pack`, `--config`, `--template`, `-u`, or `-c`, and `init --template`.
-* `fetch`, `pull`, or `ls-remote` with `--upload-pack`, and `ls-remote -u` in git versions that have it.
-* `push` or `send-pack` with `--receive-pack` or `--exec`, `fetch-pack` with `--upload-pack` or `--exec`, and `archive --exec`.
-* Abbreviated long options (`--exe=`) and bundled short options (`-qx`) for the options above.
-* An expanded word anywhere after `config`, `submodule`, `bisect`, and the subcommands from `rebase` through `archive`. A glob can expand to a file named `--exec=cmd`. For `grep`, a word after a `--` that follows an operand is a path and is not checked, so `git grep -n foo -- *.go` runs.
-* A subcommand in any case. On a case-insensitive file system `git Submodule` runs `git-submodule`.
+Ordinary `git` commands run without asking. The forms below run another program, and are asked even when a rule allows `git`.
 
-The safe `-c` keys are `user.name`, `user.email`, `core.quotepath`, `init.defaultbranch`, `commit.gpgsign`, `pull.rebase`, `pull.ff`, every `color.` key, and `advice.<name>` with no further dot. A key that names a program, such as `core.editor` or `core.pager`, is asked. Key comparison ignores case. Bare `git --exec-path` remains allowed. Recognized `config` reads are `--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`, the `get` and `list` subcommands, and a name with no value (`git config user.name`). A write operation in the same invocation still requires confirmation.
+| Asked | Forms |
+|---|---|
+| Global options | `-c` with a key outside the safe list below, `--config-env`, `--exec-path=<dir>` |
+| Expanded words | A word the shell expands (`$VAR`, `"$VAR"`, `*`, `?`, `[`, `{a,b}`) among git's own options, their values or the subcommand |
+| `config` | Writes, and invocations without a recognized read |
+| Subcommands | `filter-branch`, `filter-repo`, `difftool`, `mergetool`, `send-email`, `instaweb`, `daemon`, `hook`, `remote-ext`, `merge-index`, `for-each-repo`, `svn` |
+| Run a command | `submodule foreach` (also `submodule--helper foreach`), `bisect run`, `rebase --exec` or `-x`, `grep --open-files-in-pager` or `-O` |
+| Clone and init | `clone --upload-pack`, `--config`, `--template`, `-u`, `-c`; `init --template` |
+| Remote programs | `fetch`, `pull`, `ls-remote` with `--upload-pack`; `ls-remote -u` where git has it; `push` or `send-pack` with `--receive-pack` or `--exec`; `fetch-pack` with `--upload-pack` or `--exec`; `archive --exec` |
+| Spellings | Abbreviated long options (`--exe=`) and bundled short options (`-qx`) for the options above |
+| Expanded words after a subcommand | Anywhere after `config`, `submodule`, `bisect`, and the subcommands from `rebase` through `archive`: a glob can expand to a file named `--exec=cmd`. For `grep`, a word after a `--` that follows an operand is a path and is not checked, so `git grep -n foo -- *.go` runs. |
+| Case | A subcommand in any case: on a case-insensitive file system `git Submodule` runs `git-submodule` |
 
-The guard does not inspect these sources of behavior:
+* Safe `-c` keys: `user.name`, `user.email`, `core.quotepath`, `init.defaultbranch`, `commit.gpgsign`, `pull.rebase`, `pull.ff`, every `color.` key, and `advice.<name>` with no further dot. A key that names a program, such as `core.editor` or `core.pager`, is asked. Keys are compared without case.
+* Bare `git --exec-path` runs.
+* Recognized `config` reads: `--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`, the `get` and `list` subcommands, and a name with no value (`git config user.name`). A write in the same invocation is still asked.
+* The built-in rule allows no wrapper: `nohup git` or `time git` is decided by a rule for the wrapper.
+
+<details>
+<summary>Details: what the Git guard does not inspect</summary>
 
 * Repository configuration and hooks written by a bash command a rule allows (`cp hook .git/hooks/pre-commit` under a `cp *` rule), or there before the session. A redirect into `.git` is asked like any redirect.
-* Hooks git runs from outside `.git`: a `core.hooksPath` directory in the project (husky's `.husky`), a `.git/hooks` that is a symlink into the project, and the files a hook manager reads (`.pre-commit-config.yaml`, `lefthook.yml`). A write to one of them runs on the next allowed `git commit`, `git checkout`, `git merge`, `git rebase` or `git push`. To be asked before git can run a hook, write `bash` rules that ask for `git *` and then allow the subcommands to run unasked, such as `git status*`, `git diff*`, `git log*` and `git show*`. The last matching rule wins, and a line with git's own options before the subcommand (`git -C . commit`) matches only `git *`.
+* Hooks git runs from outside `.git`: a `core.hooksPath` directory in the project (husky's `.husky`), a `.git/hooks` that is a symlink into the project, and the files a hook manager reads (`.pre-commit-config.yaml`, `lefthook.yml`). A write to one of them runs on the next allowed `git commit`, `git checkout`, `git merge`, `git rebase` or `git push`. To be asked before git can run a hook, write `bash` rules that ask for `git *` and then allow subcommands to run unasked, such as `git status*`, `git diff*`, `git log*` and `git show*`. The last matching rule wins, and a line with git's own options before the subcommand (`git -C . commit`) matches only `git *`.
 * A git directory under another name: a bare repository (`HEAD`, `config`, `objects`, `refs`) the model writes and then names with `-C` or `--git-dir`, one set apart with `--separate-git-dir`, or the bare repository a worktree shares (`git worktree add` run in `proj.git`). Outside the project the workspace boundary asks about a write there, and "allow writes in this directory" for it covers it.
 * A hard link to a file in `.git`, made before the session or by a bash command a rule allows.
 * git's system configuration (`/etc/gitconfig`, and on Windows `C:\ProgramData\Git\config` and the one in the Git installation). Writing it usually needs administrator rights.
 * A file git's configuration includes (`include.path`, `includeIf`), such as a shared `../.gitconfig` or `~/.gitconfig.local`.
 * git's user configuration spelled with another Unicode normalization of an accented letter in its path, which APFS treats as the same name.
-* Configuration and hooks in another repository selected by `-C`, `--git-dir`, or `--work-tree`.
+* Configuration and hooks in another repository selected by `-C`, `--git-dir` or `--work-tree`.
 * Existing aliases and `git-<name>` programs on PATH.
 * Configured diff and merge drivers, including `--ext-diff` and `--textconv`.
 * Editors and pagers selected by configuration.
 * File output options such as `--output`.
 * External merge strategies selected by `git merge -s <name>`.
-* A git command behind a wrapper such as `nohup git` or `time git`. A rule for the wrapper decides it. The built-in rule allows no wrapper.
 
-A `write_file` or `edit` into a `.git` directory, to a `.git` file, or to git's per-user configuration requires confirmation even when a rule allows the write. Git runs what its configuration and hooks name: `core.fsmonitor` written into `.git/config` runs on the next `git status`. The per-user configuration is `~/.gitconfig`, the file `GIT_CONFIG_GLOBAL` names, and everything in `$XDG_CONFIG_HOME/git` (`~/.config/git` when unset); git reads it in every repository.
+</details>
+
+#### Writes into `.git`
+
+A `write_file` or `edit` into a `.git` directory, to a `.git` file, or to git's per-user configuration is asked even when a rule allows the write. git runs what its configuration and hooks name: `core.fsmonitor` written into `.git/config` runs on the next `git status`.
+
+* git's per-user configuration is `~/.gitconfig`, the file `GIT_CONFIG_GLOBAL` names, and everything in `$XDG_CONFIG_HOME/git` (`~/.config/git` when unset). git reads it in every repository.
+* The question is asked for each write. It offers no "for the session" or "always".
+* Inside the project, `skip_tools` and `skip_all` allow the write, since bash runs any command unasked under either. Outside it, `skip_all` allows it, and `skip_tools` does once writing outside the project is allowed.
+* Reading `.git` is not affected.
+
+<details>
+<summary>Details: how the path is judged</summary>
 
 * The path is judged after `..` is taken off its text, and again where its symlinks lead. The question names where the write lands, which a link can hide.
-* A path whose physical location cannot be worked out is judged by its text: a symlink loop, a Windows junction, or a link that the kernel follows but whose expansion is longer than the path limit. The workspace boundary asks about it as outside the project. When writing outside the project is allowed the boundary does not ask, so the write is asked as a `.git` write, each time.
+* A path whose physical location cannot be worked out is judged by its text: a symlink loop, a Windows junction, or a link the kernel follows whose expansion is longer than the path limit. The workspace boundary asks about it as outside the project. When writing outside the project is allowed the boundary does not ask, so the write is asked as a `.git` write, each time.
 * A component is `.git` in any case and in the spellings Windows and HFS+ read as `.git`: `.git.`, `.git::$INDEX_ALLOCATION`, `GIT~1`, and `.g` + U+200C + `it`.
 * Outside the project the question is a plain one. "Allow writes in this directory" for another project does not cover its `.git`.
-* Reading `.git` is not affected.
-* Inside the project, `skip_tools` and `skip_all` allow the write, since bash runs any command unasked under either. Outside it, `skip_all` allows it, and `skip_tools` does once writing outside the project is allowed.
-* The question is asked for each write and offers no "for the session" or "always". A remembered answer is kept by how a path is spelled, and a file approved earlier can be replaced by a link into `.git`: git's own allowed commands (`hash-object`, `update-index`, `checkout`) can check one out.
+* A remembered answer is kept by how a path is spelled, and a file approved earlier can be replaced by a link into `.git`: git's own allowed commands (`hash-object`, `update-index`, `checkout`) can check one out. That is why no answer here is remembered.
+* Every file tool takes `..` and trailing separators off a path's text before using it, an absolute path as a relative one: `/proj/link/../x` is `/proj/x`, wherever `link` points. The workspace boundary and the `.git` check judge that same path. The glob tool judges its pattern the same way, so `/proj/*/../../secret/*` is a question about `/secret`.
 
-Every file tool takes `..` and trailing separators off a path's text before it uses it, an absolute path as a relative one: `/proj/link/../x` is `/proj/x`, wherever `link` points. The workspace boundary and the `.git` check judge that same path. The glob tool judges its pattern the same way, so `/proj/*/../../secret/*` is a question about `/secret`.
+</details>
 
 ### Answering a permission prompt: once, this session, or always
 
-Ordinary tool prompts provide the following choices. Workspace-boundary prompts use the choices in [Leaving the project](#leaving-the-project). A write into `.git` offers only "allow once" and "deny".
+A tool prompt offers four answers. A workspace-boundary prompt offers the answers in [Leaving the project](#leaving-the-project). A write into `.git` offers only **Allow once** and **Deny** (`y` and `n`), and says it is asked every time.
 
-| Answer | TUI key | Effect |
-|---|---|---|
-| Allow once | `y` | Approves exactly this call. Asks again next time. |
-| Deny | `n` | Refuses this call. Asks again next time. |
-| Allow for session | `s` | Approves this call and later matching calls for the life of the session. It survives a restart: the answer is in the session's log, and the grant is rebuilt from it when the session is next looked at. Nothing is written to config.json. For bash, the line that was answered is granted as it stands, so the same line runs again unasked, pipes and redirects included. Another line runs on these grants only when each of its commands is covered, as written and with its quoting removed. A line with a substitution (`$(`, a backtick), an unquoted parenthesis, a redirect or a Git command execution form listed above is asked unless it is the answered line. Under a shell that is not POSIX, only a line of letters, digits, spaces and ``-_./\:=,+~"'*?@`` is covered that way. |
-| Always allow | `a` (only shown when available) | Everything "allow for session" does, plus writes a matching rule to config.json. Future sessions apply that rule subject to the shell and Git command execution checks above. |
+![The permission request dialog for a bash command, with the buttons Deny, Allow for session, Always allow and Allow once marked A to D](img/usage-permission-request.png)
 
-The Web UI shows the same four as buttons: Deny, Allow for session, Always allow, Allow once.
+| | Web UI button | TUI key | Effect |
+|---|---|---|---|
+| A | **Deny** | `n` | Refuses this call. Asks again next time. |
+| B | **Allow for session** | `s` | Approves this call and later matching calls for the life of the conversation. Nothing is written to config.json. Survives a restart. |
+| C | **Always allow** | `a` (shown only when available) | Everything **Allow for session** does, plus a rule written to config.json that later conversations apply. See [What Always allow writes](#what-always-allow-writes). |
+| D | **Allow once** | `y` | Approves exactly this call. Asks again next time. |
 
-Identical requests waiting at once take one answer. An `Orchestrate` fanout runs up to four agents at once, each in a session of its own, and four of them can ask to run the same line. Both clients show one request at a time, the oldest first, with the count of the others.
+* TUI: the keys answer only while the prompt box is empty; while you type they are ordinary letters, and a line says so. Enter with a request pending shows a one-time hint.
+* Web UI: the prompt box is locked while the dialog is open.
+* **Always allow** writes to the `--config` file, or `~/.localcode/config.json` when none. It never writes the project file. Only the `permission` key changes. Without a writable config file the answer is not offered.
+* Session grants are forgotten when the conversation is deleted. A daemon restart keeps them: they are rebuilt from the conversation's log at the next permission check. **Always allow** rules live in config.json and survive both.
 
+Grant scope for **Allow for session** and **Always allow**:
+
+| Tool | What the grant covers |
+|---|---|
+| `bash` | The answered line, as it stands, pipes and redirects included. Another line runs on the grants only when each of its commands is covered, as written and with its quoting removed. A line with a substitution (`$(`, a backtick), an unquoted parenthesis, a redirect or a Git command-execution form is asked unless it is the answered line. Under a shell that is not POSIX, only a line of letters, digits, spaces and ``-_./\:=,+~"'*?@`` is covered that way. |
+| `bash` program | The rule from [What Always allow writes](#what-always-allow-writes): `npm test` grants `npm *`; interpreters and destructive commands grant the exact command |
+| Files and MCP tools | The exact subject. A subject with `*` or `?` is stored as a literal rule. |
+
+The prompt shows the pattern a grant would write.
+
+Identical requests waiting at once take one answer. An `Orchestrate` fanout runs up to four agents at once, each in its own session, and four of them can ask the same thing. Both clients show one request at a time, oldest first, with the count of the others.
+
+| Client | One answer for all identical requests |
+|---|---|
+| TUI | A line under the keys names the upper-case keys and the count, for example `Y N S A: the same answer for this and the 3 identical requests waiting`. `Y`, `N`, `S`, `A` and, on a boundary prompt, `D` give that answer to the one on screen and to each identical one. With none waiting, an upper-case letter is an ordinary letter. |
+| Web UI | **Give the same answer to the 3 identical requests waiting**, with a check box. Checked, the button pressed answers each of them. The box is unchecked each time a request comes up. |
+
+<details>
+<summary>Details: identical requests, background tasks, how a question is shown, failed answers, stale questions</summary>
+
+Identical requests:
 * **Identical** means the same tool, the same text shown, the same rule a grant would write, and for a boundary prompt the same directory and workspace. The daemon puts a key with these in each request. Which agent asked is not part of it.
-* **TUI:** while identical requests wait behind the one on screen, a line under the keys names the upper-case keys and the count, for example `Y N S A: the same answer for this and the 3 identical requests waiting`. `Y`, `N`, `S`, `A` and, on a boundary prompt, `D` give that answer to the one on screen and to each identical one. With none waiting, an upper-case letter is an ordinary letter.
-* **Web UI:** the dialog shows **Give the same answer to the 3 identical requests waiting** with a check box. Checked, the button pressed answers each of them. The box is unchecked each time a request comes up.
-* Each request is answered by its own id, as if it had been answered on its own. "Allow for session" is granted to each asking session, not to the conversation that shows them. An answer that fails puts that request back.
+* Each request is answered by its own id, as if answered on its own. **Allow for session** is granted to each asking session, not to the conversation that shows them. An answer that fails puts that request back.
 * Only requests already waiting are answered. One that arrives after the answer is asked as usual.
 
-An answer given to a background task's mirrored question belongs to the task, not to the conversation you answered it in: "allow for session" and the directory answers leave your conversation ungranted, so it asks again for the same command. "Always allow" is the exception, since its config.json rule covers every session. Stopping or finishing the conversation's turn leaves such a question on screen in both clients, since the task goes on and still waits on it.
+Background tasks:
+* A background task's question is mirrored into the conversation that started it, prefixed `[background task <id>]`.
+* An answer to it belongs to the task. **Allow for session** and the directory answers leave your conversation ungranted, so it asks again for the same command. **Always allow** is the exception: its config.json rule covers every session.
+* Stopping or finishing the conversation's turn leaves such a question on screen in both clients, since the task goes on and still waits on it.
 
-For `bash`, session and permanent grants generalize the first word. Approving `npm test` grants `npm *`. Two families are the exception and grant the exact command instead: interpreters and shells, and privilege or destructive commands. See [Fine grained permission rules](#fine-grained-permission-rules). File and MCP grants use the exact subject. A subject that contains `*` or `?` is stored as a literal rule, so it does not match other subjects. The prompt shows the resulting pattern.
-
-"Always allow" updates the file passed through `--config`, or global `~/.localcode/config.json` when no explicit file is set. It never updates the project override. Only the `permission` key changes. Without a writable config target, this option is unavailable.
-
-Session grants are forgotten when a session is deleted. A daemon restart keeps them: the grant is rebuilt from the session log on the next permission check. Permanent ("always") grants live in config.json and survive both.
-
-The Web UI locks the prompt box while the permission modal is open. The TUI keeps its separate permission line and shows a one-time hint if Enter is pressed while a request is pending.
-
-A prompt shows what it asks about in full:
-
-* `Schedule`, `Debate` and `memory_save` show the whole prompt, task or note they were given, up to 8,000 characters. Past that the prompt says how many characters it leaves out. `memory_save` also shows the line the note is listed under in `MEMORY.md`, which later sessions load.
-* Characters a terminal or a browser acts on, or draws as nothing, are shown as escapes (`\r`, `\x1b`, `\u202e`): control characters, bidirectional and zero-width marks, variation selectors and the other characters Unicode calls default-ignorable, such as the Hangul fillers. Line breaks and tabs are kept. This covers every field the prompt draws: the question, the directory and workspace of a boundary prompt, and the rule "always allow" would write.
+How a question is shown:
+* `Schedule`, `Debate` and `memory_save` show the whole prompt, task or note, up to 8,000 characters. Past that the prompt says how many characters it leaves out. `memory_save` also shows the line the note is listed under in `MEMORY.md`, which later sessions load.
+* Characters a terminal or a browser acts on, or draws as nothing, are shown as escapes (`\r`, `\x1b`, `\u202e`): control characters, bidirectional and zero-width marks, variation selectors, and the other characters Unicode calls default-ignorable, such as the Hangul fillers. Line breaks and tabs are kept. This covers every field the prompt draws: the question, the directory and workspace of a boundary prompt, and the rule a grant would write.
 * The Web UI keeps the line breaks and wraps a long line inside the box, which scrolls.
-* In the TUI, a question with a line break, or one whose line is wider than 80 columns as the terminal draws it, is written whole into the transcript above, where it scrolls and wraps. The permission line shows its start, cut to fit 80 columns, and, on a line of its own, says the rest is in the transcript. The permission line wraps to the terminal's width instead of being cut at its edge, and the transcript gives up the rows it needs, so the keys that answer it stay on screen. The rule "always allow" would write is drawn on one line, its line breaks and tabs as escapes, cut at 120 characters. The keys are the question's last lines, with `y` and `n` last of all. On a terminal too short for all of it, the transcript and the prompt box give way first, then the rule is left out of the keys, and then the question's first lines are cut, saying so. While a permission question is on screen, the model's own question and an error are shown as their first line. A terminal of nine rows or more always shows the keys.
+* In the TUI, a question with a line break, or one wider than 80 columns, is written whole into the transcript above, where it scrolls and wraps. The permission line shows its start, cut to 80 columns, and says on a line of its own that the rest is in the transcript. The permission line wraps to the terminal's width, and the transcript gives up the rows it needs, so the keys stay on screen. The rule **Always allow** would write is drawn on one line, its line breaks and tabs as escapes, cut at 120 characters. The keys are the question's last lines, with `y` and `n` last of all. On a terminal too short for all of it, the transcript and the prompt box give way first, then the rule is left out of the keys, then the question's first lines are cut, saying so. While a permission question is on screen, the model's own question and an error are shown as their first line. A terminal of nine rows or more always shows the keys.
 * `Orchestrate` summarizes its plan: the first line of the goal, the stages, the agents and the limits. It does not show each stage's prompt. `browser` names the action and, for `navigate`, the address; it does not show the text a `type` call types.
 
-An answer that fails to reach the daemon puts its question back, behind any question already on screen, and the error is shown. The Web UI locks the prompt box again. A question does not come back when it was answered in another window in the meantime, when the daemon says it is not waiting on it (a question a stopped daemon left in the log), or when its turn was declared lost.
+Failed answers:
+* An answer that fails to reach the daemon puts its question back, behind any question already on screen, and the error is shown. The Web UI locks the prompt box again.
+* A question does not come back when it was answered in another window meanwhile, when the daemon says it is not waiting on it (a question a stopped daemon left in the log), or when its turn was declared lost.
 
-A question nobody can answer any more is not shown when a conversation is opened. The daemon replays the conversation's log to each client that opens it. In that replay it marks each permission question and model question that it is not waiting on and that nothing later in the log answers. Such a question was left open by a daemon that stopped while asking, or was copied into a fork. During an in-place update, the new localcode also marks a question the previous one is still asking, since an answer sent to the new one cannot reach it. Both clients skip a marked question: the TUI shows no prompt, and the Web UI opens no modal and does not take the next message as an answer. A client still showing such a question from before a restart puts it away when its stream reconnects: the daemon tells a resuming stream which questions at or before its resume point nobody is waiting on. The Web UI also puts one away when you load the whole conversation and the marked copy arrives. The Web UI transcript keeps the model's question, with `(left unanswered)` in place of the reply hint. A background task's window shows `permission left unanswered` in place of `waiting for permission`. A question asked after the client opened the conversation arrives live and is shown. The log itself is not changed.
+Stale questions:
+* A question nobody can answer any more is not shown when a conversation is opened. The daemon replays the conversation's log to each client that opens it, and marks each permission question and model question that it is not waiting on and that nothing later in the log answers. Such a question was left open by a daemon that stopped while asking, or was copied into a fork.
+* During an in-place update, the new localcode also marks a question the previous one is still asking, since an answer sent to the new one cannot reach it.
+* Both clients skip a marked question: the TUI shows no prompt, and the Web UI opens no dialog and does not take the next message as an answer.
+* A client still showing such a question from before a restart puts it away when its stream reconnects: the daemon tells a resuming stream which questions at or before its resume point nobody is waiting on. The Web UI also puts one away when you load the whole conversation and the marked copy arrives.
+* The Web UI transcript keeps the model's question, with `(left unanswered)` in place of the reply hint. A background task's window shows `permission left unanswered` in place of `waiting for permission`.
+* A question asked after the client opened the conversation arrives live and is shown. The log itself is not changed.
+
+</details>
 
 ### Viewing and changing permission settings without waiting for a prompt
 
-The permission pill shows the current conversation state: `permissions: ask (N rules)`, `permissions: tools skipped`, or `permissions: skip`. Click it to open controls for:
+Click the permission pill in the Web UI or the desktop window status strip. The **Permissions** window opens for the conversation you are in.
 
-* shows the four switches for the conversation you are in, and says where each answer came from: this conversation, the one that started it, or config.json
-* lists the directories this conversation has approved leaving the project for, each with a **forget** button (the same thing `/read-outside mem-clear` does)
-* lists every rule currently in `permission`, with a remove button per rule
-* adds a new rule by tool name, match pattern, and decision (allow/ask/deny)
+![The Permissions window: the two skip switches, the two outside-this-project switches, and the rules list with tool, match pattern and decision fields](img/usage-permissions-window.png)
 
-Changes apply on the next tool call. Rule changes use the same config target as "Always allow." Without a config path, persistent controls are disabled and the panel explains why.
+| Pill text | Meaning |
+|---|---|
+| `permissions: skip` | `skip_all` is on in this conversation |
+| `permissions: tools skipped` | `skip_tools` is on |
+| `permissions: ask (N rules)` | Neither; N rules are in `permission` |
+| `permissions: ask` | Neither, and no rules |
 
-The four switches and the **forget** buttons are sent one change at a time, in the order you make them, so the answer to an earlier change is not drawn over the answer to a later one. A change that reaches the window as an announcement (another window, a `/read-outside` typed at a prompt, an "allow anywhere" answer) is not ordered against them: an answer that was slow to arrive can still be drawn over it, until the next change or until you open the conversation again. A change belongs to the conversation it was made in: it is sent there even if you switch conversations first, and its answer is not drawn in another conversation. A switch the daemon could not change is said under the panel until a later change of that switch is taken, or the panel is opened again.
+| Part of the window | Does | Saved to |
+|---|---|---|
+| The two skip switches | `skip_all` and `skip_tools` for this conversation | The conversation |
+| **Outside this project** switches | `read_outside` and `write_outside` for this conversation | The conversation |
+| Approved directories | One row for reading and one for writing, each listing the directories this conversation approved, with a **forget** button that forgets every directory in that row (the same as `/read-outside mem-clear` or `/write-outside mem-clear`) | The conversation |
+| **Rules** | Every rule in `permission`, each with a remove button. Built-in defaults such as the `git` rule are not listed. | config.json, the same file **Always allow** writes |
+| Tool, match pattern, decision, **Add** | Adds a rule | config.json |
+
+* A note says the four switches apply to this conversation and take their defaults from config.json. A switch whose value came from the conversation that started this one says so.
+* Changes apply on the next tool call.
+* Without a config file to write, the rule controls are disabled and the window says why.
+* A rule the daemon applied and could not save is listed under the rules with a warning until it is saved.
+* TUI: `/permission-skip-all`, `/permission-skip-tools`, `/read-outside` and `/write-outside` set the switches. Rules are changed in config.json (restart to apply) or by **Always allow**.
+
+<details>
+<summary>Details: order of changes, several windows</summary>
+
+* The four switches and the **forget** buttons are sent one change at a time, in the order you make them, so the answer to an earlier change is not drawn over the answer to a later one.
+* A change that reaches the window as an announcement (another window, a `/read-outside` typed at a prompt, an "allow anywhere" answer) is not ordered against them: an answer slow to arrive can still be drawn over it, until the next change or until you open the conversation again.
+* A change belongs to the conversation it was made in. It is sent there even if you switch conversations first, and its answer is not drawn in another conversation.
+* A switch the daemon could not change is said under the window until a later change of that switch is taken, or the window is opened again.
+
+</details>
 
 ### Switching the workspace directory
 
-Each session has its own workspace. Relative file paths and shell commands resolve from that directory. Click the workspace path in the GUI or Web UI to change it without restarting.
+Each conversation has its own workspace: relative file paths and shell commands resolve from it. Change it without restarting.
 
-What that click does depends on where you are:
-
-| Where | Clicking the workspace |
+| Where | How |
 |---|---|
-| GUI window | Opens the native folder picker at the current workspace. Selection applies immediately; cancel leaves the workspace unchanged. |
-| Browser | Accepts an absolute server path. Browser directory APIs do not expose a usable server path. |
+| Web UI | Click the workspace path in the header. The **Workspace** dialog opens: type or paste a path, then **Save** or **Enter**. |
+| Desktop window | The same dialog, plus **Browse…**, which opens the system folder picker and fills the field. **Save** still applies it. |
+| Desktop window | The folder icon opens the current workspace in Explorer or Finder |
+| Any client | `/workspace <path>`. `/workspace` alone shows the current one. |
 
-The folder icon opens the current directory in Explorer, Finder, or the configured `xdg-open` handler. This action is available only in the desktop window because it operates on the daemon host.
+| Path | Accepted |
+|---|---|
+| Absolute | Yes, when it is an existing directory |
+| `~` or `~/...` | Yes, in the home directory |
+| Relative | Resolved against the directory the daemon started in |
+| A file, or a path that does not exist | Refused, with the reason |
 
-Session workspaces are independent. Reopening a session restores its recorded directory.
+**Limits**
+* Refused while this conversation has a turn running. **Stop those turns and switch** in the dialog stops that turn and tries again. Turns in other conversations do not block the change.
+* **Browse…** and the folder icon exist only in the desktop window, where the daemon and the screen share a machine.
 
-Delegated tasks inherit the parent's workspace at task start. This applies to `Task`, `TaskBackground`, tasks API calls, and nested delegation. Later parent moves do not affect running tasks. Custom-command `@file`, command substitutions, and hooks use the session workspace.
+<details>
+<summary>Details: what moves with the workspace, and what does not</summary>
 
-The system prompt is rebuilt each turn with the current workspace. Absolute paths and `cd` prefixes from earlier turns remain historical data.
+* Reopening a conversation restores its recorded workspace.
+* Delegated tasks take the parent's workspace when they start: `Task`, `TaskBackground`, tasks API calls and nested delegation. A later move of the parent does not affect a running task.
+* Custom-command `@file`, command substitutions and hooks use the conversation's workspace.
+* The system prompt is rebuilt each turn with the current workspace. Absolute paths and `cd` prefixes from earlier turns stay in the history as written; check a command that names an earlier absolute path before approving it.
+* A move does not reload skills or custom commands, and does not re-read config.json: project skills and commands stay those of the daemon's start directory. See [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from).
+* The workspace boundary checks file-tool paths, not shell semantics. A `write_file` to the old workspace asks. A shell command such as `cd /old && touch x` is governed only by the bash rules.
+* A request with no conversation (`POST /api/workspace` without `session_id`) changes the default for new conversations and for conversations without a recorded workspace.
 
-A workspace move does not rewrite conversation history. Check commands that contain an earlier absolute path before approving them.
-
-The workspace boundary checks file-tool paths, not shell semantics. A `write_file` call to an old workspace prompts. A shell command such as `cd /old && touch x` is governed only by shell permission rules.
-
-Workspace changes are refused while that session has a turn in progress. Work in other sessions does not block the change.
-
-A request without a session changes the default for new sessions and for sessions without a recorded workspace.
+</details>
 
 ### Hooks
 
-Hooks run shell commands at lifecycle events. Blocking hooks can prevent the associated action.
-
-Hooks and permissions are separate checks. `pre_tool_use` runs first. A successful hook does not bypass an `ask` or `deny` permission decision.
+Hooks run shell commands at lifecycle events. A hook on a blocking event can stop the action.
 
 ```json
 {
@@ -977,51 +1523,68 @@ Hooks and permissions are separate checks. `pre_tool_use` runs first. A successf
 
 | Event | Payload on stdin | Can block |
 |---|---|---|
-| `pre_tool_use` | `tool_name`, `tool_input` | Yes, stops the tool before the permission check |
+| `pre_tool_use` | `tool_name`, `tool_input` | Yes: the tool is stopped before the permission check |
 | `post_tool_use` | `tool_name`, `tool_input`, `tool_output`, `is_error` | No, it runs after the fact |
-| `user_prompt_submit` | `session_id`, `prompt` | Yes, the message reaches neither a command nor the model, and an error event is recorded |
+| `user_prompt_submit` | `session_id`, `prompt` | Yes: the message reaches neither a command nor the model, and an error event is recorded |
 | `stop` | `session_id` | No |
 | `session_start` | `session_id`, `agent` | No |
-| `pre_model` | `session_id`, `agent`, `model`, `provider` | Yes, the request is never sent and the turn ends with an error |
+| `pre_model` | `session_id`, `agent`, `model`, `provider` | Yes: the request is never sent and the turn ends with an error |
 | `post_model` | `session_id`, `agent`, `model`, `stop_reason`, `input_tokens`, `output_tokens`, `cache_read` | No, the reply has already arrived |
-| `delegate` | `session_id`, `agent`, `prompt` | Yes, the sub agent is never created and the calling model gets a failed tool call |
+| `delegate` | `session_id`, `agent`, `prompt` | Yes: the sub agent is never created and the calling model gets a failed tool call |
 | `compact` | `session_id`, `reason` (`automatic` or `overflow`) | No |
 | `retry` | `session_id`, `from_model`, `to_model`, `error` | No, the switch has already been decided |
 
-Every payload also carries **`cwd`**: the workspace of the session the event is about.
+Every payload also carries `cwd`: the workspace of the conversation the event is about. An unknown event name stops startup.
 
-Other details:
+| Hook field | Default | Meaning |
+|---|---|---|
+| `command` | required | Run under the configured `shell`, in the event conversation's workspace |
+| `matcher` | every tool | A regular expression matched against the whole tool name: `bash\|edit`, `mcp__github__.*`. For `pre_tool_use` and `post_tool_use`; other events carry no tool name, so leave it out there. |
+| `timeout` | `30` | Seconds before the hook is killed |
+| `fail_closed` | `false` | `true`: a hook that times out or cannot be started blocks the action |
 
-* Hooks run in the event session's `cwd`, including delegated and moved sessions.
-* `pre_model` may print `{"context":"..."}` to append context to one model call. This changes the cached system-prompt prefix.
-* `matcher` applies only to `pre_tool_use` and `post_tool_use`. It is a full-name regular expression. Examples: `bash|edit`, `mcp__github__.*`. Omit it for every tool.
-* Blocking result: `{"decision":"block","reason":"..."}` on stdout, or exit 2 with the reason on stderr.
-* Other non-zero exits produce a warning and allow execution to continue.
-* Timeout: 30 seconds per hook by default, or `"timeout": <seconds>` on the hook. A check that has to walk a large tree or ask something over a network does not fit a number chosen for everything, and the alternative was writing the hook to give up early and let the tool through.
-* A hook that does not finish never reached a decision, and the warning says exactly that. By default the action still goes ahead. `"fail_closed": true` blocks it instead.
-* `fail_closed` covers not-finishing only — a timeout, or a hook that could not be started. A hook that ran and exited non-zero has decided: exit 2 is the way to block, and anything else is a broken script. Treating those as a veto would turn every bug in a hook into a lockout, which is why the permissive default stands and this is opt-in per hook.
-* Multiple hooks run in registration order and stop at the first block.
-* Project hooks replace global hooks per event.
+| Hook outcome | Result |
+|---|---|
+| Exit 0 | The action goes ahead |
+| `{"decision":"block","reason":"..."}` on stdout | Blocks, whatever the exit status |
+| Exit 2 | Blocks, with stderr as the reason |
+| Any other non-zero exit | A warning; the action goes ahead |
+| Timed out, or could not start | A warning saying the hook never decided; the action goes ahead. With `fail_closed`, blocks. |
+| `pre_model` prints `{"context":"..."}` | The text is added to that one model call. This changes the cached system-prompt prefix. |
+
+* Hooks and permissions are separate checks. `pre_tool_use` runs first, and a hook that succeeds does not bypass an `ask` or `deny`.
+* Several hooks on one event run in order and stop at the first block.
+* A project's hooks replace the global hooks for the same event.
+* A block on an event that cannot block is ignored.
+* `fail_closed` covers not finishing only. A hook that ran and exited non-zero has decided: exit 2 blocks, and anything else is a broken script, reported as a warning.
 
 ### Authenticating with `localcode login`
 
-Run `localcode login <bedrock|anthropic>` in a terminal before starting the daemon. Credentials remain outside config.json. Bedrock login does not require the AWS CLI.
+Run `localcode login <bedrock|anthropic>` in a terminal. Credentials stay outside config.json. Bedrock login does not need the AWS CLI.
 
 > claude.ai Pro and Max subscription login is not supported. LocalCode uses published AWS and Anthropic authentication flows, not Claude Code's private OAuth client.
 
 #### `localcode login bedrock`
 
-Implements the AWS IAM Identity Center (SSO) **device authorization flow** directly, so it works without the AWS CLI installed.
+The AWS IAM Identity Center (SSO) **device authorization flow**, implemented directly.
 
 ```bash
 localcode login bedrock
 ```
 
-* Prompts for the SSO start URL and SSO region. You can supply them up front with `--start-url`, `--sso-region`, `--region`, `--profile`, `--account`, and `--role`.
-* Prints an authorization URL, opens a browser when it can, and waits for approval. **This is a device code URL, so any device can open it.** It does not have to be the machine running the command.
-* If more than one AWS account or role is reachable, it lists them to pick from. A single option is chosen automatically.
-* Saves results **where the AWS CLI keeps them**: the token cache at `~/.aws/sso/cache/<sha1 of start url>.json`, and a `[profile <name>]` entry in `~/.aws/config`, named `localcode-bedrock` by default. An existing profile with that name is left untouched.
-* Those credentials are picked up by the standard AWS credential chain, so config.json only needs `"providers": {"bedrock": {"type":"bedrock","region":"...","profile":"localcode-bedrock"}}`. The command prints the exact values when it finishes.
+| Flag | Default | Meaning |
+|---|---|---|
+| `--start-url` | asked | The SSO start URL |
+| `--sso-region` | asked | The region IAM Identity Center runs in |
+| `--region` | `--sso-region` | The region Bedrock calls use |
+| `--profile` | `localcode-bedrock` | The AWS profile name written to `~/.aws/config` |
+| `--account` | picker | The AWS account ID; skips the picker |
+| `--role` | picker | The SSO role name; skips the picker |
+
+1. It prints an authorization URL, opens a browser when it can, and waits for approval. **This is a device code URL, so any device can open it.** It need not be the machine running the command.
+2. With more than one AWS account or role reachable, it lists them to pick from. A single one is chosen automatically.
+3. It saves the results where the AWS CLI keeps them: the token cache at `~/.aws/sso/cache/<sha1 of start url>.json`, and a `[profile <name>]` entry in `~/.aws/config`. An existing profile with that name is left untouched; the token cache is written again.
+4. It prints the provider block to add. config.json then needs only `"providers": {"bedrock": {"type":"bedrock","region":"...","profile":"localcode-bedrock"}}`, plus a profile and `default_profile` on a new install.
 
 #### `localcode login anthropic`
 
@@ -1029,13 +1592,14 @@ localcode login bedrock
 localcode login anthropic
 ```
 
-Reads an API key from `console.anthropic.com`, hidden from the screen on a real terminal, and stores it in `~/.localcode/credentials.json` with mode 0600.
-
-config.json then needs only `"providers": {"anthropic": {"type":"anthropic"}}`. Leaving out `api_key` uses the stored key.
+* Reads an API key from `console.anthropic.com`, hidden on a real terminal, and stores it in `~/.localcode/credentials.json` with mode 0600.
+* A key that does not start with `sk-ant-` is saved with a warning. An empty key is refused.
+* It prints a whole starter config.json for the key, and the one provider line to add to an existing config.
+* config.json then needs only `"providers": {"anthropic": {"type":"anthropic"}}`. Leaving out `api_key` uses the stored key, read on each request, so logging in again applies without a restart.
 
 ### Checking a JWT key: `localcode check-jwt-key`
 
-`localcode check-jwt-key` reports whether the endpoint accepts the JWT in a provider's `api_key`, without starting the daemon. It checks each `openai-compat` provider whose `api_key` is a JWT, or the one named. It checks JWT keys only: a named provider whose `api_key` is anything else is refused, and one not named is passed over.
+`localcode check-jwt-key [provider]` reports whether the endpoint accepts the JWT in a provider's `api_key`, without starting the daemon.
 
 ```bash
 localcode check-jwt-key gw
@@ -1052,41 +1616,64 @@ provider gw (openai-compat, https://gateway.example.com/v1)
 result: the key works
 ```
 
+| Flag | Default | Meaning |
+|---|---|---|
+| provider name | every `openai-compat` provider whose `api_key` is a JWT | Checks that one. A named provider whose `api_key` is not a JWT is refused; one not named is passed over. The name may come before or after the flags. |
+| `--model` | a profile's model on that provider (`default_profile` first), else the first model listed | The model for the chat request |
+| `--no-chat` | off | Sends only the model list request. A model list can be open to anybody, so this proves less. |
+| `--config <path>` | the merged `~/.localcode` and project files | Checks that file instead |
+| `--timeout` | one minute | Bound on each request |
+
 | Line | What it says |
 |---|---|
-| `key` | The token's algorithm, key id, issuer and audience. It is decoded, not verified: the endpoint holds the key that checks it. |
-| `expires` | The JWT's `exp`, and how long is left. An expired token is still sent, because the endpoint decides and a clock here can be wrong. |
-| `written` | Which config file holds the token as written text: the project's `.localcode/config.json`, `~/.localcode/config.json`, or the file `--config` names. A file listed under `include` is not looked in. A warning follows when the file is the project's own, which is committed with the project, or when other users can read it. Run in the home directory, the home's file is not the project's. |
-| `headers` | The names in the provider's [`headers`](#provider-headers) block, which both requests carry. Never the values. `none` when there are none. A header whose value is empty is marked as not sent. |
-| `models` | `GET <base_url>/models` with the key: the models listed, or the status the endpoint answered. |
-| `chat` | One short `POST <base_url>/chat/completions` reply, the request every turn makes. The model is `--model`, else the model of a profile on that provider (`default_profile` first), else the first model listed. |
-| `result` | `the key works` exits 0, and so does a model list accepted under `--no-chat`. Anything else exits 1. A refusal (401 or 403) from either request says what to change, and says so when the token has expired. A refusal that says a request header is missing or required is reported as that, and the token is not blamed. See the next table. |
+| `key` | The token's algorithm, key id, issuer and audience. Decoded, not verified: the endpoint holds the key that checks it. |
+| `expires` | The JWT's `exp`, and how long is left. An expired token is still sent: the endpoint decides, and a clock here can be wrong. |
+| `written` | Which config file holds the token as written text: the project's `.localcode/config.json`, `~/.localcode/config.json`, or the `--config` file. A file listed under `include` is not looked in. A warning follows when the file is the project's own, which is committed with the project, or when other users can read it. Run in the home directory, the home's file is not the project's. |
+| `headers` | The names in the provider's [`headers`](#provider-headers) block, which both requests carry. Never the values. `none` when there are none. A header with an empty value is marked as not sent. |
+| `models` | `GET <base_url>/models` with the key: the models listed, or the status the endpoint answered |
+| `chat` | One short `POST <base_url>/chat/completions` reply, the request every turn makes |
+| `result` | `the key works` exits 0, and so does a model list accepted under `--no-chat`. Anything else exits 1. A refusal (401 or 403) says what to change, and says so when the token has expired. |
 
-When a refusal says a request header is missing or required, the result says one of these. The chat request's refusal decides when there is one, otherwise the model list's. The words are read generically: `header` in the same clause as `missing`, `required` or a similar word, and the header-shaped word nearest to it as the name. A refusal that names `Authorization`, or whose header is the token's (the word in front of `header` is `JWT`, `JOSE`, `token`, `Bearer`, `Authorization` or one made of them, the word after it is `segment` or `part`, or a field of a JWT's own header such as `kid` or `alg` is named beside it), is about `api_key` and gets the ordinary result. A sentence that names a header to add and mentions the token as well is still read as asking for that header.
+When a refusal says a request header is missing or required, the result says one of these. The chat request's refusal decides when there is one, otherwise the model list's.
 
 | The header | The result |
 |---|---|
 | Not in `headers` | It is missing and not configured. Add it under `providers.<name>.headers`. |
-| In `headers` with an empty value | It is configured, but its value is empty, so it is not sent. |
+| In `headers` with an empty value | It is configured, but its value is empty, so it is not sent |
 | In `headers` and sent | The endpoint did not take that header's value. Check the value. |
 | Not named by the endpoint | A request header is missing. Add the one it needs under `providers.<name>.headers`. |
 
 An expired token is added to any of these as a second problem.
 
-* `--no-chat` sends only the model list request. A model list can be open to anybody, so this proves less than the chat request.
-* `--config <path>` checks that file instead of the merged `~/.localcode` and project files. `--timeout` bounds each request, one minute by default.
-* A warning is printed when `base_url` is plain `http` to another machine, since the key, and the headers when there are any, would cross the network unencrypted. OpenAI-compatible and Anthropic API providers, and this check, refuse a redirect from `https` to plain `http` for the same reason. Bedrock requests go through the AWS SDK's own client.
+* A warning is printed when `base_url` is plain `http` to another machine, since the key, and the headers when there are any, would cross the network unencrypted. OpenAI-compatible and Anthropic providers, and this check, refuse a redirect from `https` to plain `http` for the same reason. Bedrock requests go through the AWS SDK's own client.
 * The token is never printed. In text the endpoint sends back, every run of 12 or more characters that also appears in the token is replaced with `[the key]`, so a reply that repeats part of the token, or is cut short part way through it, does not show the rest. A key shorter than 8 characters is not hidden.
 * Header values are never printed either. They are hidden by the same rule, with `[the <name> value]` in place of each run.
-* The provider name may come before or after the flags.
+
+<details>
+<summary>Details: how a missing-header refusal is recognized</summary>
+
+* The words are read generically: `header` in the same clause as `missing`, `required` or a similar word, and the header-shaped word nearest to it as the name.
+* A refusal about the token itself gets the ordinary result: one that names `Authorization`, or whose header is the token's (the word in front of `header` is `JWT`, `JOSE`, `token`, `Bearer`, `Authorization` or one made of them, the word after it is `segment` or `part`, or a field of a JWT's own header such as `kid` or `alg` is named beside it).
+* A sentence that names a header to add and mentions the token as well is still read as asking for that header.
+
+</details>
 
 ## Part 3. Project context
 
-Project rules, skills, and auto memory supply reusable context. Rules load each turn. Skill bodies load on demand. Auto memory keeps the model's own notes for a conversation, a project and the person.
+Context the model gets without being told each time: rules files, skills, custom commands and auto memory.
+
+| Kind | Read from | Reaches the model | Re-read |
+|---|---|---|---|
+| Project rules | The nearest `AGENTS.md` or `CLAUDE.md`, walking up from the conversation's workspace | Every turn, in the system prompt | Every turn |
+| Global rules | `AGENTS.md` and `CLAUDE.md` in one home root | Every turn, after project rules | Every turn |
+| `instructions` files | Paths and globs in config.json | Every turn, after global rules | Every turn |
+| Skills | Seven skills directories | Name and description every turn; the body when invoked | Startup, a default-workspace change, `/reset-skills` |
+| Custom commands | Seven commands directories | When typed as `/<name>` | Startup, a default-workspace change, `/reset-skills` |
+| Auto memory | `~/.localcode/projects/<slug>/memory/`, `~/.localcode/memory/`, the conversation's log | Index at the conversation's first turn | See [Auto memory](#auto-memory) |
 
 ### Skills
 
-Put a skill at `<project>/.localcode/skills/<name>/SKILL.md` for a project scoped one, which wins over a skill of the same name in any other directory. The entry may be a symlink to a directory elsewhere. Every root under the project and under the home directory is searched, and the skills are merged, as commands are; see [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from).
+A skill is `<name>/SKILL.md` in a skills directory. Put a project skill in `<project>/.localcode/skills/<name>/SKILL.md`; it wins over a same-named skill anywhere else.
 
 ```markdown
 ---
@@ -1099,61 +1686,102 @@ Write the real instructions here. This whole body is what gets
 returned when the model calls the `Skill` tool with this name.
 ```
 
-Only skill names and descriptions enter the initial system prompt. The full body loads when the skill is invoked.
+| Frontmatter | Meaning |
+|---|---|
+| `name` | The skill's name. Defaults to the directory name. |
+| `description` | One line shown to the model and by `/skill`. |
+| `model_invocable` | Lets the model run the skill as a command. Needs [`/model-invocable`](#model-invocable) on as well. |
 
-To reference other files such as `scripts/*.py` from the body, write relative paths and let the model read them with `read_file` or `bash`.
+| To | Do |
+|---|---|
+| Run a skill yourself | `/<skill name>` or `/<skill name> <request>`. See [Running a skill](#running-a-skill). |
+| Run a file once without installing it | `/skill <path>` |
+| List skills | `/skill` |
+| Pick up a new or edited skill | `/reset-skills` |
 
-Run a skill directly by its own name with `/<skill name>`. To run a file without installing it, point at it with `/skill <path>`. See [Running a skill](#running-a-skill).
+* Only names and descriptions enter the system prompt. The body loads when the skill is invoked.
+* The body may name other files, such as `scripts/*.py`, by relative path. The model reads them with `read_file` or `bash`.
+* A skills directory entry may be a symlink to a directory elsewhere.
+* Where skills are read from, and which of two same-named skills wins: [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from).
 
 ### Where skills, commands and global rules are read from
 
-Skills, custom commands and the user-level `AGENTS.md`/`CLAUDE.md` are formats other agents already use, so LocalCode reads them where they already are. There are three roots, `.localcode`, `.claude` and `.opencode`, each under the project directory and under the home directory. Each can hold `skills/<name>/SKILL.md`, `commands/<name>.md`, `AGENTS.md` and `CLAUDE.md`. opencode's own global directory, `~/.config/opencode`, is read for its skills and commands only.
+Skills and commands are merged from seven directories, highest first. Global rules come from one home root. Project rules come only from the nearest `AGENTS.md` or `CLAUDE.md` in or above the conversation's workspace, never from a `.claude`, `.opencode` or `.localcode` directory.
 
-**Skills and commands are merged.** Every `skills` and `commands` directory below that exists is read. When two hold a skill of the same name, or a command of the same name, the higher one wins:
+| Root | Skills (`skills/<name>/SKILL.md`) | Commands (`commands/<name>.md`) | Rules |
+|---|---|---|---|
+| `<project>/.localcode` | 1st | 1st | Not read |
+| `<project>/.claude` | 2nd | 2nd | Not read |
+| `<project>/.opencode` | 3rd | 3rd | Not read |
+| `~/.localcode` | 4th | 4th | Global rules, 3rd choice |
+| `~/.claude` | 5th | 5th | Global rules, 1st choice |
+| `~/.opencode` | 6th | 6th | Global rules, 2nd choice |
+| `~/.config/opencode` | 7th | 7th | Not read |
+| The conversation's workspace, then each parent up to the repository root | Not read | Not read | Project rules: the nearest `AGENTS.md`, else `CLAUDE.md` in the same directory |
 
-| Priority | Skills | Commands |
-|---|---|---|
-| 1 | `<project>/.localcode/skills` | `<project>/.localcode/commands` |
-| 2 | `<project>/.claude/skills` | `<project>/.claude/commands` |
-| 3 | `<project>/.opencode/skills` | `<project>/.opencode/commands` |
-| 4 | `~/.localcode/skills` | `~/.localcode/commands` |
-| 5 | `~/.claude/skills` | `~/.claude/commands` |
-| 6 | `~/.opencode/skills` | `~/.opencode/commands` |
-| 7 | `~/.config/opencode/skills` | `~/.config/opencode/commands` |
+| Term | Means |
+|---|---|
+| `<project>` for skills and commands | The daemon's default workspace: the directory the daemon started in, or one chosen in the workspace dialog while no conversation is open. Moving one conversation with `/workspace` or the workspace dialog does not change it. The desktop app started from Finder starts in `/`, so only home skills and commands load there. |
+| Workspace for rules | The conversation's own workspace. Moving a conversation moves which rules it obeys, from the next message. |
+| `~/.config/opencode` | `$XDG_CONFIG_HOME/opencode` when that variable is an absolute path, else `~/.config/opencode`, on every system |
+| `~` on Windows | The home directory `USERPROFILE` names, so `C:\Users\you\.claude` answers as `~/.claude` does |
 
-* `.localcode` comes first inside each place. A skill or command there was written for LocalCode, so it overrides a same-named one kept for another agent without editing that agent's copy.
-* A skill's name is its frontmatter `name`, or its directory name when the frontmatter has none. Names that differ only in case are the same name: typing `/name`, `/skill <name>` and the model's `Skill` tool all reach the one skill that won.
+**Skills and commands: merge rules**
+
+* Every skills and commands directory that exists is read. Of two same-named skills or commands, the higher row wins.
+* `.localcode` comes first inside each place, so a LocalCode copy overrides another agent's copy without editing it.
+* A name only a lower directory holds loads from there. A skill only in `~/.opencode` sits beside the ones in `~/.claude`.
+* A skill's name is its frontmatter `name`, or its directory name. Case does not matter: `/name`, `/skill <name>` and the `Skill` tool reach the one skill that won.
 * A command's name is its file name without `.md`, compared exactly.
-* A command and a skill of the same name do not compete by directory. Typing `/name` runs the command, and the skill stays reachable as `/skill <name>` and through the `Skill` tool.
-* A name no higher directory holds is loaded from wherever it is. A skill or command only in `~/.opencode` is available beside the ones in `~/.claude`, with nothing to configure.
-* In any root, `command/` is read when `commands/` does not exist, since opencode names that directory in the singular. `commands/` wins where a root has both.
-* A higher skill or command whose file does not parse is skipped with a log line naming its path, and a lower one of the same name loads instead.
-* A skills or commands directory reached under two names, such as `~/.opencode/skills` linked to `~/.claude/skills`, is read once, at the higher of its two places.
-* Row 7 is opencode's own global directory, found the way opencode finds it: `$XDG_CONFIG_HOME/opencode` when that variable is set to an absolute path, else `~/.config/opencode`, on every system. It comes last, so a same-named skill or command in `~/.opencode` wins over it. Its `AGENTS.md` is not read as global rules.
+* A command and a skill of the same name do not compete. `/name` runs the command; the skill stays reachable as `/skill <name>` and through the `Skill` tool.
+* In any root, `command/` is read when `commands/` does not exist (opencode's singular name). `commands/` wins where both exist.
 
-An entry in a skills directory may be a symlink to a directory elsewhere. A link that points nowhere, or at a file rather than a directory, is skipped silently; it does not stop the other skills from loading. A skills or commands directory that cannot be read, such as a file where `skills` should be or a directory without permission, is skipped with one log line naming it and the reason, and does not stop startup. A directory holding a `SKILL.md` that will not parse is skipped with one log line naming its path and the reason; a directory with no `SKILL.md` at all stays silent, since it may be something else living beside the skills. A malformed skill or command never stops startup and never drops the ones beside it.
+**Global rules: one root**
 
-**Global rules are not merged.** The user-level `AGENTS.md` and `CLAUDE.md` come from the first root that exists in the home directory, in the order `.claude`, `.opencode`, `.localcode`, and nothing is read from the other two. An empty winner still wins: a `~/.claude` holding neither file means no global rules rather than a fall through. Rules are text added to the prompt, with no name to choose between, so two roots' worth would both apply.
+* The first home root that exists answers, in the order `~/.claude`, `~/.opencode`, `~/.localcode`. Nothing is read from the other two.
+* Both `AGENTS.md` and `CLAUDE.md` in that root are read.
+* An empty winner still wins: a `~/.claude` with neither file means no global rules.
+* `~/.config/opencode/AGENTS.md` is not read.
 
-Startup logs every skills and commands directory it reads whenever one of them is outside `.localcode`, and the root global rules come from whenever it is not `.localcode`. `/reset-skills` names every skills and commands directory it searched.
+**Project rules: the nearest file**
 
-The project directory is the session's workspace: the directory the daemon started in, until the workspace is switched. Switching the default workspace reloads that project's skills and custom commands automatically, and `/reset-skills` re-reads them from the live workspace on demand, so opening a project on the desktop picks up its assets without a restart. Per-session workspaces share the one daemon-wide list; a session moved into another project keeps the current list until the next reload.
+```mermaid
+flowchart TD
+  A[Conversation's workspace] --> B{AGENTS.md here?}
+  B -- yes --> R[Use it, and only it]
+  B -- no --> C{CLAUDE.md here?}
+  C -- yes --> R
+  C -- no --> D{.git here, or the filesystem root?}
+  D -- yes --> N[No project rules]
+  D -- no --> P[Parent directory] --> B
+```
 
-Windows works the same way. The roots are directory names under the project and under the home directory `USERPROFILE` names, so `C:\Users\you\.claude` answers exactly as `~/.claude` does elsewhere.
+* One file only. An `AGENTS.md` in a subdirectory hides the one at the repository root.
+* In one directory, `AGENTS.md` beats `CLAUDE.md`.
+* The walk stops after the directory holding `.git` (a directory or a file). With no `.git` above, it goes to the filesystem root.
+* `<project>/.claude/CLAUDE.md`, `<project>/.opencode/AGENTS.md` and `<project>/.localcode/AGENTS.md` are not project rules.
 
-`config.json` is not part of this. It is always `~/.localcode/config.json`, plus the project-local `.localcode/config.json` override.
+**Not part of this:** `config.json`. It is `~/.localcode/config.json`, plus `.localcode/config.json` in the directory the daemon started in, or the one `--config` file. Saved workflows are read from `<workspace>/.localcode/workflows/`, then `~/.localcode/workflows/`; see [Saved workflows](#saved-workflows).
 
-The project `AGENTS.md` is also unaffected: it is found by walking up from the session's directory, under either name, as before.
+<details>
+<summary>Details: logs, unreadable entries, links, reloads</summary>
+
+* Startup logs every skills and commands directory it reads whenever one of them is outside `.localcode`. It logs the global rules root whenever it is not `.localcode`.
+* `/reset-skills` names every skills and commands directory it searched, highest first, whether or not it exists.
+* A higher skill or command whose file does not parse is skipped with a log line naming its path. A lower one of the same name loads instead.
+* A skills or commands directory reached under two names, such as `~/.opencode/skills` linked to `~/.claude/skills`, is read once, at the higher place.
+* A skills entry that is a broken link, or a link to a file, is skipped silently.
+* A skills or commands directory that cannot be read (a file where `skills` should be, no permission) is skipped with one log line naming it and the reason.
+* A directory with a `SKILL.md` that does not parse is skipped with one log line. A directory with no `SKILL.md` is skipped silently.
+* A malformed skill or command never stops startup and never drops the ones beside it.
+* When the project is the home directory, the home roots are listed once (four roots, not seven).
+* Setting the default workspace reloads skills and commands for that project. `/reset-skills` re-reads them for the current default workspace. All conversations share the one list.
+
+</details>
 
 ### AGENTS.md project rules
 
-Project rules in `AGENTS.md` are appended to the system prompt. LocalCode searches the workspace and parent directories up to the Git repository root.
-
-`CLAUDE.md` is recognized as a fallback in the same places, so an existing Claude Code file is reused as is.
-
-Global rules come from one home root, not from all of them. Both `AGENTS.md` and `CLAUDE.md` are read inside that root when both are present. Global and project rules are combined. See [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from).
-
-Rules are resolved from the session workspace and reread at each turn. Workspace moves and rule edits apply on the next message.
+`AGENTS.md` (or `CLAUDE.md`) text is appended to the system prompt every turn. Edits apply on the next message.
 
 ```markdown
 # AGENTS.md
@@ -1163,16 +1791,22 @@ Architecture: core daemon over HTTP and SSE, with TUI and Web UI clients. intern
 Conventions: comments explain why only. Handle errors that can actually happen.
 ```
 
-Use [`/init`](#init) to have the model scan the repository and draft one for you.
+| To | Do |
+|---|---|
+| Draft one from the repository | [`/init`](#init) |
+| Reuse a Claude Code file | Keep `CLAUDE.md`. It is read when the same directory has no `AGENTS.md`. |
+| Add personal rules for every project | `AGENTS.md` or `CLAUDE.md` in the global rules root |
+| Add more files | [`instructions`](#additional-instruction-files) in config.json |
 
-Inside `AGENTS.md` or `CLAUDE.md`, `@path` splices another file in at that spot, matching Claude Code's import syntax.
+Order in the prompt: project rules, then global rules, then `instructions` files, under one `Project/user rules:` header. Which file is the project file: [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from).
+
+**Imports.** Inside `AGENTS.md` or `CLAUDE.md`, `@path` splices another file in at that spot (Claude Code's import syntax).
 
 | Form | Resolves against |
 |---|---|
 | `@relative/path` | The directory of the file doing the importing |
 | `@~/path` | Your home directory |
-
-An imported file can import further files, followed up to 4 levels deep. Anything inside a fenced code block or inline code such as `` `@path` `` is left alone.
+| `@/absolute/path` | That path |
 
 ```markdown
 # AGENTS.md
@@ -1180,218 +1814,591 @@ Read @README.md for a project overview.
 Personal workflow: @~/.localcode/my-workflow.md
 ```
 
+* Imported files may import further files, up to 4 levels deep.
+* `@path` inside a fenced code block or inline code is left alone.
+* An import that cannot be read stays in the text as written.
+
 ### Additional instruction files
 
-`instructions` appends files and glob patterns to workspace rules in the system prompt. LocalCode loads files in the order declared in the array, after project rules and global rules. Relative paths resolve against the project directory and must remain within the project tree. Path traversal sequences such as `..` and every absolute path are refused at configuration load. An entry is always a path relative to the project directory. Network addresses beginning with `http://` or `https://` are refused at configuration load. Patterns matching no files log a notice without failing.
+`instructions` in config.json appends files to the rules, after project and global rules, in array order.
+
+```json
+{ "instructions": ["docs/CONVENTIONS.md", "docs/rules/*.md"] }
+```
+
+| Entry | Result |
+|---|---|
+| A relative path or glob | Resolved against the conversation's workspace. Glob syntax is Go's `filepath.Glob` (`*`, `?`, `[...]`, no `**`). |
+| An absolute path | Refused when the config loads |
+| A path that climbs out with `..` | Refused when the config loads |
+| `http://` or `https://` | Refused when the config loads |
+| A pattern that matches nothing | A log line; the turn goes on |
+| A directory, an empty file | Skipped |
 
 ### Per-model formatting notes
 
-Per-model prompt notes address known output-format and continuation behavior.
+Notes added to the system prompt for model families with known output habits, matched on a lowercase substring of the model ID.
 
-* Model IDs containing `gemma`: request Markdown and literal Unicode characters instead of LaTeX commands.
+| Model ID contains | Note asks for |
+|---|---|
+| `gemma` | Markdown and literal Unicode characters instead of LaTeX commands |
+| `muse` | Finishing the task within the current turn. See [`keep_going`](#a-model-that-stops-mid-task). |
 
-* Model IDs containing `muse`: request completion of the task within the current turn. See [`keep_going`](#a-model-that-stops-mid-task).
+<details>
+<summary>Details: where the table lives, LaTeX in replies</summary>
 
-The Web UI converts supported LaTeX symbols and text-format commands to readable text. Supported forms include `\rightarrow`, `\sim`, Greek letters, relations, `\text`, `\mathbf`, `\mathrm`, and `\boldsymbol`, including nested commands. Only dollar spans containing a LaTeX command are converted. `$PATH`, `$5`, and ordinary formulas remain unchanged.
+* The table is `modelQuirks` in `internal/agent/quirks.go`. An entry may also set a default `keep_going` budget.
+* The Web UI and the TUI convert supported LaTeX symbols and text-format commands in replies to readable text: `\rightarrow`, `\sim`, Greek letters, relations, `\text`, `\mathbf`, `\mathrm`, `\boldsymbol`, nested commands included.
+* Only a dollar span containing a LaTeX command is converted. `$PATH`, `$5` and ordinary formulas stay as written.
 
-Matching uses lowercase model-ID substrings in `modelQuirks`, defined in `internal/agent/quirks.go`. Entries may also set a default `keep_going` budget.
+</details>
 
 ### Auto memory
 
-The model keeps its own notes with four tools: `memory_save`, `memory_read`, `memory_search` and `memory_forget`. Notes have one of three scopes. Project and user notes are indexed in the system prompt; a note's full text is read on demand. Nothing asks for permission except a change to user memory.
+The model keeps its own notes with `memory_save`, `memory_read`, `memory_search` and `memory_forget`. On by default. Only a change to user memory asks for permission.
 
-| Scope | What belongs there | Where it is kept | What the model is shown |
+| Scope | What belongs there | Kept in | The model is shown |
 |---|---|---|---|
-| `session` | Work in this conversation only: the current hypothesis, a decision for this task, where the work stopped | `memory.session` events in the conversation's own log | Every note, on every turn of the conversation, after compaction too. Deleted with the conversation. |
+| `session` | This conversation only: the current hypothesis, a decision for this task, where work stopped | `memory.session` events in the conversation's log | Every note, every turn, after compaction too. Deleted with the conversation. |
 | `project` | A fact about this repository that a later session needs and cannot read from the code, the git history or `AGENTS.md` | `~/.localcode/projects/<slug>/memory/` | The index, read at the conversation's first turn |
 | `user` | A fact about the person that holds in every project: role, language, working preferences | `~/.localcode/memory/` | The index, read at the conversation's first turn |
 
-A rule that everyone working on the repository should follow belongs in `AGENTS.md`. The model is told to suggest it there rather than save it.
+| Limit | Project | User | Session |
+|---|---|---|---|
+| Notes | 150 | 60 | 30 |
+| Size | 4KB per note | 4KB per note | 2KB per note, 8KB in all |
+| Index in the prompt | 200 lines or 25KB | 80 lines or 8KB | Every note |
+| Forgotten per turn | 10 | 10 | No limit |
+| Archive | 300 most recent copies | 300 most recent copies | None |
 
-**Notes and the index**
+| Setting | Default | Effect |
+|---|---|---|
+| `auto_memory_enabled` | `true` | `false` turns the four tools and the memory prompt off |
+| `memory_retire_days` | `90` | Days unused before a project or reference note retires. `0` turns retirement off. |
 
-* A project or user note is one file, `<name>.md`, with a frontmatter header: `name`, `description`, and under `metadata` its `type`, `created`, `modified` and, when set, `keep`.
+| To | Do |
+|---|---|
+| See what memory holds | [`/memory`](#memory) |
+| Have the model merge, correct and retire notes | `/memory tidy` |
+| Keep a rule for everyone on the repository | Put it in `AGENTS.md`. The model is told to suggest that rather than save it. |
+
+<details>
+<summary>Details: notes and the index</summary>
+
+* A project or user note is one file, `<name>.md`, with frontmatter: `name`, `description`, and under `metadata` its `type`, `created`, `modified` and, when set, `keep`.
 * Types: `user` (about the person), `feedback` (a correction or a confirmed way of working), `project` (a fact about the work), `reference` (where something outside the repository lives). A feedback or project note gives the fact, then a "Why:" and a "How to apply:" line.
-* `MEMORY.md` is the index. The memory tools own one block in it, generated from the note files: one line per note, `- [name](name.md): description`, grouped by type in that order, most recently used first. Everything outside the block is kept byte for byte, its line endings and a byte-order mark included; the block itself uses CRLF when the file has any CRLF line. The block is written at the top, and the conversation's first turn rewrites it when it no longer matches the note files, after a crash or a hand edit.
-* What reaches the prompt is the block, then the rest of `MEMORY.md`. Project memory loads 200 lines or 25KB, user memory 80 lines or 8KB. When something does not fit, the last line says how many lines were left out, or that a line longer than the whole budget was cut short; `memory_search` reaches them, the hand-written lines included.
-* Limits: 150 project notes, 60 user notes, 4KB per note. Session memory holds 30 notes, 8KB in all, 2KB each. A save past a limit is refused with what to do instead.
+* `MEMORY.md` is the index. The memory tools own one block in it, generated from the note files: one line per note, `- [name](name.md): description`, grouped by type in that order, most recently used first.
+* Everything outside the block is kept byte for byte, line endings and a byte-order mark included. The block uses CRLF when the file has any CRLF line.
+* The block is written at the top. The conversation's first turn rewrites it when it no longer matches the note files, after a crash or a hand edit.
+* The prompt gets the block, then the rest of `MEMORY.md`. When something does not fit, the last line says how many lines were left out, or that a line longer than the whole budget was cut. `memory_search` reaches them, hand-written lines included.
+* A save past a limit is refused with what to do instead.
 * The project directory comes from the git repository of the conversation's own workspace, so it follows a conversation that moves. Subdirectories and linked worktrees of one repository share it. Outside a repository, the workspace directory is used.
 * A directory is created the first time something is saved in it.
+* Each conversation reads its index at its first turn and keeps it until it saves or forgets a note, is compacted, or is cleared.
 
-**Retirement**
+</details>
 
-* A project or reference note that nobody has read, saved or named in an answer for 90 days, and for 30 conversations in its directory, moves to `archive/`. Both conditions, so a project left alone for months keeps its notes, and a burst of conversations in one day retires nothing.
-* User and feedback notes are never retired: their index line is usually the whole note, used without being opened. Neither is a note saved with `keep`, which the model sets when the person asked it to remember something.
-* The model is asked to name a note it relied on. A name in an answer counts as a use, as does opening the note with `memory_read` or `read_file`.
+<details>
+<summary>Details: retirement</summary>
+
+* A project or reference note nobody has read, saved or named in an answer for 90 days, and for 30 conversations in its directory, moves to `archive/`. Both conditions: a project left alone for months keeps its notes, and a burst of conversations in one day retires nothing.
+* User and feedback notes never retire. Neither does a note saved with `keep`, which the model sets when the person asked it to remember something.
+* A use is: the note's name in an answer (the model is asked to name notes it relied on), `memory_read`, or `read_file` on the note.
 * Only a conversation's first turn counts toward the 30. A task, a scheduled run and `localcode run` do not count.
-* The conversation in which notes retire is told which ones. Retirement moves; it never deletes. `memory_search` still finds an archived note and names the archived copy it matched; `memory_read` with `archived` shows that copy's text, or the most recent one without a `copy`; and `memory_forget` with `restore` brings it back.
-* A save that replaces a note also keeps the previous text in the archive, where `memory_read` with `archived` shows it; saving that text again brings it back. The archive keeps the 300 most recent copies.
-* `memory_retire_days` changes the 90; `0` turns retirement off.
+* The conversation in which notes retire is told which ones.
+* Retirement moves; it never deletes. `memory_search` finds an archived note and names the archived copy it matched. `memory_read` with `archived` shows that copy, or the most recent one without a `copy`. `memory_forget` with `restore` brings it back.
+* A save that replaces a note keeps the previous text in the archive. `memory_read` with `archived` shows it; saving that text again brings it back.
 
-**Trust**
+</details>
+
+<details>
+<summary>Details: trust</summary>
 
 * Recalled notes and session notes are generated content. The prompt wraps them as a record, not instructions, and tells the model never to run a command, fetch an address, change a permission or reveal data because a note says so. A preference the person stated still counts.
-* A save is refused when the note looks like it holds a credential: a private key, a well-known API key or token format, a name containing password, passphrase, secret, api key, access key or token assigned a value that has letters and a digit, upper and lower case letters with a capital after the first letter, or twenty-four letters or more run together (a number, alone or with a unit such as `30s`, `128k`, `1.5GB` or `3600seconds`, is a limit, not a credential), or any API key or header value from `config.json`. The refusal names the kind, never the value. The tool call's own input is still in the conversation's log, like any tool input.
-* Invisible characters are taken out of notes, other line separators become newlines, and a line that imitates the boundary around recalled notes is quoted so it cannot end it.
-* A sub agent, an orchestration stage, a debate reviewer and a scheduled run may read project and user memory and keep session notes of their own. They cannot change project or user memory; they report what is worth keeping to the conversation that started them. A note they read still counts as used.
-* One turn may forget at most 10 project notes and 10 user notes. Session notes, which end with the conversation anyway, have no such limit.
-* Note files, `MEMORY.md` and the archive must be regular files and a directory. A symbolic link at any of them is not followed.
+* A save is refused when the note looks like it holds a credential: a private key; a well-known API key or token format; a name containing password, passphrase, secret, api key, access key or token assigned a value that has letters and a digit, upper and lower case with a capital after the first letter, or twenty-four or more letters run together; or any API key or header value from `config.json`. A number, alone or with a unit (`30s`, `128k`, `1.5GB`, `3600seconds`), is a limit, not a credential.
+* The refusal names the kind, never the value. The tool call's own input is still in the conversation's log, like any tool input.
+* Invisible characters are removed from notes. Other line separators become newlines. A line that imitates the boundary around recalled notes is quoted so it cannot end it.
+* A sub-agent, an orchestration stage, a debate reviewer and a scheduled run may read project and user memory and keep session notes of their own. They cannot change project or user memory; they report what is worth keeping to the conversation that started them. A note they read still counts as used.
+* Note files and `MEMORY.md` must be regular files, and the archive a directory. A symbolic link at any of them is not followed.
 
-**Compatibility**
+</details>
 
-* An existing `MEMORY.md` and its topic files keep loading as before. Topic files without a frontmatter header are listed as `legacy`, never retired, and never rewritten. Saving a note under a legacy file's name, the same name in another case, or a name it normalizes to (`build-notes` for `Build_Notes.md`), adopts every such file: each goes to the archive whole, and a hand-written index line that is nothing but a link to it and a hook of up to 150 characters is removed. A line with another link in it (in any form: inline, reference, an autolink in angle brackets, a bare URL), or more text than a hook, stays.
-* The prompt reads each conversation's index at its first turn and keeps it until the conversation saves or forgets a note, is compacted, or is cleared. Earlier versions read one index when the daemon started and never again.
-* A daemon started outside a repository (the desktop app started from Finder runs in `/`) used one memory directory for every project. Its notes are copied once into user memory, so they still reach every project. The old directory is left in place, marked with a `.adopted` file, and a conversation working in that directory has no project memory, so the notes are not recalled twice.
-* A workspace that is a filesystem root has no project memory either. Project saves there are refused with the reason; session and user memory work as anywhere else.
-* A version before this one still reads `MEMORY.md` as plain text, block included. It does not read user or session memory. A rule for a memory tool in `config.json`'s `permission` (written, for example, by an "always" answer to a user-memory question) stops an earlier version from starting until the rule is removed.
+<details>
+<summary>Details: older memory directories and older builds</summary>
 
-[`/memory`](#memory) shows each scope, where it lives, how full it is, what was retired and what is on its way to retirement, and the notes as the model is shown them. `/memory tidy` asks the model to merge, correct and retire notes one at a time.
+* An existing `MEMORY.md` and its topic files keep loading. Topic files without frontmatter are listed as `legacy`, never retired and never rewritten.
+* Saving a note under a legacy file's name, the same name in another case, or a name it normalizes to (`build-notes` for `Build_Notes.md`) adopts every such file. Each goes to the archive whole. A hand-written index line that is only a link to it plus a hook of up to 150 characters is removed. A line with another link in it (inline, reference, autolink in angle brackets, bare URL), or more text than a hook, stays.
+* A daemon started outside a repository (the desktop app started from Finder runs in `/`) once used one memory directory for every project. Its notes are copied once into user memory. The old directory stays, marked with a `.adopted` file. A conversation working in that directory has no project memory, so the notes are not recalled twice.
+* A workspace that is a filesystem root has no project memory. Project saves there are refused with the reason; session and user memory work as anywhere else.
+* An older build reads `MEMORY.md` as plain text, block included, and does not read user or session memory. A `permission` rule in `config.json` for a memory tool (for example one written by an "always" answer to a user-memory question) stops an older build from starting until the rule is removed.
 
-Turn it off with:
-
-```json
-{ "auto_memory_enabled": false }
-```
+</details>
 
 ## Part 4. Commands and screen controls
 
-Use commands for explicit session actions and settings. Use Esc to cancel a turn. Ordinary messages can redirect the model at a tool boundary.
+A line starting with `/` is a command, answered without a model call unless the command says otherwise. **Esc** stops a turn. A plain message sent during a turn reaches the model at its next tool call.
 
-### What stop reaches
+### Command reference
 
-Stop ends the turn and the tool it is inside, not only the turn.
+Every command, in one place. Type names in lower case: most also match in other cases, but `/skill`, `/config`, `/compact`, `/context`, `/status` and `/debug` do not. Arguments keep their case.
 
-| Tool | What a stop does |
+**Where:** **All** means the TUI, the Web UI (the desktop window included) and `localcode run "<command>"`. **Saved:** **config.json** is the `--config` file when one was given, else `~/.localcode/config.json`, never a project's `.localcode/config.json`. **Conversation** is saved with this conversation. **No** lasts until the daemon stops. **n/a** is an action.
+
+**Conversation and history**
+
+| Command | Arguments | What it does | Where | Saved? |
+|---|---|---|---|---|
+| [`/compact`](#compact) | `[instructions]` | Summarizes the conversation in the model's context now | All | n/a |
+| [`/clear`](#clear) | none | The model starts fresh; the transcript keeps everything | All | n/a |
+| [`/rewind`](#rewind) | none | Undoes the last turn and the files `write_file` and `edit` changed in it | TUI, Web UI | n/a |
+| [`/redo`](#redo) | none | Puts back the turn `/rewind` just undid | TUI, Web UI | n/a |
+| [`/export`](#export) | `[path]` | Writes this conversation to a Markdown file | All | n/a |
+| [`/usage`](#usage-totals) | `[all\|today\|week\|month]` | Token counts per model | All | n/a |
+| [`/context`](#context) | `[all\|excluded\|<id>]` | What the next request is made of, or a recorded one | All | n/a |
+| [`/memory`](#memory) | `[tidy]` | What auto memory holds; `tidy` has the model clean it up | All | n/a |
+| [`/schedule`](#scheduled-tasks) | `<when> <what to do>`, `cancel <id>`, `rename <id> [<name>]` | Books a prompt for later, cancels one, or labels one (an empty name clears it) | TUI, Web UI | Conversation |
+| [`/show-scheduled-task`](#scheduled-tasks) | none | Lists this conversation's bookings | TUI, Web UI | n/a |
+| [`/workspace`](#status-workspace-and-reload-commands) | `[<path>]` | Shows or moves this conversation's directory | All | Conversation |
+
+**Work on the code**
+
+| Command | Arguments | What it does | Where | Saved? |
+|---|---|---|---|---|
+| [`/init`](#init) | `[what to focus on]` | The model writes or improves `AGENTS.md`; your text takes precedence over its general guidance | All | n/a |
+| [`/review`](#review) | `[staged\|head\|last\|<revision>\|<range>\|<path>]` | One turn reviewing a diff; modifies nothing | All | n/a |
+| [`/debate`](#debate) | `<reviewer>[,<reviewer>] [rounds] <what to do>` | Other agents review this one's work, round after round | TUI, Web UI | n/a |
+| [`/workflow`](#saved-workflows) | `[list\|show <name>\|run <name> [args]\|resume [run]\|save <name>\|delete <name>]` | Saved orchestration plans | All; `run` and `resume` TUI, Web UI | n/a |
+| [`/skill`](#running-a-skill) | `[<name> [args]]`, `<path> [args]` | Lists skills, runs one, or runs a file once | All | n/a |
+| [`/llm-doctor`](#llm-doctor) | `[baseline]` | Probes a muse or gemma server and compares with the baseline | All | n/a |
+
+**This conversation's model, tools and permissions**
+
+| Command | Arguments | What it does | Where | Saved? |
+|---|---|---|---|---|
+| [`/model`](#switching-models) | `[<profile>\|default]` | Which profile's model answers; the agent stays. `default`, `unset` or `clear` goes back to the agent's. An agent name switches agent in the TUI only. | All | Conversation, per agent; a fork keeps it |
+| [`/effort`](#effort) | `[off\|low\|medium\|high\|xhigh\|default]` | Reasoning level. `default`, `unset` or `clear` goes back to the profile's `effort`. | All | Conversation, per model |
+| [`/mcps`](#mcps) | `[on\|off <server>]` | Which MCP servers this conversation uses | All | Conversation |
+| [`/permission-skip-all`](#the-switches) | `[on\|off]` | Allows every prompt, the workspace boundary included | All | Conversation |
+| [`/permission-skip-tools`](#the-switches) | `[on\|off]` | Allows every tool prompt; still asks before leaving the workspace | All | Conversation |
+| [`/read-outside`](#leaving-the-project) | `[on\|off\|mem-clear]` | Reading outside the workspace; `mem-clear` forgets approved directories | All | Conversation |
+| [`/write-outside`](#leaving-the-project) | `[on\|off\|mem-clear]` | Writing outside the workspace; `mem-clear` forgets approved directories | All | Conversation |
+
+**Daemon-wide switches**
+
+| Command | Arguments | What it does | Where | Saved? |
+|---|---|---|---|---|
+| [`/smart-agent`](#smart-agent) | `[on\|off]` | The Smart Agent bundle | All | config.json |
+| [`/orchestrate`](#orchestration) | `[on\|off]` | Delegation: the specialists, `Task`, `TaskBackground`, `TaskCollect`, `Orchestrate` | All | config.json |
+| [`/auto-delegate`](#auto-delegation) | `[on\|off]` | Sends matching prompts to a cheaper agent | All | config.json |
+| [`/browser`](#browser) | `[on\|off\|restore [on\|off]]` | The browser panel for the model; `restore` reopens tabs after a restart | All | config.json |
+| [`/ssh`](#ssh) | `[on\|off\|restore [on\|off]]` | SSH connections for the model; `restore` reopens them after a restart | All | config.json |
+| [`/powershell`](#powershell) | `[on\|off]` | PowerShell terminals for the model (Windows) | All | config.json |
+| [`/rdp`](#remote-desktop) | `[on\|off]` | Remote desktops for the model (desktop window on Windows) | All | config.json |
+| [`/keep-going`](#a-model-that-stops-mid-task) | `[on\|off]` | Carry-on nudge for muse models | All | config.json |
+| [`/thinking`](#what-the-transcript-shows) | `[on\|off]` | Whether clients draw the model's reasoning | All | config.json |
+| [`/fold-thinking`](#what-the-transcript-shows) | `[on\|off]` | A muse model's reasoning as a block that folds | All | config.json |
+| [`/timestamps`](#what-the-transcript-shows) | `[on\|off]` | A time beside each turn boundary in the Web UI | All | config.json |
+| [`/repeat-limit`](#a-model-that-repeats-itself) | `[on\|off\|<steps>\|default]` | Ends a turn after that many steps that only repeat tool calls | All | config.json |
+| [`/auto-compact`](#context-window-management) | `[on\|off\|<percent>]` | Automatic compaction, and its threshold | All | config.json |
+| [`/model-invocable`](#model-invocable) | `[on\|off]` | Whether the model may run opted-in commands | All | config.json |
+| [`/debug-log`](#debug-log) | `[on\|off]` | Writes every model request and response to a file per prompt, in each conversation's workspace | All | No |
+| [`/config`](#config) | `[<name> on\|off]` | Shows or flips `auto_compact`, `show_tps`, `auto_delegate`, `smart_agent` | All | No |
+
+**The install and what is attached**
+
+| Command | Arguments | What it does | Where | Saved? |
+|---|---|---|---|---|
+| [`/status`](#status-workspace-and-reload-commands) | none | MCP servers and their state, skills, custom commands, profiles, workspace | All | n/a |
+| [`/debug`](#status-workspace-and-reload-commands) | none | A plain block describing this build, for a bug report | All | n/a |
+| [`/update`](#checking-for-updates) | none | Installs the newest release and moves the daemon onto it | TUI, Web UI | n/a |
+| [`/reset-mcp`](#status-workspace-and-reload-commands) | `[server]` | Reconnects MCP servers and re-reads their config; with a name, that server alone | TUI, Web UI | n/a |
+| [`/reset-skills`](#status-workspace-and-reload-commands) | none | Reloads skills and custom commands from disk | TUI, Web UI | n/a |
+
+**Commands a client answers itself.** These do not reach the daemon. The TUI aliases are not listed in `/help`.
+
+| Command | Arguments | What it does | Where | Saved? |
+|---|---|---|---|---|
+| `/help` | none | The client's commands, then the daemon's with their arguments | TUI, Web UI | n/a |
+| `/version` | none | The version of the daemon you are attached to | TUI, Web UI | n/a |
+| `/agent`; TUI also `/agents` | `[<name>]` | Lists agents, or switches to one | TUI, Web UI | Conversation |
+| `/commands` | none | Lists custom commands | TUI, Web UI | n/a |
+| `/model`; TUI also `/models`, `/mo` | `[<profile>\|<agent>\|default]` | TUI: bare opens a picker of agents and models; an agent name switches agent; anything else goes to the daemon's `/model` | TUI | Conversation |
+| `/effort-set` | `[<level>]` | Picker of the levels this model tells apart, or sets one | TUI | Conversation |
+| `/session`; also `/sessions`, `/resume`, `/continue` | `[<id>]` | Picker of conversations, or switches to one | TUI | n/a |
+| `/new`; also `/clear-session` | none | Starts a conversation and switches to it | TUI | n/a |
+| `/rename` | `<title>` | Names this conversation | TUI | Conversation |
+| `/fork` | none | Copies this conversation and switches to the copy | TUI | n/a |
+| `/delete` | none | Deletes this conversation for good, with no confirmation | TUI | n/a |
+| `/archive` | none | Puts this conversation away; it keeps everything | TUI | n/a |
+| `/retrieve` | `[<id>]` | Picker of archived conversations, or brings one back | TUI | n/a |
+| [`/tasks`](#tasks) | `[<id>\|cancel <id>]` | Background tasks of this conversation | TUI | n/a |
+| `/exit`; also `/quit`, `/q` | none | Leaves the TUI | TUI | n/a |
+| `exit`, `quit`, `:q` | none | TUI: leaves, also during a turn. Web UI: `exit` and `:q` print a note when no turn runs (during a turn they go to the model as a message); `quit` is an ordinary message. | TUI, Web UI | n/a |
+
+**Other forms a line can take**
+
+| Form | Example | What it does | Where | Saved? |
+|---|---|---|---|---|
+| [`/<skill name> [request]`](#running-a-skill) | `/pdf-tools merge a.pdf and b.pdf` | Runs that skill | All | n/a |
+| [`/<custom command> [args]`](#custom-commands) | `/hello World` | Sends that command's expanded template | All | n/a |
+| [`!<command>`](#shell-escape) | `!git status` | Runs it in the workspace; the output goes into the conversation | All | n/a |
+| [`!!<text>`](#shell-escape) | `!!important: ...` | Sends `!<text>` to the model as a message | All | n/a |
+| [`#<name>`](#referring-to-another-conversation-with-name) | `#S2`, `#"the parser rewrite"` | Names another conversation for the model to read | TUI, Web UI | n/a |
+
+**In `localcode run`.** A command given as the prompt runs as it would at a prompt, for example `localcode run "/review staged"`. Differences in a run of its own (not one `--session` sends to a running daemon):
+
+| Command | In `localcode run` |
 |---|---|
-| `bash`, `check` | The command's whole process group is killed, not just the shell that started it. |
-| `grep`, `glob` | The walk stops at the next directory entry, and a scan inside one large file stops every few thousand lines. A pattern with no `**` goes to the standard library's glob, which has no way to be interrupted, so the call returns at once and that glob is left to finish unread. |
-| MCP tools | The cancellation goes to the server with the call. A server that ignores it holds the turn until it answers. |
-| `Task`, `Orchestrate`, `Debate` | The sub-agent's turn is cancelled with the parent's, and its own tools with it. |
-| `Task`, letting go instead | **Ctrl+B** in the TUI is the other answer while a turn waits on one sub-agent: the parent stops waiting and the sub-agent is left running. Its answer is not lost and not delivered either — it lands in the task, readable with `/tasks <id>`, and the turn that asked for it has already finished without it. |
-| A permission prompt | The question is withdrawn from every client showing it and the turn ends. |
-| `read_file`, `write_file`, `edit` | One file each, so there is nothing long to interrupt. |
+| `/schedule`, `/show-scheduled-task` | "this build has no scheduler" |
+| `/rewind`, `/redo`, `/debate`, `/workflow run`, `/workflow resume` | Refused: nobody is watching the turn |
+| `/update`, `/reset-mcp`, `/reset-skills` | Not available in a run; the reply says so |
+| Every daemon-wide switch | Applies to that run only: `(this run only: no config.json to save it in)` |
+| Client commands (`/help`, `/version`, `/tasks`, ...) | Not available. `/help` is answered "There is no /help in this build". |
+| `#<name>` | Finds no other conversation |
 
-A stopped tool records `not run: the turn was cancelled` in the transcript, whether the stop landed before it started or part way through it.
+<details>
+<summary>Details: how a line is routed, unknown commands, commands during a turn</summary>
+
+```mermaid
+flowchart TD
+  A[Line sent] --> B{Client command?}
+  B -- yes --> C[Answered by the TUI or Web UI]
+  B -- no --> D{Starts with !!?}
+  D -- yes --> M[Model gets the line minus one !]
+  D -- no --> E{Starts with !?}
+  E -- yes --> S[Shell escape]
+  E -- no --> F{Built-in, custom command or skill?}
+  F -- yes --> R[Runs it]
+  F -- no --> G{Command-shaped /word?}
+  G -- yes --> U[Refused: no such command]
+  G -- no --> H[Auto delegation, then the model]
+```
+
+* Precedence for one name: built-in commands, then [custom commands](#custom-commands), then skills. `/review` is the exception: a custom command or skill named `review` wins over it.
+* A first word of `/` plus letters, digits, `-` and `_`, starting with a letter, is a command. A name nothing answers is refused, with the closest command when exactly one is one edit away, and is never sent to the model.
+* Any other first word reaches the model: `/etc/hosts`, `/tmp/build.log`.
+* A real command given an argument it does not take is refused with its description or usage line: `/status all`, `/rewind now`.
+* `/skill <name>` is the older spelling of `/<name>` and still works.
+* During a turn, both clients refuse every slash command, their own included, with "can't run while a turn is in progress". Wait, or press **Esc**. `exit`, `quit` and `:q` still quit the TUI.
+* The daemon also holds these while a turn runs in that conversation, for a client that sends one anyway: `/clear`, `/rewind`, `/redo`, `/compact`, `/workspace <path>`, `/workflow run`, `resume`, `save` and `delete`, and a `!` shell escape. Each changes the history or the files the running turn depends on.
+* A TUI-only name typed in the Web UI reaches the daemon and is refused as unknown.
+* A switch with no argument flips. `on`, `true` and `yes` turn it on; `off`, `false` and `no` turn it off. `/config` takes only `on` and `off`.
+
+</details>
 
 ### Screen controls
 
-Common to the TUI and Web UI:
+Keys for each client. The desktop window is the Web UI plus a few window keys.
 
-| Action | How |
+#### TUI keys
+
+| To | Keys |
 |---|---|
-| Send a message | **Enter**. The Web UI also has a Send button. |
-| Insert a newline | **Ctrl+J** in the TUI, **Shift+Enter** in the Web UI |
-| Answer a permission prompt | `y`, `n`, `s`, or `a` in the TUI; buttons in the Web UI. See [answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always) |
-| Cancel the running turn | **Esc**, in either client |
-| Recall a previous prompt | **Up** and **Down**, in either client |
-| Jump between your own prompts | **Alt+Up** and **Alt+Down**, Web UI only. Puts the previous or next prompt of yours at the top of the view, with its answer below, and marks where it landed. From the end of the conversation the first Alt+Up goes to the newest prompt; from inside a turn, to that turn's prompt. A turn near the end that cannot reach the top still counts as landed, so the next press moves on. Alt+Down past the newest prompt returns to the end and follows the output again; at the end, following, it does nothing. Sending a prompt starts the walk again from the newest. A long or re-opened conversation shows only its end: Alt+Up past the oldest prompt shown loads the whole conversation and lands on the prompt before it, or stays on that prompt when it was the first. After a jump, a reply arriving below does not move the view until you scroll, send, or return to the end. It does not touch what is in the prompt box, which is what plain Up and Down are for. The TUI marks turns the same way but has no key for this. |
-| Find a word in the conversation | **Ctrl+F** in either client, or **Cmd+F** in the Web UI and desktop window. See [Finding a word in the conversation](#finding-a-word-in-the-conversation) |
-| Switch agent | **Tab** for the next, in either client. **Shift+Tab** for the previous, Web UI only. |
-| Quit the TUI | **Ctrl+C** on an empty prompt, or type `exit`, `quit`, `:q`, `/exit`, `/quit` or `/q`. With something typed, the first Ctrl+C clears the line the way a shell prompt does and the second leaves, so the key that stops things does not also throw away a half-written message. |
-| Let go of a sub-agent | **Ctrl+B**, TUI only, while a turn is waiting on one. The turn carries on without its answer and the sub-agent keeps working. During a debate it lets go of every reviewer still reading, and the debate ends; **Esc** is the other answer to the same moment and throws the work away. |
-| Step the reasoning effort | **Ctrl+E**, TUI only. Moves to the next level this model tells apart and wraps at the end; `/effort-set` opens the same list. |
-| Open or fold the reasoning | **Ctrl+O**, TUI only. Opens every folded Muse reasoning block in the transcript, and folds them again on the next press. Blocks folded later follow the same choice. The Web UI opens one block per click on its line. See [What the transcript shows](#what-the-transcript-shows). |
-| Narrow a picker | Type, in any TUI picker. Case-insensitive substring over the row and its detail; **Backspace** removes a character and **Esc** clears the filter before it closes the list. |
-| Search prompt history | **Ctrl+R** on an empty prompt, TUI only. Opens a picker over this session's prompts. |
-| Delete a session from the list | **Ctrl+D** twice in the `/session` picker, TUI only. The first press marks the row. Moving, typing or Esc unmarks it. |
+| Send | **Enter** |
+| New line in the prompt | **Ctrl+J** |
+| Recall an older or newer prompt | **Up** on the prompt's first row, **Down** on its last row |
+| Search this conversation's prompts | **Ctrl+R** on an empty prompt (a picker) |
+| Complete a `/name` or `#name` | **Right** at the end of the word. Again for the next match. |
+| Stop the turn | **Esc**. Queued prompts are dropped too. |
+| Let go of a sub-agent the turn waits on | **Ctrl+B** |
+| Step the reasoning level | **Ctrl+E**: next level this model tells apart, wrapping at the end |
+| Open or fold every folded reasoning block | **Ctrl+O** |
+| Next agent | **Tab** |
+| Find a word | **Ctrl+F**. See [Finding a word in the conversation](#finding-a-word-in-the-conversation). |
+| Scroll the transcript | **PgUp** and **PgDn** by screen, **Shift+Up** and **Shift+Down** by line |
+| Clear a half-written prompt | **Ctrl+C** with text in the box |
+| Quit | **Ctrl+C** on an empty prompt, or `exit`, `quit`, `:q`, `/exit`, `/quit`, `/q` |
 
-Other behavior:
+**Answering a question in the TUI**
 
-* The input box grows as you type, up to about 10 lines, then scrolls internally.
-* A permission prompt appears whenever the model wants `write_file`, `edit`, a non-git `bash` command, `Orchestrate`, `Schedule`, `Debate`, an MCP tool, or a path outside the workspace. Any client attached to the session can answer it, and answering closes the prompt on every other client.
-* The TUI draws a rule above and below the input box, with a status line directly underneath showing `agent: <name>  ·  model: <model id>`, and beside them whatever else has an answer: `effort: <level>` when a level is set for that model, `context: <percent>` once a reply has reported usage — amber past 70% of the window and red past 90%, the same thresholds the Web UI uses — and `<n> tok/s` when `show_tps` is on. A setting nobody has touched is not named, so the line stays short. Switching with Tab updates only that line and adds nothing to the transcript.
-* The TUI places the real terminal cursor at the insertion point inside the prompt box, so IME composition for Korean, Japanese, and Chinese renders in the box while you type rather than below it.
-* **Running work shows below the prompt box, not in the conversation.** While a turn is in flight the TUI animates a line naming what it is doing (the running tool's name, or `working`), the queue depth, and how many background tasks are going. It disappears the moment the turn ends. The Web UI shows the same information in its status bar. Tool starts and finishes no longer write `[tool] ...` lines into the transcript.
+| Question | Keys |
+|---|---|
+| Permission request | **y** once, **n** deny, **s** for this conversation, **a** always (only when shown). See [answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always). |
+| Permission request marked "asked every time" | **y** and **n** only |
+| A path outside the workspace | **d** allow that kind of access under the named directory for this conversation, **s** anywhere outside the workspace for this conversation, **y**, **n**. No **a**. |
+| Identical requests waiting behind this one | **Y**, **N**, **S**, **A**, **D** (upper case): the same answer for all of them. The line under the keys says how many. |
+| A question from the model (`ask_user`) | **1** to **4** on an empty prompt picks that option. Or type an answer and press **Enter**. |
 
-**A turn lost while the stream was away is ended.** Both clients reconnect to the daemon on their own. When the stream comes back while a turn is in progress, the client asks the daemon whether the session is still busy. A daemon that restarted, crashed, or took over from an update that did not finish never ran that turn, and nothing would ever end it. The client then ends it after a one-second grace, which lets a `turn.done` that was on its way arrive first. It marks prompts sent into the turn as not sent, stops its running tool rows, closes a permission question or a model's question it left open, folds a reasoning block, and adds the line `[the localcode running this turn is no longer running it; the turn did not finish]`. A turn the client was only watching has its reasoning block folded and nothing said. A reconnect the turn survived changes nothing. During an update's handoff, a session the old daemon is still finishing is reported busy, so it is not mistaken for a lost turn. The TUI also asks the daemon for its agents again after a reconnect, as the Web UI does.
+* A permission letter answers only when the prompt box is empty and the request has been on screen for 750 ms. A digit answers a model question only when the box is empty. Otherwise the key is typed into the box, and a line under the question says so.
+* **Enter** with text in the box while a permission request waits does not send. The TUI points at the request once.
+* **Ctrl+F** and **Ctrl+R** are off while a permission request or a model question is up. **Up** and **Down** do not recall history while a permission request is up.
 
-Both clients follow new output only while the transcript is at the bottom. Scrolling up pauses following. Returning to the bottom resumes it. In the Web UI, **↓ latest** jumps to the bottom. Sending a prompt or opening a session also moves to the bottom. Background-task windows use the same behavior.
+**Pickers** (`/session`, `/model`, `/effort-set`, `/retrieve`, **Ctrl+R**). A picker takes every key while it is open.
 
-TUI transcript scrolling: `PgUp` and `PgDn` by screen, `Shift+Up` and `Shift+Down` by line. Plain arrows move within the prompt or recall history. Resizing the prompt box preserves transcript following.
+| To | Keys |
+|---|---|
+| Move | **Up** or **Ctrl+P**, **Down** or **Ctrl+N** |
+| Move 12 rows | **PgUp**, **PgDn** |
+| First, last row | **Home**, **End** |
+| Narrow the list | Type. Case-insensitive substring over the row and its detail. **Backspace** removes a character. |
+| Pick | **Enter** |
+| Back out | **Esc** or **Ctrl+C**: unmarks a row marked for deletion, then clears the filter, then closes |
+| Delete a conversation | **Ctrl+D** twice, `/session` picker only. Moving, typing or **Esc** unmarks the row. |
 
-TUI mouse scrollbar: `"mouse": true` in config.json draws a scrollbar down the transcript's right edge. Click the top arrow for up one line and the bottom arrow for down one line. Click the track above or below the thumb for up or down one screen. Press the thumb and move to drag the transcript proportionally. The wheel scrolls a few lines either way. Off by default. The cost is real: while reporting is on, the terminal hands the mouse to the program, so a plain drag no longer makes a native text selection (hold Shift instead). Reporting turns on only while the transcript overflows and no picker is open; a conversation that fits on screen, or a `/model`, `/session`, or `/effort-set` list you have open, draws no scrollbar and leaves the mouse to the terminal. While the switch is on and the transcript overflows, the transcript itself is one column narrower to make room for the bar. The switch is read from the config on the machine running the TUI, so it works over `--server` and a remote daemon never decides it.
+**Find** (**Ctrl+F**). The find line takes typing; the prompt box does not.
 
-The Web UI initially loads the most recent events. If earlier events are omitted, **Load the whole conversation** reloads from the first event. Switching sessions returns to the default recent-event view.
+| To | Keys |
+|---|---|
+| Type the word | Type, or paste (first line only) |
+| Next older match | **Enter**, **Up** or **Ctrl+F** |
+| Next newer match | **Down**, or **Shift+Enter** on terminals that send it |
+| Scroll | **PgUp**, **PgDn**, **Shift+Up**, **Shift+Down** |
+| Close | **Esc** or **Ctrl+C** |
 
-Compaction changes model context, not the append-only session log. The full transcript remains available until the session is deleted.
+**Line editing** in the prompt box (the bubbles text area).
 
-Esc cancels the current turn and clears queued messages. The transcript records `[cancelled]`. Esc has no effect while idle.
+| To | Keys |
+|---|---|
+| Character left, right | **Left**, **Right** |
+| Word left, right | **Alt+Left** or **Alt+B**, **Alt+Right** or **Alt+F** |
+| Line start, end | **Home** or **Ctrl+A**, **End** |
+| Row up, down inside the prompt (no history) | **Ctrl+P**, **Ctrl+N** |
+| Start, end of the whole prompt | **Alt+<** or **Ctrl+Home**, **Alt+>** or **Ctrl+End** |
+| Delete a character back, forward | **Backspace** or **Ctrl+H**, **Delete** or **Ctrl+D** |
+| Delete a word back, forward | **Ctrl+W** or **Alt+Backspace**, **Alt+D** or **Alt+Delete** |
+| Delete to line end, line start | **Ctrl+K**, **Ctrl+U** |
+| Swap two characters | **Ctrl+T** |
+| Capitalize, lowercase, uppercase a word | **Alt+C**, **Alt+L**, **Alt+U** |
+| Paste | The terminal's paste, or **Ctrl+V** (reads the clipboard of the machine running the TUI) |
 
-Up recalls older prompts and Down recalls newer prompts. Moving beyond the newest entry restores the draft that was present before recall.
+* **Ctrl+B**, **Ctrl+E** and **Ctrl+F** are taken by let go, effort and find. **PgUp** and **PgDn** scroll the transcript.
+* The box grows to 10 lines, then scrolls inside.
+* The real terminal cursor sits at the insertion point, so IME composition (Korean, Japanese, Chinese) draws inside the box.
 
-Recall starts with Up on the first prompt line or Down on the last line. Inside a multiline prompt, arrows move the cursor. Once recall starts, arrows continue through history. Editing a recalled prompt ends recall. Consecutive duplicate prompts are stored once.
+**Mouse scrollbar.** Off by default. `"mouse": true` in config.json on the machine running the TUI draws a scrollbar down the transcript's right edge.
 
-Prompt history belongs to the session. It combines newly sent prompts with prompts replayed from the session log, including messages from other clients. No separate history file is written.
+| Click or drag | Scrolls |
+|---|---|
+| Top or bottom arrow | One line |
+| Track above or below the thumb | One screen |
+| Drag the thumb | Proportionally |
+| Wheel | A few lines |
 
-The Web UI keeps up to 200 entries per session. The TUI keeps every entry until the session is switched.
+<details>
+<summary>Details: the mouse scrollbar's costs</summary>
 
-Unsent drafts also belong to the conversation. Switching sessions in either client restores the selected conversation's draft.
+* While mouse reporting is on, the terminal hands the mouse to the program, so a plain drag no longer selects text. Hold **Shift** to select.
+* Reporting is on only while the transcript overflows and no picker is open. A conversation that fits, or an open `/model`, `/session` or `/effort-set` list, leaves the mouse to the terminal.
+* While the bar shows, the transcript is one column narrower.
+* The switch is read from the config on the machine running the TUI, so it works over `--server`. A remote daemon never decides it.
 
-A prompt that was not sent goes back into the box of the conversation it was typed into when you switch away: one still queued at the switch, and one the daemon refused as busy after it. It is placed ahead of that conversation's draft and is not sent. Only its text is kept. Images attached to it are dropped.
+</details>
 
-Messages sent during a turn appear immediately and are delivered at the next tool boundary. Multiple messages retain their order. If the turn ends before delivery, the message starts the next turn. See [Redirecting a turn](#redirecting-a-turn-while-it-runs).
+#### Web UI keys
 
-Slash commands are refused while a turn is running. Wait for completion or press Esc to cancel. TUI `exit` and `:q` remain available.
+| To | Keys |
+|---|---|
+| Send | **Enter**, or the Send button |
+| New line | **Shift+Enter** |
+| Recall an older or newer prompt | **Up** with the caret at the very start of the box, **Down** at the very end |
+| Complete a `/name` or `#name` | **Right** at the end of the word. Again for the next match. |
+| Stop the turn | **Esc** (see the next table), or the stop button |
+| Next, previous agent | **Tab**, **Shift+Tab**. Not inside another field or an open window. See [Switching agents with Tab](#switching-agents-with-tab). |
+| Jump to your previous, next prompt | **Alt+Up**, **Alt+Down** |
+| Find a word | **Ctrl+F** or **Cmd+F**. In the bar: **Enter** older, **Shift+Enter** newer, **Esc** closes. |
+| Zoom | **Ctrl** or **Cmd** with **+** (or **=**), **-**, **0** for 100%, or with the wheel. See [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps). |
+| Answer a permission request | Buttons: **Allow once**, **Allow for session**, **Always allow**, **Deny**. A path outside the workspace: **Allow** *kind* **under** *directory*, **Allow** *kind* **anywhere outside**. A checkbox gives the same answer to identical requests waiting. No letter keys. |
+| Answer a model question | Type the option's number or your own answer in the box, **Enter** |
+| Answer an in-page question (rename, new group, delete) | **Enter** for OK, **Esc** for Cancel |
+| Move between Settings tabs | **Left**, **Right**, **Up**, **Down**, **Home**, **End** on the tab strip |
+| Schedule dialog, **When** field | **Enter** moves to **What to do** |
+| Workspace dialog, path field | **Enter** saves |
+| Auto delegation window, match field | **Enter** adds the pattern |
 
-The daemon refuses `/clear`, `/rewind`, `/redo`, `/compact`, `/workspace <path>`, `/workflow run`, `resume`, `save` and `delete`, and a `!` shell escape while a turn runs, and the refusal is shown. Each changes the history or the working tree the running turn depends on, so none of them is handed to that turn or queued.
+**What Esc does in the Web UI**
 
-A message beginning with `/` is read as a command and is never sent to the model. One that matches no built-in command, custom command or skill is answered with an error naming the closest match, because the alternative is worse: a model reading an unknown command as an instruction acts on what the word means, and it has a shell. A first word with a second slash or a dot in it — `/etc/hosts`, `/tmp/build.log` — is a path, and still reaches the model.
+| Where focus is, what is open | Esc |
+|---|---|
+| Prompt box, a translation open | Closes the translation. A second **Esc** stops the turn. |
+| Prompt box | Stops the turn |
+| Anywhere else, find bar open | Closes the find bar |
+| Anywhere else, translation open | Closes the translation |
+| Settings open | Closes Settings; the turn goes on |
+| In-page question open | Cancel; the turn goes on |
+| Permission request open | Nothing |
+| Any other window open (usage, task, effort, schedule, debate, workspace, permission settings, auto delegation) | Stops the turn. The window stays open. |
+| Nothing running | Nothing |
+
+**Jumping between your prompts (Alt+Up, Alt+Down)**
+
+* Puts your previous or next prompt at the top of the view, with its answer below, and marks where it landed.
+* From the end of the conversation, the first **Alt+Up** goes to the newest prompt. From inside a turn, to that turn's prompt.
+* **Alt+Down** past the newest prompt returns to the end and follows the output again. At the end, it does nothing.
+* Sending a prompt starts the walk again from the newest.
+* Leaves the prompt box alone. **Up** and **Down** are for the box.
+
+<details>
+<summary>Details: Alt+Up in a long conversation, Esc edge cases</summary>
+
+* A turn near the end that cannot reach the top still counts as landed, so the next press moves on.
+* A long or re-opened conversation shows only its end. **Alt+Up** past the oldest prompt shown loads the whole conversation and lands on the prompt before it, or stays on that prompt when it was the first.
+* After a jump, a reply arriving below does not move the view until you scroll, send, or return to the end.
+* The TUI marks turns the same way but has no key for this.
+* **Esc** also stops a turn another client started: the Web UI acts whenever the daemon reports the conversation busy, and the TUI sends the stop even when it thinks nothing runs.
+* Terminal panels (SSH, PowerShell) and the browser panel take keys for their own page or shell. See [SSH](#ssh) and [Browser](#browser).
+
+</details>
+
+#### Desktop window keys
+
+The Web UI keys, plus:
+
+| To | Keys |
+|---|---|
+| Undo, redo (macOS) | **Cmd+Z**, **Shift+Cmd+Z** (Edit menu) |
+| Cut, copy, paste, select all (macOS) | **Cmd+X**, **Cmd+C**, **Cmd+V**, **Cmd+A** (Edit menu) |
+| Quit (macOS) | Close the window. **Cmd+Q** does nothing: the app menu has no Quit item, so a quit cannot skip the stop that records what a restart restores. |
+| Close (Windows) | The window's close button, **Alt+F4**, or the taskbar's Close |
+| Translate a selection | Right-click, **Translate**. See [Translate](#translate). |
+| Find | **Ctrl+F** or **Cmd+F**. The window has no find of its own. |
+
+#### Typing, history and drafts
+
+| Behaviour | TUI | Web UI |
+|---|---|---|
+| Prompt history | This conversation's prompts, sent here or by another client, read back from the log | Same |
+| History kept | Every entry, until you switch conversation | Up to 200 entries per conversation |
+| Consecutive duplicates | Stored once | Stored once |
+| Leaving a recalled prompt | **Down** past the newest restores the draft you had | Same |
+| Editing a recalled prompt | Does not end recall: **Up** on the top row recalls the next older prompt, and the edit is lost | Ends recall |
+| Unsent draft | Kept per conversation, restored when you switch back | Same |
+| A prompt queued or refused as busy when you switch away | Goes back into its own conversation's box, ahead of the draft, unsent. Text only; attached images are dropped. | Same |
+| A prompt sent during a turn | Shown at once; delivered at the next tool boundary, in order. If the turn ends first, it starts the next turn. | Same. Images cannot be sent during a turn. |
+
+* No separate history file is written.
+* Inside a multi-line prompt, the arrows move the cursor. Web UI: once recall starts, they keep walking history. TUI: a recalled prompt puts the cursor at its end, so after a multi-line one **Up** moves within it until the cursor reaches the top row.
+* See [Redirecting a turn while it runs](#redirecting-a-turn-while-it-runs).
+
+#### While a turn runs
+
+| Shown | TUI | Web UI |
+|---|---|---|
+| What is running | A line under the prompt box: the running tool and how long it has run, or `thinking`, or `working`, then `esc to cancel` and `(N queued)` | The status bar. See [Status bar under the prompt](#status-bar-under-the-prompt). |
+| Background tasks | The same line: `N background tasks (/tasks to inspect)`, with one task's current step | The right panel |
+| Each tool call | A transcript line `▸ <tool>  <argument>`. A finished `edit` or `write_file` adds its diff. | A tool card |
+| Who and what | A status line under the box: `agent: <name>  ·  model: <model id>`, then `effort: <level>` when one is set, `context: <percent>` once a reply reported usage (amber past 70%, red past 90%), and `<n> tok/s` when `show_tps` is on | The status bar |
+
+* Both clients follow new output only while the transcript is at the bottom. Scrolling up pauses following; returning to the bottom resumes it. Sending a prompt or opening a conversation moves to the bottom.
+* Web UI: **↓ latest** jumps to the bottom. Background-task windows follow the same way.
+* Web UI: a conversation opens with its most recent events. **Load the whole conversation** reloads from the first event. Switching conversation returns to the recent view.
+* TUI: switching agent with **Tab** changes only the status line and adds nothing to the transcript. A setting nobody has touched is not named on it.
+* Compaction changes what the model is sent, not the log. The whole transcript stays until the conversation is deleted. See [Context window management](#context-window-management).
+
+<details>
+<summary>Details: a turn lost while the stream was away</summary>
+
+* Both clients reconnect to the daemon by themselves.
+* When the stream comes back during a turn, the client asks the daemon whether the conversation is still busy.
+* A daemon that restarted, crashed, or took over from an update that did not finish never ran that turn, and nothing would end it. The client ends it after a one-second grace, so a `turn.done` already on its way arrives first.
+* Ending it: prompts sent into the turn are marked not sent, running tool rows stop, an open permission question or model question closes, a reasoning block folds, and the line `[the localcode running this turn is no longer running it; the turn did not finish]` is added.
+* A turn the client was only watching has its reasoning block folded and nothing said.
+* A reconnect the turn survived changes nothing.
+* During an update's handoff, a conversation the old daemon is still finishing is reported busy, so it is not mistaken for a lost turn.
+* The TUI also asks the daemon for its agents again after a reconnect, as the Web UI does.
+
+</details>
+
+#### A question from the model
+
+With [Smart Agent](#smart-agent) on, the model can ask you a question with `ask_user`: 2 to 4 options, most recommended first. The turn waits.
+
+| | TUI | Web UI |
+|---|---|---|
+| Shown | Below the prompt box, with numbered options | In the transcript, with numbered options |
+| Answer | **1** to **4** on an empty prompt, or type an answer and press **Enter** | The next message you send, a number or your own words |
+| Text size | n/a | The model's reply size: follows the **Reading** text size, not **Interface** |
+
+* An answer that fails to reach the daemon puts the question back, so the next message answers it again.
+* Once the daemon says it is not waiting on the question, its line says `(left unanswered)` and the next message is an ordinary prompt.
+* The model asks one question at a time, and a turn ends only after its question is resolved. A new question, or the end of a turn, does the same to an older one still open. The TUI also lets go of a question at the end of a turn.
+* Stopping the turn cancels the question.
+
+#### When a permission request appears
+
+Without rules, a request appears for: `write_file`, `edit`, `bash` other than a plain `git` command, `Orchestrate`, `Schedule`, `Debate`, MCP tools, a path outside the workspace, `memory_save` and `memory_forget` in user scope, and `browser` opening a file outside the workspace (asked as a `read_file`). `ssh`, `powershell` and `rdp` ask inside the tool, under the rule keys `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect` and `rdp_input`. Any client attached to the conversation can answer; answering closes it on the others. Rules: [Fine grained permission rules](#fine-grained-permission-rules).
+
+### What stop reaches
+
+**Esc** or the stop button ends the turn, and the tool it is inside.
+
+| Tool | A stop |
+|---|---|
+| `bash`, `check` | Kills the command's whole process group, not only the shell that started it |
+| `grep`, `glob` | Stops at the next directory entry; a scan inside one large file stops every few thousand lines. A pattern with no `**` goes to the standard library's glob, which cannot be interrupted: the call returns at once and that glob finishes unread. |
+| MCP tools | Sends the cancellation to the server. A server that ignores it holds the turn until it answers. |
+| `Task`, `Orchestrate`, `Debate` | Cancels the sub-agent's turn and its tools |
+| A permission prompt | Withdraws the question from every client and ends the turn |
+| `read_file`, `write_file`, `edit` | One file each: nothing long to interrupt |
+
+* Queued prompts are dropped with the turn. The transcript records `[cancelled]`.
+* A stopped tool records `not run: the turn was cancelled`, whether the stop came before it started or part way through.
+* **Ctrl+B** in the TUI is the other answer while a turn waits on one sub-agent: the turn stops waiting and goes on, and the sub-agent keeps running. Its answer is not delivered to that turn; it lands in the task, readable with `/tasks <id>`.
+* During a debate, **Ctrl+B** lets go of every reviewer still reading and the debate ends. **Esc** throws their work away.
 
 ### Running a skill
 
-Type a skill's own name as a command. You do not have to wait for the model to decide to call the `Skill` tool.
+Type a skill's name as a command. The model does not have to decide to call the `Skill` tool.
 
 | Command | Effect |
 |---|---|
-| `/skill` | Lists registered skill names and descriptions instantly, with no model call |
+| `/skill` | Lists skill names and descriptions, with no model call |
 | `/<skill name>` | Runs that skill, for example `/pdf-tools` |
-| `/<skill name> <request>` | Runs the skill with your request attached, for example `/pdf-tools merge a.pdf and b.pdf` |
-| `/skill <path>` | Runs that file as a skill for this turn, without installing it, for example `/skill ~/notes/scratch.md` |
+| `/<skill name> <request>` | Runs it with your request, for example `/pdf-tools merge a.pdf and b.pdf` |
+| `/skill <path> [request]` | Runs that file as a skill for this turn without installing it, for example `/skill ~/notes/scratch.md` |
 
-The transcript keeps just the short command you typed. The full skill body goes only to the model.
+* The transcript keeps the short command. The skill body goes only to the model.
+* `/skill <name>` is the older spelling of `/<name>` and still works.
 
-**Running a file directly.** `/skill <path>` reads that file, parses it as a skill, and runs it exactly as a registered skill runs. Nothing is registered: the next turn does not have it, `/skill` does not list it, and completion does not offer it. A registered name wins over a file of the same spelling. A bare word is a name, so point at a file the way you would in prose: `./scratch.md`, `notes/scratch.md`, `/tmp/scratch.md`, `~/notes/scratch.md`. `~` expands to home and a relative path resolves against this conversation's workspace. The file does not have to be called `SKILL.md`. Its frontmatter `name` and `description` are advisory; the path is the identity, and the model text quotes the path so the transcript shows which file ran.
+**Running a file.** `/skill <path>` parses the file as a skill and runs it as a registered skill runs. Nothing is registered: the next turn, `/skill` and completion do not know it.
 
-A file outside the workspace asks first, through the same outside-read boundary `read_file` uses. The prompt names the file and says its contents will be given to the model as instructions. Approving a directory covers later files under it. A scheduled prompt and a `localcode run` turn have nobody to ask, so the read is refused rather than silently allowed: at once in a `localcode run` pipe, and after a five-minute wait for a scheduled run, which is long enough to answer the copy of the question mirrored into the booking conversation. A background task is not one of those turns: its question is mirrored into the conversation that started it and waits there until somebody answers it or the task is cancelled, so the file runs if that answer is yes. None of this is asked when an approval, the `read_outside` switch, or `skip_all` already covers the path, and a task is covered by its parent's `read_outside` or `skip_all` the way it is covered by its parent's approved directories.
+| Rule | Detail |
+|---|---|
+| Name or file | A registered name wins over a file of the same spelling. A bare word is a name. |
+| Path shapes | `./scratch.md`, `notes/scratch.md`, `/tmp/scratch.md`, `~/notes/scratch.md`: a slash, a backslash, a dot, or a leading `~` |
+| Resolution | `~` is your home; a relative path resolves against this conversation's workspace |
+| File name | Any; it need not be `SKILL.md` |
+| Identity | The path. Frontmatter `name` and `description` are advisory; the model text quotes the path. |
+| Outside the workspace | Asks first, through the outside-read boundary `read_file` uses: the prompt names the file and says its contents become instructions. Approving a directory covers later files under it. |
 
-**Completing a name.** Type part of one and press the right arrow. In both the TUI and the Web UI, a `/name` completes against the installed skills and the custom commands, and pressing the key again offers the next match:
+<details>
+<summary>Details: an outside file with nobody to ask</summary>
+
+* No question is asked when an approval, the `read_outside` switch or `skip_all` already covers the path. A task is covered by its parent's `read_outside`, `skip_all` and approved directories.
+* `localcode run`: refused at once.
+* A scheduled run: refused after a five-minute wait, long enough to answer the copy of the question mirrored into the booking conversation.
+* A background task: its question is mirrored into the conversation that started it and waits until somebody answers or the task is cancelled. A yes runs the file.
+
+</details>
+
+**Completing a name.** Type part of one and press **Right**. Again for the next match; after the last, the prefix you typed comes back.
 
 ```text
-/p     ->  /pdf-tools  ->  /plan-review  ->  /pptx  ->  /p
+/p     ->  /pdf-tools  ->  /plan-review  ->  /pptx  ->  /powershell  ->  /permission-skip-all  ->  ...  ->  /p
 ```
 
-Completion cycles through matches and then restores the original prefix. The hint below the prompt shows the first match and match count. Editing the text restarts completion.
-
-Completion applies to the word at the cursor, including command names inside a sentence. The rest of the prompt remains unchanged. Example: `read the mail, then run /tidy-context`.
-
-Completion limits:
-
-* Inside a word, Right moves the cursor. Completion requires the cursor at the word's end.
-* Complete a command before adding a Korean particle. For example, the cursor inside `/tidy-context를` does not trigger completion.
-
-Path components such as `internal/tui/co` and `/Users/me/co` do not trigger command completion. An ambiguous prefix such as `read /u` may match a command. The final completion candidate restores the original text.
-
-Completion includes skills, custom commands, daemon commands, and client commands. Duplicate names appear once. Examples: `/sm` → `/smart-agent`, `/perm` → `/permission-skip-all`.
-
-When two things share a name, precedence is:
-
-1. Built in commands such as `/init` and `/compact`
-2. [Custom commands](#custom-commands)
-3. Skills
-
-A `/name` matching none of them is refused with an error, which names the closest command when one is close. It is not sent to the model.
-
-> `/skill <name>` still works as the older spelling.
+* Candidates: skills, custom commands, the daemon's commands, and the client's own (TUI: its local commands; Web UI: `/help`, `/version`, `/agent`, `/commands`). A name in two lists appears once. `/sm` gives `/smart-agent`, `/perm` gives `/permission-skip-all`.
+* The hint under the prompt shows the first match and the match count. Editing the text restarts completion.
+* It completes the word at the cursor, inside a sentence too: `read the mail, then run /tidy-context`. The rest of the prompt is unchanged.
+* The cursor must be at the end of the word. Inside a word, **Right** moves the cursor.
+* Complete a command before adding a Korean particle: the cursor in `/tidy-context를` does not complete.
+* A path component (`internal/tui/co`, `/Users/me/co`) does not complete. An ambiguous prefix such as `read /u` may.
 
 ### `/init`
 
-`/init` scans the repository with `Glob`, `Grep`, and `Read`, then creates or updates root `AGENTS.md`. The result covers build, lint, tests, architecture, and code conventions.
+`/init [what to focus on]` has the model scan the repository and create or improve `AGENTS.md` at the project root.
 
-The transcript shows only `/init`. Because it writes a file, expect a `write_file` or `edit` permission prompt the first time.
+| What it reads | What it writes |
+|---|---|
+| README and `docs/`, build manifests and lockfiles, CI and pre-commit configuration, the order of build, lint and test commands, monorepo boundaries, other agents' rules files (`CLAUDE.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`) | Build, lint and test commands, an architecture overview, the conventions the repository follows. An existing `AGENTS.md` is improved in place. |
+
+* Text after `/init` is added to the request and takes precedence over the general guidance: `/init focus on the test setup`.
+* The transcript shows only what you typed.
+* It writes a file, so expect a `write_file` or `edit` permission prompt.
+* A new `AGENTS.md` beside an existing `CLAUDE.md` replaces it as the project rules file: in one directory `AGENTS.md` wins.
 
 ### Custom commands
 
-Put a markdown file at `<project>/.localcode/commands/<name>.md`, where it wins over a command of the same name in any other directory, or at `~/.localcode/commands/<name>.md` for every project. Commands in `.claude` and `.opencode` are read too, under the project and the home directory; see [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from). Call it with `/<name>`. The format matches opencode's custom commands.
+A markdown file `<name>.md` in a commands directory becomes `/<name>`. Project: `<project>/.localcode/commands/<name>.md`, which wins over the same name elsewhere. Every project: `~/.localcode/commands/<name>.md`. The other five directories: [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from). The format is opencode's.
 
 ```markdown
 ---
@@ -1407,81 +2414,90 @@ Currently failing: !`go test ./... 2>&1 | grep FAIL`
 | Frontmatter | Meaning |
 |---|---|
 | `description` | One line shown by `/commands`. Optional. |
-| `agent` | Run this one turn as that agent, using its profile, system prompt, and tool restrictions. The session's own agent is unchanged. Optional. |
-| `model` | Force a different model ID for this one turn, ignoring the profile. Optional. |
-| `model_invocable` | Let the model run this command itself, not only you. Off unless set, and refused for a command containing a `` !`shell command` ``. Needs [`/model-invocable`](#model-invocable) on as well. Optional. |
+| `agent` | Runs this one turn as that agent: its profile, system prompt and tool restrictions. The conversation's agent is unchanged. Optional. |
+| `model` | Forces another model ID for this one turn, ignoring the profile. Optional. |
+| `model_invocable` | Lets the model run this command. Off unless set. Refused for a command containing a `` !`shell command` ``. Needs [`/model-invocable`](#model-invocable) on too. Optional. |
 
-Body substitutions:
-
-| Token | Replaced with |
+| Token in the body | Replaced with |
 |---|---|
 | `$ARGUMENTS` | The whole argument string |
-| `$1` through `$9` | Positional arguments split on whitespace |
-| `` !`shell command` `` | That command's stdout |
-| `@path` | That file's contents, resolved relative to the working directory rather than the command file |
+| `$1` through `$9` | Positional arguments, split on whitespace |
+| `` !`shell command` `` | That command's stdout, run in this conversation's workspace |
+| `@path` | That file's contents, resolved against this conversation's workspace, not the command file |
 
-For example `/hello World` sends the body with `$1` and `$ARGUMENTS` both replaced by `World`, while the transcript shows only `/hello World`. Use `/commands` to list what is registered.
-
-The `` !`cmd` `` splice is one of two readings of `!`. The other is the [shell escape](#shell-escape), which runs a command typed at the prompt.
+* `/hello World` sends the body with `$1` and `$ARGUMENTS` both `World`. The transcript shows only `/hello World`.
+* `/commands` lists what is registered. `/reset-skills` picks up a new or edited file.
+* A built-in command of the same name wins, except `/review`. Rename a custom `clear` or `rewind`.
+* `` !`cmd` `` in a template is one of two meanings of `!`. The other is the [shell escape](#shell-escape) typed at the prompt.
 
 ### Shell escape
 
-Typing `!` followed by a shell command runs it in the session's workspace and puts its output in the conversation, without reaching a model on the way in: `!git status`, `!cat ~/abc.txt`. The model sees the output on the next turn, with the transcript showing you ran it. This is a shell escape, the thing an editor has always had: a person typing in their own window runs what they could have run in their own terminal. So it does not consult the permission rules, including a `deny`. That is a deliberate hole in an otherwise closed surface. A model can never cause one. A delegated task, a prompt the model books with the `Schedule` tool, and the prompt in a `/schedule` line the model runs through the `Command` tool are answered as text when they start with `!`, never executed. See [Scheduled tasks](#scheduled-tasks).
+`!<command>` runs a shell command in the conversation's workspace and puts the output in the conversation, with no model call: `!git status`, `!cat ~/abc.txt`. The model sees it on the next turn.
 
-Start with `!!` to send an ordinary message beginning with `!`. A lone `!` says what to run instead. Empty output shows `(no output)`. A failure shows its exit status, so a typo never reads as an empty answer. Output is capped. The `bash` tool keeps at most 4 MiB of what a command prints: the first half and the last half. The conversation keeps at most 128,000 bytes of that: the start and the end, with a note in the middle saying how many bytes were left out. `!find /` therefore shows the start and the end of its output, not all of it. A command past the `bash` tool's timeout is reported as killed after it.
+| Form | Result |
+|---|---|
+| `!<command>` | Runs it. Permission rules are not consulted, `deny` included. |
+| `!!<text>` | Sends `!<text>` to the model as an ordinary message |
+| `!` alone | Says what to run instead |
+| Empty output | `(no output)` |
+| A failure | Its exit status |
+| A command past the `bash` tool's 2-minute timeout | Reported as killed |
+
+**Output limits:** the `bash` tool keeps at most 4 MiB of output (the first and last halves). The conversation keeps at most 128,000 bytes of that: the start and the end, with a note saying how many bytes were left out.
+
+* It is a person's shell escape, like an editor's: what you could run in your own terminal. A model can never cause one.
+* Text a model wrote is answered as text when it starts with `!`, never run: a delegated task, a prompt booked with the `Schedule` tool, and the prompt in a `/schedule` line the model runs through the `Command` tool. See [Scheduled tasks](#scheduled-tasks).
+* Refused while a turn runs in the conversation.
 
 ### `/tasks`
 
-Background tasks produce no transcript lines. Inspect them here instead. These commands are TUI-only; the Web UI shows the same tasks in the right panel.
+TUI only. Background tasks of this conversation, with no model call: `/tasks` from client state, `/tasks <id>` and `/tasks cancel <id>` from the daemon. The Web UI shows the same tasks in the right panel; see [Background tasks](#background-tasks).
 
 | Command | Effect |
 |---|---|
-| `/tasks` | Lists every background task in this session with its status, agent, and prompt, and what a running one is doing now. Answered from client state, no model call. |
-| `/tasks <id>` | Shows everything that task has produced so far. Works while it is still running, so it doubles as a progress view. |
-| `/tasks cancel <id>` | Stops a running task. The status line turns to `cancelled` once the stop reaches the task's next step. |
+| `/tasks` | Every background task here: status, agent, prompt, and what a running one is doing now |
+| `/tasks <id>` | Everything that task has produced so far, while it runs too |
+| `/tasks cancel <id>` | Stops a running task. Its status turns `cancelled` when the stop reaches its next step. |
 
-A running task also appears in the indicator below the prompt box, and in the Web UI's right panel.
-
-Task permission requests appear in the parent session with the task identifier. Answering the request allows the task to continue.
-
-Background tasks run in child sessions and do not occupy the parent's turn. A new parent prompt can run while tasks continue.
+* Background tasks write no transcript lines in the TUI. A running one shows on the line under the prompt box.
+* A task's permission request appears in this conversation with the task's id. Answering it lets the task continue.
+* Tasks run in child conversations and do not hold this conversation's turn. A new prompt can run while they continue.
 
 ### `/memory`
 
 | Form | What it does |
 |---|---|
-| `/memory` | Shows session, project and user memory: where each lives, its notes against its limits, the archive, retirements, notes not used lately, and the notes exactly as this conversation's model is shown them. No model call. |
-| `/memory tidy` | Asks the model to review every note and, one at a time, merge duplicates, correct what the code contradicts, forget what no longer helps, and move notes to the right scope or type. Replaced and forgotten text goes to the archive. |
+| `/memory` | Shows session, project and user memory: where each lives, notes against limits, the archive, retirements, notes not used lately, and the notes as this conversation's model is shown them. No model call. |
+| `/memory tidy` | The model reviews every note and, one at a time, merges duplicates, corrects what the code contradicts, forgets what no longer helps, and moves notes to the right scope or type. Replaced and forgotten text goes to the archive. |
 
-See [Auto memory](#auto-memory).
+* Any other argument is refused and not sent to the model.
+* With `auto_memory_enabled` false, `/memory tidy` says auto memory is disabled.
+* See [Auto memory](#auto-memory).
 
 ### `/config`
 
-Settings that can be toggled while running. They apply daemon wide rather than per session, so changing one from any session takes effect everywhere immediately.
+Shows or flips four daemon-wide settings for this run. **Not saved**: each is back to config.json's value at the next start.
 
-| Command | Effect |
-|---|---|
-| `/config` | Shows current values, no model call |
-| `/config auto_compact on\|off` | Automatic compaction; `/auto-compact` is the fuller command, with a threshold |
-| `/config show_tps on\|off` | The tokens per second reading under the prompt |
-| `/config auto_delegate on\|off` | Sending matching prompts to a cheaper sub agent, see [Auto delegation](#auto-delegation) |
-| `/config smart_agent on\|off` | Smart Agent, see [Smart Agent](#smart-agent). |
-| `/orchestrate on\|off` | Orchestration: the six specialists, `Task`, `TaskBackground`, `TaskCollect`, the delegation policy and the `Orchestrate` tool. Default: off. Saved to config.json. It is a command of its own: `/config orchestrate` is refused. See [Orchestration](#orchestration). |
+| Command | Effect | Saved by instead |
+|---|---|---|
+| `/config` | Shows the four values, with the auto delegation target | n/a |
+| `/config auto_compact on\|off` | Automatic compaction | `/auto-compact` |
+| `/config show_tps on\|off` | The tokens-per-second reading under the TUI prompt | Editing `show_tps` in config.json |
+| `/config auto_delegate on\|off` | Auto delegation. See [Auto delegation](#auto-delegation). | `/auto-delegate`, or the settings window |
+| `/config smart_agent on\|off` | Smart Agent. See [Smart Agent](#smart-agent). | `/smart-agent`, or the settings window |
 
-Each change records a `config.changed` event on that session and the Web UI updates its status bar right away. A newly opened client reads current values from `GET /api/settings`.
+* Only `on` and `off`, lower case.
+* Any other name is refused with the usage line. `/config orchestrate` is refused: use `/orchestrate`.
+* Each change records a `config.changed` event in this conversation, and the Web UI's status bar updates. A newly opened client reads the values from `GET /api/settings`.
 
 ### `/compact`
 
-Compacts the conversation immediately instead of waiting for the automatic threshold. See [Context window management](#context-window-management).
+Replaces the model's context with a summary now, instead of at the automatic threshold. See [Context window management](#context-window-management).
 
 | Command | Effect |
 |---|---|
-| `/compact` | Compacts with the default summarization prompt |
-| `/compact <instructions>` | Adds your instructions for that one summarization, for example `/compact keep only file paths` |
-
-An empty session records an error and remains unchanged. Success records a `compacted` event with `manual: true`. The confirmation reports the previous and current context message counts. Full transcript content remains visible and logged. Compaction token usage is included in `/usage`.
-
-Example confirmation:
+| `/compact` | Compacts with the default summarizing prompt |
+| `/compact <instructions>` | Your instructions replace the built-in summarizing instruction for that one summary: `/compact keep only file paths` |
 
 ```text
 Compacted. The model opens the next message with a summary of this conversation rather than the whole of it.
@@ -1489,250 +2505,431 @@ Compacted. The model opens the next message with a summary of this conversation 
 Everything above stays in this conversation and in its log: scroll up, or reopen it later, and it is all still there. Summarizing is itself a model call, so the compaction's own tokens are in /usage.
 ```
 
-For OpenAI-compatible providers, a blank line separates the summary and next user prompt when adjacent messages with the same role are merged.
+* An empty conversation records an error and is unchanged.
+* Success records a `compacted` event with `manual: true`.
+* The transcript and log keep everything. The summarizing call's tokens count in `/usage`.
 
-On Bedrock and the Anthropic API the summarizing call offers no tools, so the conversation's tool calls and their results go to it as text. Both APIs refuse tool calls and results in a request that defines no tools.
+<details>
+<summary>Details: provider differences</summary>
+
+* OpenAI-compatible providers: a blank line separates the summary and the next prompt when adjacent same-role messages are merged.
+* Bedrock and the Anthropic API: the summarizing call offers no tools, so the conversation's tool calls and results go to it as text. Both APIs refuse tool calls and results in a request that defines no tools.
+
+</details>
 
 ### `/clear`
 
-`/clear` removes the model's conversation history without deleting the transcript or session log. It does not call a model.
+The model starts the next request with none of the earlier conversation. No model call. The conversation, its transcript and its log keep everything.
 
-Use `/compact` to retain a summary. Use `/clear` to start the next request without earlier conversation context.
-
-| Effect | `/compact` | `/clear` |
+| | `/compact` | `/clear` |
 |---|---|---|
-| What the model gets next | a summary of the conversation | nothing |
-| What the transcript shows | everything, plus a marker | everything, plus a marker |
-| Costs a model call | yes | no |
+| The model gets next | A summary of the conversation | Nothing |
+| The transcript shows | Everything, plus a marker | Everything, plus a marker |
+| Costs a model call | Yes | No |
 
-Cumulative `/usage` totals remain unchanged. The context gauge resets.
-
-LocalCode keeps the same session and visible transcript after `/clear`.
+* `/usage` totals are unchanged. The context gauge resets.
 
 ### `/rewind`
 
-`/rewind` removes the last exchange from model context and restores files changed through `write_file` or `edit` during that turn.
+Undoes the last turn: the model loses that exchange, and files `write_file` and `edit` changed in it go back. Run it again to go back another turn.
 
 | Target | Result |
 |---|---|
-| The conversation | the model no longer has that exchange; it stays in the transcript and the log |
-| Files | every path `write_file` or `edit` changed is put back as it was before the turn's first write; a file the turn created is removed |
-| Again | run it again to go back another turn |
+| The conversation | The model no longer has that exchange. The transcript and log keep it. |
+| Files | Every path `write_file` or `edit` changed goes back to how it was before the turn's first write. A file the turn created is removed. |
+| The prompt box | The undone prompt returns to the box, when the box is empty |
 
-Coverage follows [Claude Code's checkpointing scope](https://code.claude.com/docs/en/checkpointing). The command reports excluded changes:
+**Not covered** (the reply lists what it could not restore; coverage follows [Claude Code's checkpointing scope](https://code.claude.com/docs/en/checkpointing)):
 
-* Shell changes: files written, moved, deleted, or generated by `bash`
-* Background-agent changes: checkpointed in the child session
-* Later user edits: overwritten if the same path is restored; the response lists affected paths
-* Symlinks: skipped
-* Files over 8 MiB: recorded but not copied; reported as unchanged
+* Files `bash` wrote, moved, deleted or generated.
+* A background agent's changes: checkpointed in its own child conversation.
+* Your later edits to a restored path: overwritten. The reply lists those paths.
+* Symlinks: skipped.
+* Files over 8 MiB: recorded but not copied; reported as unchanged.
 
-Use version control for recovery beyond this tool-level checkpoint scope.
-
-Rewind is refused in scheduled runs and `localcode run` pipes. It is also refused while a background child of the conversation is running.
-
-### Sampling: `temperature`, `top_p`, `top_k`
-
-A profile carries the whole sampling family, because a recipe names all three together — muse's vLLM recipe is temperature 1.0 with `top_p` 0.95 and `top_k` 64.
-
-```json
-{ "provider": "lmstudio", "model": "muse-glimmer-30b", "temperature": 1.0, "top_p": 0.95, "top_k": 64 }
-```
-
-Leave a field out to say nothing about it, which is what every profile written before these existed does. Zero is a value rather than an absence here: `top_k` 0 means "no limit" on vLLM, so it is sent.
-
-| Setting | OpenAI-compatible | Anthropic | Bedrock |
-|---|---|---|---|
-| `temperature` | `temperature` | `temperature` | inference config |
-| `top_p` | `top_p` | `top_p` | inference config |
-| `top_k` | `top_k` — not in the OpenAI schema, a vLLM extension, sent only when asked for | `top_k` | `additionalModelRequestFields` |
-
-All three are dropped while a Claude model is reasoning: the API decides how it samples then and refuses a request that also says. That is what lets one profile carry a sampling recipe and ask for reasoning without the two colliding. Values outside the `top_p` and `top_k` ranges are refused when the config loads rather than by the server in the middle of a turn; `temperature` has no load-time bound and is passed through as written.
-
-### `/review`
-
-`/review` reads what changed and says what is wrong with it. It modifies nothing.
-
-| Argument | Reviewed |
-|---|---|
-| none | the uncommitted changes in the working tree, staged and unstaged together |
-| `staged` | the staged changes |
-| `head` or `last` | the most recent commit |
-| anything else | handed to `git diff` as typed: a revision, a range, a branch, a path |
-
-The range is named in the prompt rather than left for the model to work out, and a range that turns up empty is reported rather than quietly replaced with something else — a review of the wrong diff reads exactly like a review of the right one.
-
-It is not `/debate`, which sends the work to other agents and runs rounds. This is one turn, by whoever is answering, about a diff.
-
-**A `review` command of your own wins.** This is the one built-in that yields to a custom command and a skill of the same name, and the reason is that the name was in people's `.localcode/commands/` before the built-in existed — there was none, the documentation said to write one for exactly this, and they did. Taking the name now would silently replace a file somebody wrote and tuned for their repository with a template that knows nothing about it. Every other built-in comes first; see [the note on shadowing](#running-a-skill).
+**Refused:** in a scheduled run, in `localcode run`, while a background child of the conversation runs, and while a turn runs. Use version control for anything beyond this.
 
 ### `/redo`
 
-`/redo` puts back the turn `/rewind` just undid — both halves: the exchange returns to model context, and the files the turn had written are written again.
+Puts back the turn `/rewind` just undid: the exchange returns to the model's context and the turn's files are written again.
 
-It works because of *when* the copy is taken. Pre-images are kept as a matter of course, which is what makes undoing always possible; post-images are not kept, which is why redoing was not. During a rewind, immediately before each pre-image goes back, the turn's own result is still on disk, and that is the moment it is copied.
-
-| Condition | Result |
+| When | Result |
 |---|---|
-| Straight after a `/rewind` | the turn comes back, files and all |
-| After anything else has happened | refused: the conversation has moved on, and the undone turn is gone for good. Local commands like `/usage` do not count as moving on |
-| Twice | refused: the second one has nothing left to put back |
-| A file `/rewind` could not restore | it was never copied either way, and the report says so |
+| Straight after a `/rewind` | The turn comes back, files and all |
+| After anything else happened | Refused: the undone turn is gone for good. A local command such as `/usage` does not count. |
+| Twice | Refused: nothing left to put back |
+| A file `/rewind` could not restore | Not copied either way; the reply says so |
 
-Coverage is exactly `/rewind`'s, from the other side: what a rewind could not restore, a redo cannot put back. `/redo` is refused in scheduled runs, while a background child is running, and while a turn is in progress — the same three refusals, for the same reasons.
+* Coverage is `/rewind`'s. What a rewind could not restore, a redo cannot put back.
+* Refused in a scheduled run, in `localcode run`, while a background child runs, and while a turn runs.
+* How: `/rewind` copies each file's current content just before it puts the earlier content back. Those copies are what `/redo` writes.
 
-Both `/clear` and `/rewind` are refused while the session has a turn in progress. They are not delivered to the model as text.
+### `/review`
 
-Built-in commands take precedence over custom commands and skills with the same name. Rename a conflicting `clear` or `rewind` command.
+One turn reading a diff and saying what is wrong with it. Modifies nothing.
+
+| Argument | Reviewed |
+|---|---|
+| none | Uncommitted changes, staged and unstaged together |
+| `staged` | Staged changes |
+| `head` or `last` | The most recent commit |
+| anything else | Passed to `git diff` as typed: a revision, a range, a branch, a path |
+
+* The range is named in the prompt. A range that turns up empty is reported, not replaced with another.
+* Not [`/debate`](#debate), which sends the work to other agents in rounds.
+* **A `review` command or skill of your own wins.** It is the one built-in that yields, so a `review.md` written before the built-in existed keeps working.
 
 ### `/model-invocable`
 
-Whether the model may run commands itself. Daemon-wide, saved to config.json: turning it on in one conversation turns it on in all of them, and it survives a restart. **Off by default.**
+Whether the model may run commands itself. **Off by default.** Daemon-wide and saved to config.json.
 
 ```
 /model-invocable on
 /model-invocable off
 ```
 
-When enabled, the model may request an opted-in built-in command, custom command, or skill. The command runs as a separate turn in the same conversation after the requesting turn ends.
+Both the switch and a per-command opt-in are needed. A command the model runs is a separate turn in the same conversation, after the requesting turn ends.
 
-Both the daemon-wide switch and a per-command opt-in are required:
-
-| Kind | How it opts in |
+| Kind | Opts in with |
 |---|---|
-| Built-in (`/compact`, `/usage` …) | named in config.json's `model_commands`, with the slash |
-| Custom command | `model_invocable: true` in its own frontmatter |
-| Skill | `model_invocable: true` in its own frontmatter |
+| Built-in (`/compact`, `/usage`, ...) | Its name in config.json's `model_commands` |
+| Custom command | `model_invocable: true` in its frontmatter |
+| Skill | `model_invocable: true` in its frontmatter |
 
-Wildcards are not supported. Sensitive commands such as `/permission-skip-all` require an explicit entry.
+* No wildcards. A sensitive command such as `/permission-skip-all` needs its own entry.
+* `model_commands` names may omit the slash; `compact` opts in `/compact`. A name that is no command never matches.
+* The model's `Command` call must include the slash.
+* Custom commands and skills never go in `model_commands`; they opt in from their own frontmatter.
+* A command containing `` !`shell command` `` cannot be model-invocable: the substitution runs during rendering, outside the `bash` permission check. You can still run it.
+* Turning the switch on lists what the model may now run, and the commands refused with the reason.
+* A model-run command cannot run another command.
+* `/schedule` run by the model: the prompt it books runs as text, and booking from inside a scheduled run is refused. See [Scheduled tasks](#scheduled-tasks).
 
-Write names with or without the leading slash: a missing one is added, so `compact` opts in `/compact`, and a name that is not a command is simply never matched. The slash is refused only on the model's side: a `Command` call whose name lacks one is rejected. Custom commands and skills never appear in this list; they opt in from their own frontmatter under the bare name.
-
-Commands containing `` !`shell command` `` cannot be model-invocable. The substitution executes during rendering, outside the `bash` permission check. Manual invocation remains available. Enabling `/model-invocable` lists refused commands and reasons.
-
-> The model can select commands based on untrusted file contents, command output, or MCP results. Enable only commands whose automatic execution is acceptable. The switch and allowlist are not a prompt-injection guarantee.
-
-A model-invoked command cannot invoke another command.
-
-`/schedule` is held to two more rules when the model runs it. The prompt it books is sent to the scheduled run as text. Booking with it is refused inside a scheduled run. See [Scheduled tasks](#scheduled-tasks).
+> The model chooses commands after reading files, command output and MCP results, which can be untrusted. Enable only commands whose automatic execution is acceptable. The switch and the list are not a prompt-injection guarantee.
 
 ### `/usage` totals
 
-Shows cumulative token counts per model for the current session, with no model call. **Token counts only, never dollar figures.**
-
-`/usage` sums every API call since session creation, including repeatedly sent history. The status-bar context percentage describes the latest request instead.
-
-Each model's line counts these kinds of token, because they are billed apart:
-
-| Figure | What it is |
-|---|---|
-| `input` | Prompt the provider counted fresh. |
-| `cache read` | Prompt the provider served from its prompt cache. Under a working cache this is most of the repeatedly sent history. Billed at the provider's cache rate, which on Anthropic's models is below the input rate. |
-| `cache write` | Prompt the provider wrote to its prompt cache. Billed at the provider's cache rate, which on Anthropic's models is above the input rate. |
-| `cache read or write` | Cached prompt a conversation logged by v0.145.0 recorded as one figure, without saying which of the two it was. |
-| `output` | What the model wrote. |
-| `total` | All of them. |
-
-A cache figure appears only when a provider reported one. Anthropic and Bedrock report a read and a write. An OpenAI-compatible server reports a read when it sends `prompt_tokens_details.cached_tokens`, as OpenAI does and some compatible servers do, and never a write.
-
-A fork copies the log of the conversation it was forked from. Its own `/usage` includes the calls in that copy. `/usage all` counts them once, under the conversation that made them. Deleting that conversation removes its calls from `/usage all`, the copies in its forks included, as deleting any conversation removes its own.
-
-The Web UI's usage window draws the `/usage all` figures, read from the daemon (`GET /api/usage`), so the two always agree. Sessions no list shows count too: a sub-agent's, a scheduled run's, a debate reviewer's.
-
-With no calls yet, it just says so.
-
-An argument widens it past this conversation:
+Token counts per model, with no model call. **Tokens only, never money.**
 
 | Command | Counts |
 |---|---|
-| `/usage all` | every conversation this daemon holds |
-| `/usage today` | everything since midnight, local time |
-| `/usage week` | the last 7 days |
-| `/usage month` | the last 30 days |
+| `/usage` | Every call in this conversation since it was created, repeatedly sent history included |
+| `/usage all` | Every conversation this daemon holds |
+| `/usage today` | Everything since midnight, local time |
+| `/usage week` | The last 7 days |
+| `/usage month` | The last 30 days |
 
-Archived conversations are counted: they are conversations that happened, and a total quietly leaving them out would be wrong in the direction nobody checks — the same reason a turn later undone still counts what it cost. The figures are read out of the conversations' own logs at the moment you ask, rather than kept as a running total somewhere else, so there is one place the truth lives. A log that cannot be read is named in the reply rather than skipped in silence.
+| Figure | Meaning |
+|---|---|
+| `input` | Prompt the provider counted fresh |
+| `cache read` | Prompt served from the provider's prompt cache. Most of the resent history under a working cache. Billed at the cache rate, below the input rate on Anthropic's models. |
+| `cache write` | Prompt written to the provider's prompt cache. Billed at the cache rate, above the input rate on Anthropic's models. |
+| `cache read or write` | Cached prompt a conversation logged by v0.145.0 recorded as one figure |
+| `output` | What the model wrote |
+| `total` | All of them |
+
+* The status bar's context percentage is the latest request, not a total.
+* A cache figure appears only when a provider reported one. Anthropic and Bedrock report reads and writes. An OpenAI-compatible server reports a read when it sends `prompt_tokens_details.cached_tokens`, and never a write.
+* Archived conversations count, and so does a turn later undone.
+* The Web UI's usage window draws the `/usage all` figures from `GET /api/usage`. Sub-agents, scheduled runs and debate reviewers count.
+
+<details>
+<summary>Details: forks, deletes, unreadable logs</summary>
+
+* A fork copies its parent's log. Its own `/usage` includes the copied calls. `/usage all` counts them once, under the conversation that made them.
+* Deleting a conversation removes its calls from `/usage all`, the copies in its forks included.
+* Figures are read from the conversations' own logs when you ask. A log that cannot be read is named in the reply.
+* With no calls yet, it says so.
+
+</details>
 
 ### `/export`
 
-`/export` writes this conversation to a Markdown file and reports the path. `/export <path>` chooses where; a directory means "in there, under the default name", which is what `/export ~/Desktop` means.
+Writes this conversation to a Markdown file and reports the path and line count.
 
-Written to a file rather than printed, because printing it would put a copy of the whole conversation inside the conversation — and the next request would carry it. Rendered from the conversation's own log rather than from a client's screen, so the two clients cannot produce different files from the same conversation, and an archived conversation exports as readily as an open one. An undone turn is not in the file, because it is not in the conversation.
+| Command | File |
+|---|---|
+| `/export` | `<workspace>/session-<last 8 characters of the id>.md` |
+| `/export <dir>` | `<dir>/session.md`, for an existing directory: `/export ~/Desktop` |
+| `/export <file>` | That file. Its directory must exist. An existing file is overwritten. |
 
-The file is written `0600`, like the session logs: it is the conversation in one piece, in a directory somebody chose. Tool output longer than 4000 characters is cut, and the file says where.
+* `~` is your home. A relative path resolves against this conversation's workspace.
+* A new file is written `0600`, like the session logs. An existing file is overwritten and keeps its own mode.
+* Rendered from the conversation's log, so both clients produce the same file and an archived conversation exports too.
+* An undone turn is not in the file.
+* Tool output over 4000 bytes is cut, and the file says where. A muse reasoning block is a folded `<details>` section.
+* Written to a file rather than printed, so the next request does not carry a copy of the conversation.
 
 ### `/mcps`
 
-`/mcps` lists every configured MCP server with whether it is connected and whether this conversation is using it. `/mcps off <server>` stops offering that server's tools here; `/mcps on <server>` puts them back.
+Which MCP servers this conversation uses. Saved with the conversation.
 
-Per conversation, like the permission switches and the effort: a server that is noisy or slow is noisy for the job in hand, and the only way to stop one before this was editing `config.json` and running `/reset-mcp` — which stops it for every conversation on the machine and needs a file edit.
+| Command | Effect |
+|---|---|
+| `/mcps` | Every configured server: connected or not, used here or not |
+| `/mcps off <server>` | Its tools are not offered to the next request here. The server stays connected for other conversations. |
+| `/mcps on <server>` | Offers its tools here again |
 
-Off hides that server's tools from the next request here. The server stays connected, because another conversation may be using it and reconnecting is the expensive part. A server added to the config later arrives on, which is what adding one means.
+* A server added to config.json later arrives on.
+* To stop a server for every conversation, remove it from config.json and run `/reset-mcp`.
+
+### `/context`
+
+What is in the request this conversation would send next, and what is not. No model call.
+
+| Command | Shows |
+|---|---|
+| `/context` | The next request: included assets, sizes and reasons. Conversation sources beyond twelve are grouped into a count. |
+| `/context all` or `/context excluded` | The same, plus excluded assets and reasons, and every conversation source |
+| `/context <id>` | A request already sent, by the manifest id in the turn log's `prompt_manifest`: inclusion reasons, exclusions, hashes, warnings, provider lowering |
+
+The report includes:
+
+* Included assets, sizes and inclusion reasons, and totals by category.
+* External content classified as data.
+* Cache-order warnings.
+* Tool schemas by built-in group and MCP server.
+* Conversation size, reserved answer space and the context-window limit.
+* Where the window figure came from: `context_window` in config.json, the server's report, or a guess from the model name with a hint to set `context_window`.
+* What the next reply actually gets, when the window shrinks it below the reserved space.
+
+* Only identities, sizes and reasons are printed. Asset bodies, project instructions and hook-injected content are not.
+* Token counts are character-based estimates. Korean and Japanese may use substantially more.
+
+<details>
+<summary>Details: Smart Agent assets, manifests</summary>
+
+Two assets exist only with [Smart Agent](#smart-agent) on:
+
+| Asset | What it says |
+|---|---|
+| `smart.verify_policy` | Whether this conversation runs commands without asking. With permissions skipped, the model is told to run the project's checks and report what they said. Otherwise, to finish the change and offer the command. Test-related tasks are excepted in both. |
+| `session.context_left` | Tokens left in the window, with separators, plus advice to read in ranges under 25 percent and to stop and describe the next step under 10 percent. Written only from usage the server reported. Last in the assembly order and the only turn-dynamic asset in the system block, so the cacheable prefix is unaffected. |
+
+* Each prompt asset has a stable ID, source, trust class, request position and inclusion condition.
+* With Smart Agent on, compaction names what its summary replaced: a skill body, a custom command's expansion, a spliced file and an instruction typed mid-turn all live in the conversation, so compaction removes them. The summary ends with a line listing them (up to six, then a count) and tells the model to load again what it still needs. The `compacted` event records the list under `replaced_assets`.
+* The turn log records `prompt_manifest`, `prompt_assets` and `prompt_untrusted`. Full manifests are kept in `~/.localcode/manifests/` under the trace's retention.
+* The same manifest ID on a different model family means the same prompt assembly was reused.
+
+</details>
+
+### `/llm-doctor`
+
+For a local muse or gemma behind vLLM or another OpenAI-compatible server: what the server reports about itself, four canaries, and what changed since a baseline. Other models: it says so and sends nothing.
+
+| Command | Effect |
+|---|---|
+| `/llm-doctor` | Runs the checks and lists differences from the baseline |
+| `/llm-doctor baseline` | Keeps the last run as this model's baseline |
+
+| Step | What it does |
+|---|---|
+| Server facts | `GET /v1/models` for the model id and `max_model_len`. On vLLM, `/version` and `/metrics`: version, KV cache dtype, preemptions, cache use, queue depth, requests finished by `stop` against `length`. A missing endpoint is reported as not offered. |
+| Reasoning placement | Whether the server put reasoning inside the answer as `<think>…</think>` rather than in `reasoning_content`. Canaries are judged with that block split off. A change against the baseline is reported only when both runs saw reasoning. |
+| Fingerprint | The answer's `system_fingerprint`, which on vLLM names the build and parallelism. Often the only server fact behind a gateway. |
+| Canaries | Four requests with known right answers: a structured tool call, a one-line code fix, an exact one-word reply, a count that must stop by itself. Each sent twice, judged pass, FAIL or inconclusive. |
+| Sampling | Muse: temperature 1.0, `top_p` 0.95, `top_k` 64, and `Reasoning strength: high` in the system prompt (its vLLM recipe). Gemma: temperature 0 with a seed. The report names the sampling used. |
+| Baseline | Later runs list what differs: server facts, fingerprint, each canary's verdict, and localcode's own version. |
+
+* Runs are kept in `~/.localcode/doctor/`, one file per model.
+* A failing canary's request is written beside them, for replay with `curl`. The printed `curl` line has a blank where the `api_key` and each [`headers`](#provider-headers) value go; they are never printed.
+
+<details>
+<summary>Details: inconclusive verdicts, what the report can claim</summary>
+
+* A canary whose whole token budget went to reasoning, in `reasoning_content` or in a `<think>` block, never produced an answer: inconclusive.
+* A canary that passed once and failed once: inconclusive.
+* An inconclusive verdict counts as neither pass nor failure against the baseline. A move into or out of inconclusive is still listed as a difference.
+* A baseline kept before reasoning placement was recorded says nothing about placement.
+* The report can say "the server reports different facts" and "the same request now gets a different answer". The cause is in the server's flags and logs, which a client cannot read, and the report does not claim one.
+* The first run is not made the baseline automatically: a run taken while the model misbehaves would make the next healthy one look like the change.
+
+</details>
+
+### The switches
+
+On/off commands, answered by the daemon, so the TUI and the Web UI share them. No argument flips the switch. Saved as the [Command reference](#command-reference) says.
+
+**Daemon-wide**, saved to config.json (the `--config` file, else `~/.localcode/config.json`):
+
+| Command | Setting | Default | What it does |
+|---|---|---|---|
+| `/smart-agent` | `smart_agent` | off | The work-order prompt, the enhanced tools (paged reads, `update_plan`, `ask_user`), the fallback chain, the trace, prompt cache markers and the guards. It delegates nothing. See [Smart Agent](#smart-agent). |
+| `/browser` | `browser` | off | The browser in the desktop window's browser panel, for the model. Off closes the browser and every tab. See [Browser](#browser). |
+| `/browser restore` | `browser_restore` | on | A restart opens each conversation's browser tabs again. See [Restoring after a restart](#restoring-after-a-restart). |
+| `/ssh` | `ssh` | off | SSH connections for the model, in the SSH panel. Off closes every connection. See [SSH](#ssh). |
+| `/ssh restore` | `ssh_restore` | on | A restart opens each conversation's SSH connections again |
+| `/powershell` | `powershell` | off | PowerShell terminals for the model, in the PowerShell panel. Windows only; elsewhere it saves and does nothing. Off closes every terminal. See [PowerShell](#powershell). |
+| `/rdp` | `rdp` | off | Remote desktops for the model, in the desktop window on Windows; elsewhere it saves and does nothing. Off closes every connection. See [Remote desktop](#remote-desktop). |
+| `/orchestrate` | `orchestrate` | off | The specialist roster, `Task`, `TaskBackground`, `TaskCollect`, the delegation policy and `Orchestrate`. The reply names the agents it can delegate to, or says there are none. See [Orchestration](#orchestration). |
+| `/auto-delegate` | `auto_delegate` (`enabled`) | off | Sends matching prompts to a cheaper agent. The reply names the target, or says no `auto_delegate` block is configured. See [Auto delegation](#auto-delegation). |
+| `/keep-going` | `keep_going` | on | Carry-on nudge for models whose ID contains `muse`. The reply says what it means for this conversation's model. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
+| `/fold-thinking` | `fold_thinking` | on | A muse model's reasoning as a labelled block that folds. See [What the transcript shows](#what-the-transcript-shows). |
+| `/thinking` | `show_thinking` | on | Whether clients draw the model's reasoning |
+| `/timestamps` | `show_timestamps` | off | A time beside each turn boundary in the Web UI |
+| `/repeat-limit` | `repeat_limit` | off | Steps in a row that only repeat earlier tool calls before a turn ends. `on` is 3; `<steps>` is 1 to 50; `off` or `0` never ends one; `default` is off. Bare, it reports the value. See [A model that repeats itself](#a-model-that-repeats-itself). |
+| `/auto-compact` | `auto_compact_enabled`, `auto_compact_percent` | on, 50 | Automatic compaction. A number from 10 to 95 sets the threshold and turns it on: `/auto-compact 70`. |
+| `/model-invocable` | `model_invocable` | off | Whether the model may run commands itself. Each command still needs its own opt-in. See [`/model-invocable`](#model-invocable). |
+
+**Per conversation**, saved with the conversation. config.json holds the defaults for a conversation that has not set its own. See [The four switches](#the-four-switches).
+
+| Command | Switch | Default key | Allows without asking |
+|---|---|---|---|
+| `/permission-skip-all` | `skip_all` | `skip_permissions` | Everything, the workspace boundary included |
+| `/permission-skip-tools` | `skip_tools` | `skip_tool_permissions` | Every tool prompt, but not a path that leaves the workspace |
+| `/read-outside` | `read_outside` | `read_outside_workspace` | Reading outside the workspace. `mem-clear` forgets approved directories. |
+| `/write-outside` | `write_outside` | `write_outside_workspace` | Writing outside the workspace. `mem-clear` forgets approved directories. |
+
+**Never saved:** `/debug-log` (off at every start; see [Debug log](#debug-log)) and [`/config`](#config).
+
+* Where a daemon-wide switch is saved: the `--config` file, or `~/.localcode/config.json`, the file "Always allow" writes to. A project's `.localcode/config.json` is never written, so a value set there wins again at the next start.
+* No config file to write (as in `localcode run`): the change applies with `(this run only: no config.json to save it in)`.
+* A write that fails: the change still applies, and the reply names the file and the error.
+* `/permission-skip-all on` says that shell commands and outside paths no longer ask. `deny` rules and the credential-file guards still apply.
+* A switch set to the value config.json already gave says so, and becomes this conversation's own setting.
+
+### Status, workspace and reload commands
+
+Daemon commands that report on the install or act on it.
+
+| Command | What it does |
+|---|---|
+| `/status` | Every configured MCP server with its state (connected, degraded, disconnected) and last error, then the skills, the custom commands, the profiles with the model each names, and the workspace |
+| `/debug` | One unstyled block for a bug report: version, platform and Go runtime, conversation, agent, model, effort and where it was set, workspace, config path, MCP servers configured and connected, skill and command counts |
+| `/workspace [<path>]` | Shows this conversation's directory, or moves it. Takes `~` and relative paths; refuses anything that is not an existing directory. The Web UI's workspace dialog uses the same resolver. Held while a turn runs. See [Switching the workspace directory](#switching-the-workspace-directory). |
+| `/update` | Installs the newest release and moves this daemon onto it. The new version takes the address, this one finishes what is running, and the next message goes to the new one. The desktop window reloads onto it and stays open. See [Checking for updates](#checking-for-updates). |
+| `/reset-mcp [server]` | Stops the MCP servers, re-reads their configuration from config.json, reconnects and swaps the tools. With a name: reconnects that server alone, with the configuration it is running, and leaves the others connected. |
+| `/reset-skills` | Reloads skills and custom commands from disk for the default workspace, and names every directory searched |
+
+<details>
+<summary>Details: /update and /reset-mcp edge cases</summary>
+
+* `/update` on a daemon reached over `--server`, where no handoff is possible, installs through the platform's installer or restarts instead. It then refuses while anything runs anywhere on that daemon, naming what it found.
+* The download is checked against the release's SHA-256 before it runs.
+* A packaged build, or a TUI attached to another machine's daemon, answers that it cannot install updates for itself.
+* `/reset-mcp`: a server removed from the file takes its tools with it; one added connects. The status indicator follows.
+* `/reset-mcp <server>`: the reply says whether it came up, and why not. A server whose retry failed has no tools until a retry succeeds. A call already running does not reconnect it.
+* A call running when `/reset-mcp` stops the servers fails and says to make the call again.
+* Only the form with no name reads an edited config.json.
+* A skill or command installed or edited mid-run applies after `/reset-skills`, and completes like any other.
+
+</details>
+
+### Other local commands
+
+Commands the TUI or the Web UI answers without the daemon. Listed with arguments and aliases in the [Command reference](#command-reference). These do not enter the conversation's log.
+
+| Command | TUI | Web UI |
+|---|---|---|
+| `/help` | Its own commands, then the daemon's with their arguments | Same, plus the keys and drag-and-drop |
+| `/version` | The daemon's version, from `GET /api/version`. Over `--server` this can differ from your local binary. | Same |
+| `/agent [<name>]` | Lists agents, or switches. **Tab** cycles. | Same. See [Switching agents with Tab](#switching-agents-with-tab). |
+| `/commands` | Custom commands from the seven commands directories | Same |
+| `/model` | Bare: a picker of agents and models in one list. An agent name switches agent; anything else is a profile for the daemon's `/model`. | Goes to the daemon's `/model` |
+| `/effort-set [<level>]` | Picker of this model's levels, or sets one. See [Effort](#effort). | The `effort:` control |
+| `/session [<id>]` | Picker of conversations, or switches. See [Switching sessions](#switching-sessions). | The left panel |
+| `/new` | Starts a conversation and switches to it | The New button |
+| `/rename <title>` | Names this conversation | The **rename** button on the card |
+| `/fork` | Copies this conversation into a new one and switches to it | The fork button |
+| `/delete` | Deletes this conversation for good, no confirmation. `/archive` is the reversible one. | The delete button, which asks |
+| `/archive` | Puts this conversation away; it keeps everything. See [Archiving a conversation](#archiving-a-conversation). | The archive button |
+| `/retrieve [<id>]` | Picker of archived conversations, or brings one back | The archive list |
+| `/tasks` | See [`/tasks`](#tasks) | The right panel |
+| `/exit`, `/quit`, `/q` | Leaves | Unknown command |
+| `exit`, `quit`, `:q` | Leaves, also during a turn. A bare `q` is an ordinary message. | `exit` and `:q` print a note when no turn runs (close the tab yourself); during a turn they go to the model as a message; `quit` is an ordinary message |
+
+* TUI aliases: `/agents` for `/agent`; `/models` and `/mo` for `/model`; `/sessions`, `/resume` and `/continue` for `/session`; `/clear-session` for `/new`; `/quit` and `/q` for `/exit`. `/help` lists one name per command.
+* Two commands that do start a model turn are not client commands: `/skill <path>` runs the file's body as a turn, and `/debate` books rounds of them.
 
 ### What the transcript shows
 
-Three switches, all daemon-wide and persisted, so the choice survives a restart and follows you to another browser. A preference kept in one browser is lost on the next machine, which is why none is per client.
+Three daemon-wide switches decide how reasoning and time are drawn, saved to config.json so every client and browser shows the same.
 
 | Command | Effect | Default |
 |---|---|---|
-| `/thinking [on\|off]` | Whether the clients paint the model's reasoning while it arrives | on |
-| `/fold-thinking [on\|off]` | Whether a Muse model's reasoning is a labelled block that folds when the answer starts | on |
+| `/thinking [on\|off]` | Whether clients draw the model's reasoning while it arrives | on |
+| `/fold-thinking [on\|off]` | Whether a muse model's reasoning is a labelled block that folds when the answer starts | on |
 | `/timestamps [on\|off]` | Whether a time is shown beside each turn boundary in the Web UI | off |
-
-`/thinking off` is about what the clients paint, not about what the model does or what is kept: turning it off hides reasoning rather than deleting anything. `/effort` is the one that changes how much reasoning there is. Turning it back on mid-turn shows the rest of the reasoning, because the switch is read where the text is painted rather than where it arrives.
-
-What each client draws:
 
 | Model | Web UI and desktop window | TUI |
 |---|---|---|
-| Model ID contains `muse`, `/fold-thinking` on | A block headed THINKING with its running time. The text shows under the header, held to six lines while it streams. When the answer starts, the block folds to one line: THOUGHT FOR 12s. Click the line to open it again. | A block headed "Thinking · 4s" with the last six lines of the reasoning. When the answer starts, it folds to "Thought for 12s". **Ctrl+O** opens every folded block and folds them again. |
-| Every other model, or `/fold-thinking` off | The reasoning in a muted block, open above the answer | A `thinking` state on the busy line, and nothing in the transcript |
+| Model ID contains `muse`, `/fold-thinking` on | A block headed THINKING with its running time, the text held to six lines while it streams. Folds to one line, THOUGHT FOR 12s, when the answer starts. Click the line to open it. | A block headed "Thinking · 4s" with the last six lines. Folds to "Thought for 12s". **Ctrl+O** opens every folded block, and folds them again. |
+| Every other model, or `/fold-thinking` off | The reasoning in a muted block, open above the answer | `thinking` on the busy line, nothing in the transcript |
 
-A Muse model reasons at length before every answer, often by restating the question first. Drawn open and unlabelled, that reasoning read as the start of the reply. The block keeps the two apart. It folds when its end arrives, when the answer's first text arrives, when the message ends, when a tool starts, when the next prompt arrives, or when the turn ends, whichever comes first. The time is the daemon's figure, from the block's first reasoning token to its end. A block that folds before its end arrives shows the client's own time since its first reasoning token. Ctrl+O's choice in the TUI lasts until the conversation is switched; a conversation opened in the TUI starts with its blocks folded.
+* `/thinking off` hides reasoning; it does not change what the model does or what is kept. [`/effort`](#effort) changes how much reasoning there is. Turned back on mid-turn, the rest of the reasoning shows.
+* The TUI shows no times on turn boundaries, so `/timestamps` does not affect it.
 
-A Muse model's reasoning block is written to the session log when it ends, whole, with its time, as one `thinking.block` event. A reload, a reconnect, or a conversation opened later draws each block folded where it was, and `/export` writes it as a folded `<details>` section. A block cut off by an error or a stop is kept as far as it got. The model is never sent a logged block: a history rebuilt from the log after a restart leaves it out, as the live history does. Other models' reasoning, and a Muse model's with `/fold-thinking` off, is broadcast only: a reload shows the answers without it.
+**Diffs.** A finished `edit` or `write_file` shows what it changed: removed lines (`- `) and added lines (`+ `), with one unchanged line around each change.
 
-The TUI shows no times on turn boundaries, so `/timestamps` does not affect the terminal.
-
-The time goes on the turn boundary rather than on every line. A transcript is read as a conversation, and a column of times down the side of one is noise until the question is "when did this happen" — which is the question the switch exists for.
-
-A finished `edit` or `write_file` shows what it changed, as removed lines (`- `) and added lines (`+ `), with one unchanged line around each change. The Web UI draws it in the tool's card, folded, up to 100 lines. The TUI draws up to 20 lines in the transcript, and says how many more there are.
-
-| Call | What is shown |
+| Call | Shown |
 |---|---|
-| `edit` | The replaced text and the new text, from the call's own arguments |
+| `edit` | The replaced text and the new text, from the call's arguments |
 | `write_file` that created a file | Every line, as added. Only under Smart Agent, whose result says the file was created. |
-| `write_file` that replaced a file | Since v0.184.0, the lines that changed. The file's old text is recorded beside the result, matched line by line against the new one, and a run of unchanged lines between two changes is shown as its count (`⋯ 12 unchanged lines`). The old text is recorded only for a file of text of at most 64 KiB, and either side over 400 lines shows no diff. It goes to the clients and the session log, never to the model. |
+| `write_file` that replaced a file | The changed lines. A run of unchanged lines between two changes shows as its count (`⋯ 12 unchanged lines`). Only for a text file of at most 64 KiB; either side over 400 lines shows no diff. |
 
-The TUI draws a diff row's control characters as escapes (`\x1b`, `\u202e`), as a permission prompt does, so a file's text never acts on the terminal. A carriage return that ends a line, a CRLF file's line end, is not drawn.
+| Limit | Web UI | TUI |
+|---|---|---|
+| Lines drawn | 100, in the tool's card, folded | 20 in the transcript, then how many more |
+
+<details>
+<summary>Details: when a block folds, what is logged, control characters</summary>
+
+* A muse block folds when its end arrives, the answer's first text arrives, the message ends, a tool starts, the next prompt arrives, or the turn ends, whichever is first.
+* The time is the daemon's, from the block's first reasoning token to its end. A block folded before its end arrives shows the client's own time since its first token.
+* TUI: **Ctrl+O**'s choice lasts until you switch conversation. A conversation opened in the TUI starts with its blocks folded.
+* A muse reasoning block is written to the log when it ends, whole, with its time, as one `thinking.block` event. A reload, a reconnect or a later visit draws each block folded where it was, and `/export` writes it as a folded `<details>` section.
+* A block cut off by an error or a stop is kept as far as it got.
+* The model is never sent a logged block. A history rebuilt from the log after a restart leaves it out.
+* Other models' reasoning, and a muse model's with `/fold-thinking` off, is broadcast only: a reload shows the answers without it.
+* A replaced file's old text is recorded beside the result for the diff. It goes to the clients and the log, never to the model.
+* The TUI draws a diff row's control characters as escapes (`\x1b`, `\u202e`), as a permission prompt does. A carriage return ending a line (a CRLF file) is not drawn.
+
+</details>
 
 ### Replies in the terminal
 
-The TUI draws the model's replies as markdown: CommonMark, with GitHub's tables, strikethrough, task lists and bare links. The drawing exists only on the screen. The reply is kept as the model wrote it, so `/export` and the session log hold the markdown.
+The TUI draws replies as markdown: CommonMark with GitHub's tables, strikethrough, task lists and bare links. Only the screen changes: `/export` and the log keep the markdown as written.
 
 | Written | Drawn |
 |---|---|
 | `# Heading` | Bold, without the `#` |
 | `**bold**`, `*italic*`, `~~struck~~` | Bold, italic, struck through. A style inside another keeps both. |
 | `` `code` `` | Green |
-| A fenced or indented code block | Two columns in from the margin, never reflowed. Keywords, strings, numbers and comments are tinted for Go, JavaScript and TypeScript, Python, shell and JSON. |
-| `- item`, `1. item`, `- [ ] task` | `•`, `1.`, `☐` and `☑`, with nested items under their parent |
+| A fenced or indented code block | Two columns in from the margin, never reflowed. Keywords, strings, numbers and comments tinted for Go, JavaScript and TypeScript, Python, shell and JSON. |
+| `- item`, `1. item`, `- [ ] task` | `•`, `1.`, `☐` and `☑`, nested items under their parent |
 | `> quote` | A faint bar at the left |
 | `[text](https://example.com)` | The text underlined, then the address in parentheses |
 | `![alt](address)` | `[alt]`, then the address |
-| A table | A box, its columns aligned as the delimiter row says and its cells wrapped to fit the window. A table whose columns cannot share the width is drawn one row at a time, a `header: value` line per cell. |
+| A table | A box with columns aligned as the delimiter row says and cells wrapped to fit. A table whose columns cannot share the width is drawn one row at a time, a `header: value` line per cell. |
 | `---` | A faint rule across the window |
 | HTML | Shown as written |
 | `$\rightarrow$` and other LaTeX symbols | The symbol (`→`). A formula with no plain-text form keeps its dollars. Code is left alone. |
 
-* Prose wraps to the window. A word wider than the window gets a line of its own and is not cut.
-* An indented line straight after a line of prose continues the paragraph, as CommonMark has it. Code keeps its lines in a fence, or after a blank line.
+* Prose wraps to the window. A word wider than the window gets its own line and is not cut.
+* An indented line straight after prose continues the paragraph, as in CommonMark. Code keeps its lines in a fence, or after a blank line.
 * A control character in a reply is dropped, so the terminal never obeys an escape sequence a model wrote.
+
+### Sampling: `temperature`, `top_p`, `top_k`
+
+Profile fields that set the sampling recipe. Leave one out to send nothing for it.
+
+```json
+{ "provider": "lmstudio", "model": "muse-glimmer-30b", "temperature": 1.0, "top_p": 0.95, "top_k": 64 }
+```
+
+| Setting | Values | OpenAI-compatible | Anthropic | Bedrock |
+|---|---|---|---|---|
+| `temperature` | Any number; `0` or unset sends nothing | `temperature` | `temperature` | Inference config |
+| `top_p` | Above 0, at most 1 | `top_p` | `top_p` | Inference config |
+| `top_k` | 0 or more; `0` is sent (no limit on vLLM) | `top_k`, a vLLM extension outside the OpenAI schema, sent only when set | `top_k` | `additionalModelRequestFields` |
+
+* All three are dropped while a Claude model is reasoning: the API decides sampling then and refuses a request that also sets it. One profile can carry a recipe and ask for reasoning.
+* `top_p` or `top_k` out of range stops the config load. `temperature` has no load-time bound and is passed as written.
+* muse's vLLM recipe is temperature 1.0, `top_p` 0.95, `top_k` 64.
 
 ### Where localcode may connect
 
-Permission rules answer "which tool, on which path". They say nothing about destinations, and a model with a shell can reach anything the machine can.
-
-`network.egress` bounds the half localcode can actually enforce: **its own** outbound connections — the model providers, remote MCP servers, the update check.
+`network.egress` limits **localcode's own** outbound connections: model providers, remote MCP servers, the update check. Permission rules say which tool on which path; this says which hosts.
 
 ```json
 {
@@ -1745,488 +2942,568 @@ Permission rules answer "which tool, on which path". They say nothing about dest
 }
 ```
 
-* A bare name matches that host exactly. `*.base` matches any sub-domain of `base` and `base` itself, and that is the only wildcard. A rule with a scheme or a port in it is refused when the config loads, rather than silently matching nothing.
-* Loopback is always allowed and needs no entry — a local model server is the case this project is built around, and the daemon talks to itself.
-* `enforced: false` leaves the list inert, so it can be written and read back before anything depends on it. Enforcing an empty list is refused: it would turn off every provider, which is not what turning it on means.
-* Global against project: unlike `permission` and `mcp_servers`, which merge entry by entry, a project config.json's `network` block replaces the global one entirely. A project carrying any `network` object discards the home directory's egress allow list, so a project can widen or switch off what the global file enforces.
-* A refused connection says which host and where to change it. "Not allowed" and "no route to host" are different problems, and one reported as the other is debugged for hours.
-* A request sent through a proxy is checked twice: its destination when the proxy is chosen, and the proxy's host when it is connected to. Both must be allowed. This applies to `HTTPS_PROXY`, and to the Windows proxy settings the update check follows. See [Proxies and networks that block GitHub](#proxies-and-networks-that-block-github).
-
-**What it does not cover**, stated plainly because a partial control described as a complete one is worse than none:
-
-| Not covered | Why, and what does bound it |
+| Rule | Behaviour |
 |---|---|
-| A shell command's own connections | `curl`, a package manager, a test suite that calls an API: a separate process with its own sockets. Nothing inside this program can stop those. Refusing to *run* commands whose names look networked would be theatre — a script, a different binary name, or a here-document defeats it in seconds. What bounds them is the permission prompt on `bash`, and below that the operating system: a firewall, a network namespace, or a proxy the child inherits. |
-| An MCP server started as a subprocess | Same reason: it is a child process. A *remote* MCP server is reached by localcode itself and is covered. |
-| The [browser](#browser)'s pages | Chrome or Edge is a child process and opens its own connections. What bounds it is a `deny` rule for `browser`: the browser sends no HTTP request to a URL it matches. WebSockets are not checked. The browser is off unless the setting is on. |
-| [SSH](#ssh) connections past the first hop | localcode applies `network.egress` to the first host it dials for SSH. The hops after a jump host are dialed by that host. A command run in an SSH terminal is a process on another machine. |
+| `host.example` | That host exactly |
+| `*.base` | Any sub-domain of `base`, and `base` itself. The only wildcard. |
+| A scheme or a port in a rule | Refused when the config loads |
+| Loopback | Always allowed, no entry needed |
+| `enforced: false` | The list is inert: write and read it back before relying on it |
+| `enforced: true` with an empty list | Refused: it would turn off every provider |
+| A proxy | Both the destination and the proxy host must be allowed. Applies to `HTTPS_PROXY`, and to the Windows proxy settings the update check follows. See [Proxies and networks that block GitHub](#proxies-and-networks-that-block-github). |
+| A refused connection | The error names the host and where to change the list |
+
+* A project config.json's `network` block replaces the global one entirely (unlike `permission` and `mcp_servers`, which merge entry by entry). A project with any `network` object discards the home egress list, so a project can widen or switch off what the global file enforces.
+
+**Not covered:**
+
+| Not covered | What does bound it |
+|---|---|
+| A shell command's own connections (`curl`, a package manager, a test suite) | The permission prompt on `bash`, then the operating system: a firewall, a network namespace, or a proxy the child inherits. A name-based block on commands would be defeated by a script or another binary name. |
+| An MCP server started as a subprocess | The same: it is a child process. A remote MCP server is covered. |
+| The [browser](#browser)'s pages | A `deny` rule for `browser`: the browser sends no HTTP request to a URL it matches. WebSockets are not checked. The browser is off unless switched on. |
+| [SSH](#ssh) hops past the first | `network.egress` applies to the first host localcode dials. Later hops are dialed by the jump host. A command in an SSH terminal runs on another machine. |
+| [Remote desktop](#remote-desktop) connections | Windows' own Remote Desktop client dials them, and `network.egress` is not applied. An `rdp_connect` deny rule bounds which computers the model may connect to. |
 
 ### What a session log holds, and who can read it
 
-A session's log is the conversation: every prompt, every reply, every tool result, and a Muse model's reasoning blocks while `fold_thinking` is on. Since v0.184.0 it also holds what a file held before a `write_file` replaced it, when that was text of at most 64 KiB, for the clients' diff. The model is not sent that text. Compaction adds one more — the summary is recorded in full so a restart can rebuild the model's history from it, which means a condensed copy of everything above it lives in a single event.
+A conversation's log is the whole conversation, readable only by your account, kept until you delete it.
 
-Logs are written `0600` in a `0700` directory under `~/.localcode/sessions`, so on a shared machine no other account can read them. Opening a store also narrows a directory and the `.jsonl` and `.meta.json` files already in it, because a directory keeps the mode it was created with and every conversation written before this was `0644` in a `0755` directory. Files the store does not write are left alone. Narrowing is best effort: a store that refused to open over a permission it could not change would be a worse answer than one whose modes are as they were.
-
-Retention is manual and deliberately so. Nothing is deleted on a timer — a conversation is yours until you remove it — and the ways to remove one are the delete button, `/delete` in the terminal, and deleting the files under `~/.localcode/sessions` directly. `/archive` is not deletion: it hides a conversation from the list and keeps everything.
-
-### `/llm-doctor`
-
-For a local muse or gemma behind vLLM or another OpenAI-compatible server. When the same model answered well yesterday and loops today, this is how a client finds out what changed on the server, and what it cannot find out.
-
-| Step | What it does |
+| Held | Detail |
 |---|---|
-| Server facts | `GET /v1/models` for the model id and `max_model_len`. On vLLM, `/version` and `/metrics` for the version, the KV cache dtype, preemptions, cache use, queue depth, and how many requests finished by `stop` against `length`. An endpoint that is not there is reported as not offered. |
-| Reasoning placement | Whether the server put the model's reasoning inside the answer as `<think>…</think>` rather than in `reasoning_content`. The canaries judge the answer with that block split off, an empty block included. A change against the baseline is reported only when both runs saw reasoning; a baseline kept before the placement was recorded says nothing about it. |
-| Fingerprint | The `system_fingerprint` on the answer itself, which on vLLM names the build and the parallelism it was started with. It arrives through the chat endpoint, so behind a gateway that routes nothing else it is often the only server fact there is. |
-| Canaries | Four fixed requests, each with a known right answer: a tool call that must come back structured, a one-line code fix, an exact one-word reply, and a count that must stop on its own. Each is sent twice and judged pass, FAIL, or inconclusive. |
-| Sampling | Muse is sent temperature 1.0, `top_p` 0.95 and `top_k` 64, with `Reasoning strength: high` in the system prompt, because that is what its own vLLM recipe asks for and it warns against greedy decoding. Gemma is sent temperature 0 with a seed. The report names the sampling it used. |
-| Baseline | `/llm-doctor baseline` keeps the last run as the reference for this model. Later runs list what differs: server facts, the fingerprint, each canary's verdict, and localcode's own version, so a change on the client side is named too. |
+| Every prompt, reply and tool result | As sent and received |
+| A muse model's reasoning blocks | While `fold_thinking` is on |
+| A replaced file's old text | For the clients' diff, when it was text of at most 64 KiB. Never sent to the model. |
+| A compaction summary | In full, so a restart can rebuild the model's history from it: a condensed copy of everything above it in one event |
 
-The command exists only for models whose name contains `muse` or `gemma`; on another model it says so and sends nothing. Runs are kept under `~/.localcode/doctor/`, one file per model, and a failing canary's request is written beside them so whoever runs the server can replay the same bytes with `curl`. When the profile carries an `api_key`, the printed `curl` line names the `Authorization` header with a blank where the key goes; the key itself is never printed. The headers in the provider's [`headers`](#provider-headers) block are named the same way, with a blank where each value goes.
-
-Two verdicts are withheld rather than guessed. A canary whose whole token budget went to reasoning, in `reasoning_content` or in a `<think>` block the server left in the answer, never produced an answer to judge, and a canary that passed on one of its two runs and failed on the other has measured a coin toss. Both are reported as inconclusive, and neither counts as a pass or a failure against the baseline. A verdict that moves into or out of inconclusive is still listed as a difference.
-
-What the report can say is "the server reports different facts than at the baseline" and "the same request now gets a different answer". The cause is in the server's startup flags and logs, which a client cannot read, and the report does not claim one. The first run is not made the baseline by itself: a run taken while the model is misbehaving would make the next healthy one look like the change.
-
-### `/context`
-
-Shows what is actually in the request this session would send next, and what is not, with no model call.
-
-Each prompt asset has a stable ID, source, trust class, request position, and inclusion condition. `/context` reports:
-
-* Included assets, sizes, and inclusion reasons
-* Totals by category
-* External content classified as data
-* Cache-order warnings
-* Tool schemas by built-in group and MCP server
-* Conversation size, reserved answer space, and context-window limit
-* Where the context-window figure came from: set by `context_window` in config.json, reported by the server, or guessed from the model name because the server did not report one. A guessed figure carries a hint to set `context_window` on the profile.
-* What the next reply actually gets, when the window shrinks it below the reserved answer space.
-
-`/context all` adds excluded assets and reasons. It lists individual conversation sources. The short form groups tool-result sources into a count after twelve entries.
-
-Only identities, sizes, and reasons are printed. Asset bodies, project instructions, and hook-injected content are not printed.
-
-Two assets exist only with [Smart Agent](#smart-agent) on, because both tell the model something the harness knows and it cannot see:
-
-| Asset | What it says |
+| Property | Value |
 |---|---|
-| `smart.verify_policy` | Whether this session runs commands without asking. With permissions skipped, the model is told to run the project's checks and report what they said. Otherwise it is told to finish the change and offer the command, since every run costs the person an approval mid-thought. Test-related tasks are excepted in both modes. |
-| `session.context_left` | How many tokens are left in the window, with separators, plus advice to read in ranges under 25 percent and to stop and describe the next step under 10 percent. Written only from usage the server actually reported, never from an estimate. Last in the assembly order, and the only turn-dynamic asset in the system block, so the cacheable prefix in front of it is unaffected. |
-
-When the model asks a question with `ask_user`, the turn keeps running and waits. In the TUI the question and its numbered options appear below the prompt box: press the number to answer, or type an answer in your own words and press enter. In the Web UI the question appears in the transcript and the next message you send answers it. An answer that fails to reach the daemon puts the question back, so the next message answers it again. It is not put back when the daemon says it is not waiting on the question; once the daemon says nobody is, the question's line says `(left unanswered)` in place of the invitation to reply, and the next message is an ordinary prompt. The model asks one question at a time, and a turn ends only after its question is resolved, so a new question or the end of a turn does the same to an older question still open. The TUI lets go of such a question at the end of a turn as well. The question is set at the size of the model's replies and follows the Reading text size, not the Interface one. Cancelling the turn cancels the question.
-
-With Smart Agent on, compaction also names what its summary replaced. A skill body, a custom command's expansion, a spliced file and an instruction typed mid-turn all live in the conversation rather than in the system prompt, so replacing the history removes them. The summary ends with a line listing them (up to six, then a count) and telling the model to load again anything it is still working from. The `compacted` event records the same list under `replaced_assets`.
-
-Token counts are character-based estimates. Korean and Japanese may use substantially more tokens than the estimate.
-
-The turn log records `prompt_manifest`, `prompt_assets`, and `prompt_untrusted`. Full records are stored in `~/.localcode/manifests/` with trace retention. `/context <id>` reads a past request's inclusion reasons, exclusions, hashes, warnings, and provider lowering. Bare `/context` describes the next request; `/context <id>` describes a recorded request.
-
-The same manifest ID on a different model family indicates reuse of the same prompt assembly.
-
-### The switches
-
-The following daemon commands work in both clients.
-
-**Daemon-wide**, saved to config.json:
-
-| Command | Setting | What it does |
-|---|---|---|
-| `/smart-agent` | `smart_agent` | The work-order prompt, the enhanced tools (paged reads, `update_plan`, `ask_user`), the fallback chain, the trace, the prompt cache markers and the guards. It delegates nothing. See [Smart Agent](#smart-agent). |
-| `/browser` | `browser` | The web browser shown in the desktop window's browser panel, for the model to work in. See [Browser](#browser). |
-| `/browser restore` | `browser_restore` | Whether a restart opens each conversation's browser tabs again. See [Restoring after a restart](#restoring-after-a-restart). |
-| `/ssh` | `ssh` | SSH connections for the model to work in, shown in the SSH panel. Off closes every connection. See [SSH](#ssh). |
-| `/ssh restore` | `ssh_restore` | Whether a restart opens each conversation's SSH connections again. See [Restoring after a restart](#restoring-after-a-restart). |
-| `/powershell` | `powershell` | PowerShell terminals on this computer for the model to work in, shown in the PowerShell panel. Windows only. Off closes every PowerShell terminal. See [PowerShell](#powershell). |
-| `/rdp` | `rdp` | Remote desktops for the model to work in, shown in the remote desktop panel of the desktop window on Windows. Off closes every connection. See [Remote desktop](#remote-desktop). |
-| `/orchestrate` | `orchestrate` | Delegation: the specialist roster, `Task`, the background pair, the delegation policy and the Orchestrate tool. Reports the agents it can delegate to, or says why there are none. See [Orchestration](#orchestration). |
-| `/auto-delegate` | `auto_delegate` | Sends matching prompts to a cheaper agent. See [Auto delegation](#auto-delegation). |
-| `/keep-going` | `keep_going` | Automatic Muse-model continuation. See [A model that stops mid-task](#a-model-that-stops-mid-task). Also on the settings Behavior tab. |
-| `/fold-thinking` | `fold_thinking` | A Muse model's reasoning as a labelled block that folds when the answer starts. See [What the transcript shows](#what-the-transcript-shows). Also on the settings Behavior tab. |
-| `/thinking` | `show_thinking` | Whether the clients paint the model's reasoning. See [What the transcript shows](#what-the-transcript-shows). |
-| `/timestamps` | `show_timestamps` | A time beside each turn boundary in the Web UI. See [What the transcript shows](#what-the-transcript-shows). |
-| `/repeat-limit` | `repeat_limit` | How many steps that only repeat earlier tool calls end a turn. Off by default. See [A model that repeats itself](#a-model-that-repeats-itself). Also on the settings Behavior tab. |
-| `/auto-compact` | `auto_compact_enabled`, `auto_compact_percent` | Auto-compaction. A number sets the threshold and turns it on: `/auto-compact 70` compacts past 70% of the context window. The default threshold is 50%. |
-| `/model-invocable` | `model_invocable` | Whether the model may run commands itself. Off unless set; each command still needs its own opt-in. See [/model-invocable](#model-invocable). |
-
-**Per conversation**, saved with the session. config.json holds their defaults. See [The four switches](#the-four-switches):
-
-| Command | Switch | What it allows without asking |
-|---|---|---|
-| `/permission-skip-all` | `skip_all` | Everything, the workspace boundary included. |
-| `/permission-skip-tools` | `skip_tools` | Every tool prompt, and not a path that leaves the workspace. |
-| `/read-outside` | `read_outside` | Reading outside the workspace. `mem-clear` forgets approved directories. |
-| `/write-outside` | `write_outside` | Writing outside the workspace. `mem-clear` forgets approved directories. |
-
-Two more commands book work for later. See [Scheduled tasks](#scheduled-tasks):
-
-| Command | What it does |
-|---|---|
-| `/schedule` | `/schedule <when> <what to do>` books a prompt; `/schedule cancel <id>` removes one. A repeating time works too, with `--times`, `--until` and `--keep` after the request. |
-| `/show-scheduled-task` | Lists this conversation's booked tasks. |
-
-Toggle commands accept no argument to invert the current value, or `on` and `off` to set it explicitly.
-
-Dedicated daemon-wide commands save to config.json. Per-conversation commands save with the session. `/config` changes apply only to the running daemon. If persistence fails, the runtime change still applies and the response reports the failure.
-
-Replies report inactive configurations, such as orchestration without profiles for the specialists or auto-delegation without a configured target. `/permission-skip-all on` warns that shell commands and external paths no longer prompt. Explicit `deny` rules still apply.
-
-`/config` still works and still lists all four settings including `auto_compact`.
-
-Three daemon commands report on the running install rather than changing it:
-
-| Command | What it does |
-|---|---|
-| `/status` | What is attached to this daemon: every configured MCP server with whether it is connected, degraded or disconnected and the last error when there is one, then the skills, the custom commands, the profiles with the model each names, and the workspace. The MCP half is the reason it exists — a server that fails to connect used to say so only in the Web UI's indicator, so a terminal had no way to see that one was down, let alone why. |
-| `/debug` | One plain block naming what this build is, to paste into a bug report: version, platform and Go runtime, session, agent, model, effort and where it was set, workspace, config path, how many MCP servers are configured and how many connected, and the skill and command counts. Deliberately unstyled, because the whole use of it is being copied somewhere else. |
-| `/workspace` | The directory this conversation works in. `/workspace <path>` moves it, taking `~` and relative paths, and refuses anything that is not an existing directory. The Web UI's workspace button does the same thing through the same resolver; before this command there was no way at all to move a conversation from the terminal. Held while a turn is running, for the reason `/clear` and `/rewind` are: a relative path resolved either side of the move would land in a different project. |
-
-Four more daemon commands act on the running install:
-
-| Command | What it does |
-|---|---|
-| `/update` | Installs the newest release and moves this daemon onto it without restarting what you are looking at: the new version takes the address, this one finishes whatever is running, and the next message goes to the new one. In the desktop window the page reloads onto the new version and the window stays open. See [Handing over](#handing-over). Where a handoff is not available, a daemon reached over `--server`, it installs through the platform's installer or restarts instead, and refuses while anything is running anywhere on this daemon, naming what it found. The download is checked against the release's SHA-256 before it is run. |
-| `/llm-doctor` | For a muse or gemma on an OpenAI-compatible server: what the server reports about itself, four canaries sent twice, and what differs from the baseline kept with `/llm-doctor baseline`. See [`/llm-doctor`](#llm-doctor). |
-| `/reset-mcp [server]` | Stops the MCP servers, re-reads their configuration from config.json, reconnects, and swaps the tools. A server removed from the file takes its tools with it; one added while the daemon runs connects. The status indicator follows. With a server's name, reconnects that server alone with the configuration it is running, lists its tools again and replaces them, and leaves the other servers connected. The reply says whether it came up, and why not. A server whose retry failed has no tools until a retry succeeds, and a call that was already running does not reconnect it on its own. A call running when `/reset-mcp` stops the servers fails, and says to make the call again. An edited config.json is read only by the form with no name. |
-| `/reset-skills` | Reloads skills and custom commands from disk, against the live workspace. A skill or command installed or edited mid-run applies immediately, and the name completes like any other. |
-
-### Other local commands
-
-These commands are recognized by the client or the daemon rather than sent to the model as ordinary text. Most start no model turn, but two do: `/skill <path>` runs the file's body as a turn, and `/debate` books rounds of them. Client-only commands do not enter the event log.
-
-| Command | Effect |
-|---|---|
-| `/help` | Lists available commands instantly, no model call |
-| `/version` | Shows the version of the **daemon** you are attached to, from `GET /api/version`. With `--server` against a remote daemon this is that daemon's version, which can differ from your local binary. |
-| `/agent` | Lists registered agents; `/agent <name>` switches. See [Switching agents](#switching-agents-with-tab). |
-| `/model` | Which model answers, apart from which agent does. Bare, it reports the model in force and every profile this config can reach. `/model <profile>` points this conversation at that profile's model and keeps the agent — its prompt, its tools, its permissions — so answering on a bigger model no longer means writing a second agent that is the first one with another profile. `/model <agent>` still switches agent, which is what the command always did. `default` goes back to the agent's own. **TUI:** bare opens a picker with agents and models in one list. The choice is kept per agent, survives a fork, and both clients follow it. |
-| `/session` | **TUI.** Opens a list of conversations to switch to. `/session <id>` switches directly. The Web UI has the left panel instead. See [Switching sessions](#switching-sessions). |
-| `/skill` | Lists registered skills; `/skill <path>` runs a skill file for this turn without installing it. See [Running a skill](#running-a-skill). |
-| `/commands` | Lists the custom commands registered from the six commands directories under the project and the home directory (`commands/*.md`, or `command/*.md`). See [Custom commands](#custom-commands). |
-| `/tasks` | **TUI.** Lists background tasks in this session. The Web UI has the right panel instead. See [`/tasks`](#tasks). |
-| `/smart-agent` | Toggles the Smart Agent bundle and saves the choice. `/smart-agent on\|off` sets it outright. Answered by the daemon, so both clients have it. See [The switches](#the-switches). |
-| `/auto-delegate` | Toggles auto-delegation the same way. |
-| `/browser` | Toggles the browser the same way. Off closes the browser and every tab in it. See [Browser](#browser). |
-| `/ssh` | Toggles SSH the same way. Off closes every SSH connection. See [SSH](#ssh). |
-| `/powershell` | Toggles PowerShell the same way. Off closes every PowerShell terminal. Windows only. See [PowerShell](#powershell). |
-| `/permission-skip-all` | Allows every prompt in this conversation, the workspace boundary included. |
-| `/permission-skip-tools` | Allows every tool prompt in this conversation, and still asks before a path leaves the workspace. |
-| `/read-outside` | Reading outside the workspace: `on`, `off`, or `mem-clear` to forget the directories approved at a prompt. See [Leaving the project](#leaving-the-project). |
-| `/write-outside` | Writing outside the workspace, the same three arguments. |
-| `/schedule` | Books a prompt for later: `/schedule <when> <what to do>`. Runs only while localcode is running. See [Scheduled tasks](#scheduled-tasks). |
-| `/show-scheduled-task` | Lists the prompts booked for later in this conversation. |
-| `/debate` | `/debate <reviewer>[,<reviewer>] [rounds] <task>`. Author and reviewer iterations. Also available through natural language or the **debate** button. See [Debate](#debate). |
-| `/repeat-limit` | `/repeat-limit [on\|off\|<steps>]`. How many nothing-new steps end a turn; `on` is 3, `off` (the default) never ends one for it. Bare, reports the ceiling. See [A model that repeats itself](#a-model-that-repeats-itself). |
-| `/debug-log` | Daemon-wide and never saved: toggles writing every model request and response to a file per prompt, with every conversation writing into its own workspace. Off at every start. See [Debug log](#debug-log). |
-| `/effort` | `/effort [off\|low\|medium\|high\|xhigh]`. Conversation reasoning level, kept per model. `default` restores the profile setting. See [Effort](#effort). |
-| `/redo` | Puts back the turn `/rewind` just undid, files included. See [`/redo`](#redo). |
-| `/effort-set` | **TUI.** Lists the levels the current model tells apart and takes a choice. `/effort-set <level>` sets one directly. The Web UI has the `effort:` control instead. See [Effort](#effort). |
-| `/new` | **TUI.** Starts a conversation and switches to it. The Web UI has its New button. |
-| `/rename` | **TUI.** `/rename <title>` names this conversation. The Web UI has the **rename** button on the session card. |
-| `/fork` | **TUI.** Copies this conversation into a new one holding everything so far, and switches to the copy. The Web UI has the fork button. |
-| `/delete` | **TUI.** Deletes this conversation for good. No confirmation step: `/archive` is the reversible one and sits beside it. See [Archiving a conversation](#archiving-a-conversation). |
-| `/archive` | **TUI.** Puts the conversation you are in away; it keeps everything. See [Archiving a conversation](#archiving-a-conversation). |
-| `/retrieve` | **TUI.** Brings an archived conversation back; `/retrieve <id>` takes one directly. See [Archiving a conversation](#archiving-a-conversation). |
-| `/exit`, `/quit`, `/q` | **TUI.** Leaves, same as `exit`. |
-| `exit`, `quit`, `:q` | Quits the TUI, same as Ctrl+C on an empty prompt. A bare `q` is an ordinary message: one letter is too easily something you meant to say, and `/q` covers the habit. In the Web UI, `exit` and `:q` only print a note, since a browser cannot quit the program. Close the tab yourself. `quit` there is an ordinary message to the model. |
-
-Seven of those names are aliases for commands that already existed, kept because they are the words people arrive typing: `/agents` for `/agent`, `/models` and `/mo` for `/model`, `/sessions`, `/resume` and `/continue` for `/session`, and `/clear-session` for `/new`. They do not appear in `/help`, which lists one name per command.
+| Location | `~/.localcode/sessions/<id>.jsonl` and `<id>.meta.json` |
+| Modes | Files `0600`, directory `0700`. Opening the store narrows an existing directory and its `.jsonl` and `.meta.json` files to these, best effort. Files the store does not write are left alone. |
+| Retention | Manual. Nothing is deleted on a timer, except a repeating schedule's run transcripts past its `--keep` (default 10). See [Repeating tasks](#repeating-tasks). |
+| Removing one | The delete button, `/delete` in the TUI, or deleting the files under `~/.localcode/sessions` |
+| `/archive` | Not deletion: hides the conversation from the list and keeps everything |
 
 ## Part 5. Sessions
 
-Sessions retain conversations across client and daemon restarts. Archive to hide a session without deleting it. Delete permanently removes the session and its descendants.
+A session is one conversation. It is kept on disk, shared by every client on the daemon, and restored after a client or daemon restart. Archive a session to put it away without deleting it. Delete removes it and every background task under it, for good.
 
 ### Switching sessions
 
-Sessions persist as append-only event logs. Reopening a client or restarting the daemon restores the conversation.
+Every client resumes any session on the daemon from its own event log.
 
-* **TUI**: at startup, if any session exists, the terminal lists them with session ID, agent, and the time of the last activity (creation time for a session with none). Enter a number to resume, or `n` or an empty line to start fresh. From the same screen, `d<number>` such as `d1` deletes one session and reshows the list, and `da` deletes every session after you type `yes` to confirm.
-* **TUI, once running**: `/session` opens the same choice without restarting. Arrow keys move, Enter switches, Esc cancels. Switching clears the screen and replays the chosen conversation from its own log; the prompt recall history goes with it, since it belonged to the conversation you left.
-* **Web UI**: click a session in the left panel. The transcript and workspace switch together. See [Left panel: sessions](#left-panel-sessions).
+| Client | How |
+|---|---|
+| Web UI and desktop window | Click a card in the session panel. The transcript, agent, workspace and status bar switch together. See [Left panel: sessions](#left-panel-sessions). |
+| TUI, at startup | A numbered list of sessions appears when any exist. Type a number to resume one. |
+| TUI, while running | `/session` opens a picker. |
 
-`GET /api/sessions` returns the same list. Background tasks are `visible:false` and do not appear there. Use `GET /api/sessions/{id}/tasks` for those.
+| TUI startup list: type | Effect |
+|---|---|
+| A number | Resumes that session |
+| `n`, or an empty line | Starts a new session |
+| `d<number>`, such as `d1` | Deletes that session and shows the list again |
+| `da` | Deletes every session, archived ones included, after you type `yes` |
+| Anything else | Starts a new session |
+
+| TUI `/session` picker: key | Effect |
+|---|---|
+| **Up**, **Down** (or **Ctrl+P**, **Ctrl+N**), **PgUp**, **PgDn**, **Home**, **End** | Move |
+| Typing | Narrows the list |
+| **Enter** | Switches to the selected session |
+| **Ctrl+D** twice | Deletes the selected session. The first press marks the row. |
+| **Esc** | Unmarks a row, then clears the filter, then closes the picker |
+
+<details>
+<summary>Details: what the list shows, what a switch replays, the API</summary>
+
+* The startup list shows each session's ID, agent, and the time of its last activity (its creation time when it has none). Archived sessions and background tasks are not listed.
+* Switching in the TUI clears the screen and replays the chosen conversation from its own log. The prompt recall history switches with it.
+* `GET /api/sessions` returns the same list. Background tasks are `visible:false` and are not in it. `GET /api/sessions/{id}/tasks` lists them.
+
+</details>
 
 ### Archiving a conversation
 
-Archiving removes a conversation from the active list without deleting its contents. Retrieve it to resume work.
+Archiving takes a conversation out of the session list and keeps everything in it. Retrieve it to work in it again.
 
 | Where | Archive | Retrieve |
 |---|---|---|
-| Web UI | The `archive` button on the card, or drag the card onto the Archive header at the bottom of the panel | Open the Archive section and press `retrieve` |
-| TUI | `/archive` puts the conversation you are in away | `/retrieve` offers a picker of the archived ones; `/retrieve <id>` takes one directly |
+| Web UI | **archive** on the card, or drag the card onto **Archive** at the bottom of the session panel | Open **Archive** and press **retrieve** |
+| TUI | `/archive` puts away the conversation you are in | `/retrieve` opens a picker of archived conversations. `/retrieve <id>` takes one directly. |
 | API | `POST /api/sessions/{id}/archive` | `POST /api/sessions/{id}/retrieve` |
 
-The Archive count refreshes on initial load and after every archive or retrieval, including changes from other clients.
-
-`GET /api/sessions?archived=1` returns archived sessions in the same row format as the active-session endpoint.
+Archiving never stops running work. It is refused while work is going on: see [When archiving is refused](#when-archiving-is-refused).
 
 #### What archiving keeps
 
-Archiving preserves the title, workspace, permissions, effort, list rank, and event log. `GET /api/sessions/{id}` and its event stream remain readable.
+| Kept | Closed or released |
+|---|---|
+| Title, workspace, permissions, effort, list position | Browser tabs of the conversation and of its background tasks. None opens while it is archived, and retrieval starts with none. |
+| Group membership. The session shows in no group while archived, and retrieval puts it back in its group. | SSH connections, PowerShell terminals and remote desktop connections of the conversation and its background tasks |
+| The event log, and the logs of its background tasks and scheduled runs | The model history held in memory. Retrieval rebuilds it from the log. |
+| Background task results not yet collected | |
 
-Group membership is kept too, though an archived session shows in no group while it is away — it is not in the panel. Retrieving it puts it back where it was.
+`GET /api/sessions/{id}` and the session's event stream stay readable. A `#<name>` reference can still read it.
 
-SSH connections are not kept either. Archiving or deleting a conversation closes its SSH connections. See [SSH](#ssh).
-
-Browser tabs are not kept on the shelf. Archiving closes the conversation's tabs, and those of its background tasks, the browser panel opens none while it is archived, and retrieving it starts with none, as a new conversation does. Deleting a conversation closes its tabs too.
-
-The log continues accepting completion and missed-schedule events. Archived sessions cannot start new work.
-
-An archived conversation's event log stays on disk, and so do the logs of the background tasks and scheduled runs that happened inside it. The daemon reads none of them at startup and replays none of them into memory; the session list is built from the metadata file beside each log. The first request that needs the events reads them, which is normally the retrieval. On a home with 5 active and 100 archived conversations of 3,000 events each with two background tasks apiece, this is the difference between a daemon that answers in 2.9s holding 1.8 GB and one that answers in 0.18s holding 109 MB.
-
-Work booked for later is not rebuilt at startup either, for the same reason. On a running daemon an archived conversation's bookings stay armed, and one whose moment arrives is marked `missed` then, as it always was. After a restart there is nothing armed: retrieval rebuilds the rows and marks anything whose moment passed on the shelf as `missed` at that point, giving the archiving as the reason. A conversation that is never retrieved gets no row.
-
-#### What it refuses, and with what
+#### While it is archived
 
 | Request | Answer |
 |---|---|
 | Send a message | 403 |
 | Start a background task | 403 |
 | Book a scheduled prompt | 403 |
-| A booking made before it was archived | Never runs. It is marked `missed`: at its own moment if the daemon has not restarted since, and otherwise when the conversation is retrieved |
 | Switch its agent | 403 |
 | Upload a file to it | 403 |
+| Open a browser tab, SSH connection, PowerShell terminal or remote desktop connection in it | 403 |
 | Name it in a reorder | 400 |
-| Set its group | 400 (the group it had is kept and comes back with it) |
-
-Archived-session work requests return 403. Clients reserve 409 for a running turn and would otherwise queue a request that cannot run.
+| Set its group | 400. The group it had is kept and comes back with it. |
+| A prompt booked before it was archived | Never runs. It is marked `missed`: at its own moment if the daemon has not restarted since, and otherwise when the conversation is retrieved. Retrieval does not run it late. |
 
 #### When archiving is refused
 
-| Going on in it | What happens |
+| Going on in it | Answer |
 |---|---|
-| A turn | 409. Answer or cancel it first, including a permission prompt it may be waiting on. |
+| A turn, including one waiting on a permission prompt | 409. Answer or cancel it first. |
 | A background task | 409, naming the tasks. Wait for them or cancel them. |
-| A scheduled run | 409, naming the entries. |
+| A scheduled run | 409, naming the entries |
 
-Archiving does not cancel active work. Finish or cancel it before archiving.
+<details>
+<summary>Details: startup, bookings after a restart, order, races, delete all</summary>
 
-A scheduled run that starts between the active-work check and the archive flag may finish in the archived conversation. Its results remain in the log.
+* **Startup.** The daemon does not read or replay an archived conversation's log, or the logs of its background tasks and scheduled runs. The session list is built from the metadata file beside each log. The first request that needs the events reads them, which is normally the retrieval.
+* **Bookings.** On a running daemon an archived conversation's bookings stay armed, and one whose moment arrives is marked `missed` then. After a restart nothing of it is armed. Retrieval rebuilds the rows and marks a booking whose moment passed while archived as `missed`, giving the archiving as the reason. A conversation that is never retrieved gets no row.
+* **Race.** A scheduled run that starts between the active-work check and the archive flag may finish in the archived conversation. Its results stay in the log.
+* **Order.** Retrieval restores the previous relative position. Reordering while it is archived may change the exact position.
+* **Background task sessions** cannot be archived on their own. They go with the conversation that started them.
+* **Restart.** An archived conversation stays archived. A session file with no archive flag, written before archiving existed, loads as active.
+* **Delete all sessions** removes archived conversations too. Its confirmation says so, in both clients.
+* **The Archive count** in the Web UI is read on load and after every archive or retrieval, made from any client.
+* **403, not 409.** Clients read 409 as "a turn is running" and would queue the request. 403 says it cannot run at all.
+* `GET /api/sessions?archived=1` returns archived sessions in the same row format as the active list.
 
-#### The other edges
-
-| Detail | Behavior |
-|---|---|
-| Order | Retrieval restores the previous relative rank. Reordering while archived may change the exact position. |
-| Future scheduled prompt | Never runs. Marked `missed` at its own moment while the daemon that armed it is still up, and otherwise at retrieval. Retrieval does not run it late. |
-| Background task sessions | Cannot be archived independently. They go on the shelf with the conversation: their logs are not read at startup and their bookings are not rebuilt until it is retrieved. |
-| Restart | Archived stays archived. A session file written before this feature existed has no flag and loads as active. |
-| Memory | Archiving releases in-memory conversation history. Retrieval reloads the log. Uncollected task results remain available. |
-| Delete all sessions | Removes archived conversations too. The confirmation says so. |
+</details>
 
 ### Referring to another conversation with `#<name>`
 
-Use `#<name>` to refer to another conversation on the same daemon. The model receives its identity and may read it with `session_read`.
+Write `#<name>` in a message to point the model at another conversation on the same daemon. The model reads it with `session_read`.
 
 ```
 #S2 has the final report. Check it against the file in this workspace.
 ```
 
-Reference forms:
-
 | Form | Matches |
 |---|---|
-| `#S2` | a session id, or a title with no spaces |
-| `#"the parser rewrite"` | any title |
+| `#S2` | A session ID, or a title with no spaces |
+| `#"the parser rewrite"` | Any title |
 
-Resolution order: exact ID, exact title, then unique title prefix. Ambiguous matches are listed for the user to choose.
+| Rule | Behavior |
+|---|---|
+| Resolution order | Exact ID, exact title, then a unique title prefix. Ambiguous matches are listed for you to choose. |
+| What the model gets | The session's identity, its workspace and instructions for `session_read`. Not its transcript. |
+| Per message | At most five references. Extra ones are counted in a notice. |
+| Archived conversations | Readable |
+| Completion | **Right arrow** completes a `#` name from the active and archived conversations, this one excluded. It replaces only the word at the cursor. |
 
-A reference adds the session identity, workspace, and `session_read` instructions, not its transcript. The model may read it as a tool result. Referenced transcript text is data: nested `#` references do not resolve and slash commands do not execute.
+<details>
+<summary>Details: what is ignored, refused or treated as data</summary>
 
-Reference limits:
+* Unmatched, ambiguous and self-references produce a notice and do not block the turn.
+* Numeric issue references such as `#42`, and Markdown `# ` headings, are ignored.
+* A reference to another project names both workspaces and warns that its paths belong to the referenced project.
+* Background sessions cannot be referenced. Use `/tasks` (TUI only).
+* A referenced transcript is data: `#` references inside it do not resolve and slash commands inside it do not run. The model reads it as a tool result.
+* Delegated prompts do not resolve references, and sub-agents do not get `session_read`.
+* Auto-delegation skips a prompt that contains a session reference.
 
-* Unmatched, ambiguous, and self-references produce a notice without blocking the turn. Numeric issue references such as `#42` and Markdown `# ` headings are ignored.
-* Archived conversations remain readable.
-* Cross-project references identify both workspaces and warn that paths belong to the referenced project.
-* Maximum five references per message. Additional references are counted in a notice.
-* Background sessions cannot be referenced; use `/tasks` (TUI-only).
-* Delegated prompts do not resolve references, and sub-agents do not receive `session_read`.
-* Auto-delegation skips prompts containing session references.
-* Right-arrow completion includes active and archived conversations and replaces only the word at the cursor.
+</details>
 
 ### Renaming and deleting sessions
 
-Sessions are identified and resumed by ID, so a `title` is purely for display.
+A title is for display only. Sessions are found and resumed by ID.
 
-| Action | API | Also available from |
-|---|---|---|
-| Rename | `POST /api/sessions/{id}/rename` with `{"title": "..."}` | The rename button on the session card in the Web UI left panel, or `/rename <title>` in the TUI for the current conversation |
-| Delete one | `DELETE /api/sessions/{id}` | The delete button per session in the Web UI, `/delete` in the TUI for the current conversation, or `d<number>` in the TUI startup picker |
-| Delete all | `DELETE /api/sessions` | The delete all button in the Web UI, or `da` in the TUI startup picker |
+| To | Web UI | TUI | API |
+|---|---|---|---|
+| Rename | **rename** on the card | `/rename <title>`, for the current conversation | `POST /api/sessions/{id}/rename` with `{"title": "..."}` |
+| Delete one | **delete** on the card. Asks first. | `/delete`, for the current conversation, with no confirmation. `d<number>` in the startup list. | `DELETE /api/sessions/{id}` |
+| Delete all | **delete all sessions** under the list. Asks first. | `da` in the startup list, then `yes` | `DELETE /api/sessions` |
 
-* Rename records `session.renamed`.
-* Delete permanently removes JSONL and metadata files.
+Delete removes the session's JSONL log and metadata files for good, and those of every background task under it. `/archive` is the reversible alternative.
+
+<details>
+<summary>Details: what a delete waits for and refuses</summary>
+
+* Rename records a `session.renamed` event. An empty title clears it, and the card shows the session ID.
 * Delete returns 409 when the target has an active turn.
-* Deleting a parent stops all descendants, waits for them to finish stopping, and removes their logs and metadata.
-* A stopped task returns a stopped outcome, not an empty answer.
-* New delegation is refused once deletion begins. Delegation already admitted is included in deletion.
+* Deleting a parent stops every descendant, waits for them to finish stopping, and removes their logs and metadata. A stopped task returns a stopped outcome, not an empty answer.
+* New delegation is refused once deletion begins. Delegation already admitted is included in the deletion.
+* Deleting a conversation closes its browser tabs, SSH connections, PowerShell terminals and remote desktop connections.
+* Files dropped into the conversation stay in `~/.localcode/uploads/<session id>/`. A delete does not remove them.
 * Delete all returns 409 without deleting anything if any session has an active turn. Running background work is stopped first.
-* While delete all runs, new turns, sessions, and forks return 409. Already admitted operations are awaited and included. Fork admission covers source-history reads as well as creation.
+* While delete all runs, new turns, sessions and forks return 409. Operations already admitted are awaited and included. Fork admission covers reading the source history as well as creating the copy.
+
+</details>
 
 ### Context window management
 
-Provider token usage is recorded as a `usage` event at turn end. Bedrock, Anthropic, and OpenAI-compatible servers with `stream_options.include_usage` supply these values.
+Automatic compaction replaces the model's history with one summary once the conversation fills half the model's context window. `/compact` does the same at any time. The status bar shows how full the window is.
 
-The event includes input and output tokens, the cached prompt and its split into cache read and cache write, context limit, percentage used, and tokens per second. The context limit uses [internal/modelinfo](../internal/modelinfo/modelinfo.go), with a 128000-token default for unknown models. Both clients use this event for their status bars.
+| Setting | Default | Change it |
+|---|---|---|
+| Automatic compaction | on | `/auto-compact on` or `/auto-compact off`, saved to config.json. `"auto_compact_enabled": false` in config.json. `/config auto_compact on\|off` changes it for every session until the daemon restarts and is not saved. |
+| Threshold | 50% of the window | `/auto-compact <percent>`, 10 to 95. It also turns compaction on and is saved. `"auto_compact_percent"` in config.json. |
+| Window size | What the server reports, else a guess from the model name ([internal/modelinfo](../internal/modelinfo/modelinfo.go)): 128000 tokens for an unknown model | Set `context_window` on the profile; it wins over both. [`/context`](#context) says whether the figure in use was set there, reported by the server, or guessed. |
+| Tokens per second in the status bar | on | `"show_tps": false` in config.json. `/config show_tps on\|off` changes it until the daemon restarts and is not saved. |
 
-Both clients draw a bar beside the percentage: ten cells in the TUI, a 48-pixel bar in the Web UI since v0.184.0. The bar's scale is the whole window, 0 to 100%. Auto-compaction at its default of 50% happens when the bar is half full. The bar takes the line's colour: amber past 70% and red past 90%. A percentage over 100 fills the bar and is shown as reported.
+The gauge, in both clients:
 
-The percentage counts the whole prompt the provider read, including the part it served from its prompt cache, and the reply, which the next request carries. Anthropic, Bedrock, and an OpenAI-compatible server that sends `prompt_tokens_details.cached_tokens` report the cached part apart from `input_tokens`, which covers only what was counted fresh, and `input_tokens` stays that figure because it is what was billed at the full rate. The event carries the cached part as `cached_input_tokens`, and `measured`, the daemon's own character-based estimate of the same messages, so a session restored from its log can size its next request the same way a live one does.
+* `context: <percent>` with a bar beside it: ten cells in the TUI, 48 pixels in the Web UI.
+* The scale is the whole window, 0 to 100%. At the default threshold, a conversation compacts when the bar is half full.
+* The line and its bar turn amber from 70% and red from 90%. A percentage over 100 fills the bar and is shown as reported.
+* The percentage counts the whole prompt the provider read, the part served from its prompt cache included, plus the reply, which the next request carries.
 
-The next request is sized against what the conversation holds now: the provider's count for the messages it covered, plus an estimate of anything appended since, such as a tool result. Replacing the history (a compaction, `/clear`, a rewind, a debate's collapse) drops the count, and the next request is sized from the estimate until the server reports again.
+**When compaction happens**
 
-Automatic compaction runs on the next message once the conversation reaches the threshold. The default is 50%, and `/auto-compact <percent>` changes it. The measure differs from the status-bar percentage, which is the provider's count of the last request and its reply:
+```mermaid
+flowchart TD
+  A[You send a message] --> B{Auto-compaction on and<br/>conversation at the threshold?}
+  B -- no --> E[Request sent]
+  B -- yes --> C{One of the exceptions<br/>below applies?}
+  C -- yes --> E
+  C -- no --> D[One summary replaces<br/>the model's history]
+  K["/compact, at any time"] --> D
+  D -- automatic --> E
+  E --> F{Server refuses it<br/>as too long?}
+  F -- no --> G[Reply]
+  F -- first time --> H[Summarize, then retry]
+  H --> E
+  F -- again, or the summary failed --> I[Drop the oldest messages,<br/>then retry]
+  I --> E
+```
 
-* It starts from the provider's count for what that count covered, and adds an estimate of text appended since, such as the output of a `!` command.
-* Images appended since the count are left out. Their cost depends on their size and on the model, and a compaction replaces every image with a note, so the images just pasted into a retried turn are not summarized away on an estimate. Images the count covered are in it.
-* The model's reasoning is left out of every estimate. The live conversation keeps it and a conversation restored from its log does not, and the two decide the same way.
-* It follows the system prompt and the tools the next message is sent with. A count taken under a longer system prompt or more tool definitions (another agent, Smart Agent on, MCP tools since removed) is shifted by the difference, estimated, before anything is decided from it.
-* The model's reasoning in the last reply is left out of the count as well: it is billed, and `/usage` counts it, but it is not sent back. Where the server reports the reasoning's size it is taken off; otherwise the streamed reasoning is estimated and taken off.
-* With no count, for example after `/rewind`, the conversation's text is estimated and its images are left out.
-* A count restored from a log written before v0.145.0 decides alone, as it did then.
-* It is measured against the window of the profile the next message goes to.
+Automatic compaction runs before the new message is sent. One turn recovers from a refused request at most five times.
 
-A conversation that reaches the threshold is still not compacted in three cases:
+**What a compaction keeps**
 
-* It is no longer than what a compaction would put in its place, the summary's header and notes. Tool definitions can put one short exchange over the threshold, and nothing a compaction does would shrink it.
-* It is a previous compaction's summary, and the text that followed the summary is no longer than the summary.
-* The system prompt alone reaches the threshold, so no compaction can bring the conversation under it. It then compacts once the conversation is half the room the system prompt leaves, rather than on every turn.
+| Kept | Gone from what the model is sent |
+|---|---|
+| A summary of the facts, decisions, file paths and outstanding tasks. `/compact <instructions>` replaces that default instruction. | Every earlier message, tool call and tool result |
+| A header telling the model that the summary is a record, not new instructions | Images. The summary ends with a note of how many were omitted. |
+| The transcript on screen and the session log, unchanged, with a line recording the compaction | The model's reasoning |
+| The usage of the summary call, counted in `/usage` | The part of a summary past its length limit, cut with a note saying so |
 
-When automatic compaction is enabled, one summary replaces the model history before the new message is sent. The transcript retains the original history and records the compaction. A request that still overflows is summarized and retried, as described below.
+**At the threshold, but not compacted**
 
-The context gauge does not include all reserved output space. The following controls handle oversized requests:
+* The conversation is no longer than what a compaction would put in its place: the summary's header and notes. Tool definitions can put one short exchange over the threshold, and no compaction would shrink it.
+* It is a previous compaction's summary, and the text after the summary is no longer than the summary.
+* The system prompt alone reaches the threshold. The conversation then compacts once it is half the room the system prompt leaves, not on every turn.
+* An automatic compaction failed on it before. See the details below.
+
+**Guards against an oversized request**
+
+The gauge does not include all of the reserved output space. These handle a request that would not fit:
 
 | Guard | What it does |
 |---|---|
-| `max_tokens` is clamped | Every request asks for only what is left of the window, so the reply cap cannot be what pushes a request over. Never below 1024, so a nearly full window still gets an answer rather than a fragment, and never above the profile's own `max_tokens`. A reply that hits its cap is followed by a notice naming which limit cut it, the profile's `max_tokens` or the window, and prescribing only a change that would let the next reply run longer: raise `max_tokens` on the profile, `/compact`, both when neither works alone, or a larger `context_window` when the window cannot give more to any request. A notice that blames the window says where the window figure came from. A tool call in a reply that hits its cap is not run. It is answered with a result that says so, and a call whose arguments were cut off goes into the history with `{}` as its input. |
-| Tool output is capped | One tool result may take at most a quarter of the window. The start and the end are kept and the gap is described, so the model knows to read a file in ranges rather than believing it saw all of it. Without this, `read_file` on a large file or `bash` running `cat` could exceed the whole window inside a single message, which no summarizing or dropping can undo. |
-| The summary request fits the window | The summary may be at most 4096 tokens. It gets less where the system prompt, the instruction and the conversation leave less room: never below 1024, and a long conversation is trimmed rather than given the summary's room. Where the system prompt and the instruction leave no room for 1024 tokens of summary, nothing is sent and the compaction fails with that reason. |
-| The summary is bounded | A compaction keeps at most 5120 tokens of the summary the model wrote: the 4096 the request allowed, plus a quarter for the difference between the model's tokenizer and the daemon's estimate. A request that allowed less keeps a quarter more than it allowed. A longer one is cut so that it and a note saying so fit in that length. The notice under a cut-off reply prices `/compact` against 5120, the bound over every request, so what it promises is what the next request can do. |
-| A refused turn is summarized and retried | Not the end of the turn. The transcript says it happened, and the turn carries on. |
-| Still refused, it is trimmed | Whole messages go from the oldest end, and the remaining text is cut if dropping is not enough. Each attempt aims at two thirds of what the conversation *measures*, not of the window, so it converges on a size the server accepts. This matters most for Korean and Japanese, where the character-count estimate runs about 4x low and a request the server refuses can measure as comfortably fitting. |
+| `max_tokens` is clamped | Every request asks for only what is left of the window, never below 1024 and never above the profile's own `max_tokens`. A reply that hits its cap is followed by a notice naming the limit that cut it (the profile's `max_tokens` or the window) and the change that would let the next reply run longer: raise `max_tokens` on the profile, `/compact`, both when neither works alone, or a larger `context_window` when the window cannot give more to any request. A notice that blames the window says where the window figure came from. A tool call in a reply that hits its cap is not run. It is answered with a result saying so, and a call whose arguments were cut off goes into the history with `{}` as its input. |
+| Tool output is capped | One tool result takes at most a quarter of the window. The start and the end are kept and the gap is described, so the model knows to read a file in ranges. Without this, `read_file` on a large file or `bash` running `cat` could exceed the whole window in one message. |
+| The summary request fits the window | The summary may be at most 4096 tokens. It gets less where the system prompt, the instruction and the conversation leave less room, never below 1024, and a long conversation is trimmed rather than given the summary's room. Where the system prompt and the instruction leave no room for 1024 tokens of summary, nothing is sent and the compaction fails with that reason. |
+| The summary is bounded | A compaction keeps at most 5120 tokens of the summary the model wrote: the 4096 the request allowed, plus a quarter for the difference between the model's tokenizer and the daemon's estimate. A request that allowed less keeps a quarter more than it allowed. A longer summary is cut so that it and a note saying so fit in that length. The notice under a cut-off reply prices `/compact` against 5120, the bound over every request. |
+| A refused turn is summarized and retried | The turn does not end. The transcript says it happened, and the turn carries on. |
+| Still refused, it is trimmed | Whole messages go from the oldest end, and the remaining text is cut if dropping is not enough. Each attempt aims at two thirds of what the conversation measures, not of the window, so it converges on a size the server accepts. This matters most for Korean and Japanese, where the character-count estimate runs about 4x low. |
 
-`/compact` also reduces its own request size when needed.
+`/compact` also reduces its own request size when needed. See [`/compact`](#compact).
 
-Set `context_window` on the profile if the model is one whose name gives no clue to its real limit. `/context` says whether the figure in use was set there, reported by the server, or guessed.
+<details>
+<summary>Details: the usage event, and how the threshold is measured</summary>
 
-If summarization fails for another reason, such as a network error or a summary that comes back empty, LocalCode uses the original history and continues:
+**The usage event.** Provider token usage is recorded as a `usage` event at the end of each turn. Bedrock, Anthropic, and OpenAI-compatible servers with `stream_options.include_usage` supply it. It carries:
+
+* input and output tokens
+* the cached prompt, split into cache read and cache write
+* the context limit and the percentage used
+* tokens per second
+* `cached_input_tokens`: the part served from the prompt cache. Anthropic, Bedrock, and an OpenAI-compatible server that sends `prompt_tokens_details.cached_tokens` report it apart from `input_tokens`. `input_tokens` stays the part counted fresh, because that is what was billed at the full rate.
+* `measured`: the daemon's own character-based estimate of the same messages, so a session restored from its log sizes its next request the same way a live one does.
+
+**Sizing the next request.** The next request is sized against what the conversation holds now: the provider's count for the messages it covered, plus an estimate of anything appended since, such as a tool result. Replacing the history (a compaction, `/clear`, a rewind, a debate's collapse) drops the count, and the next request is sized from the estimate until the server reports again.
+
+**The threshold measure** differs from the status bar percentage, which is the provider's count of the last request and its reply:
+
+* It starts from the provider's count for what that count covered, and adds an estimate of text appended since, such as the output of a `!` command.
+* Images appended since the count are left out. Their cost depends on their size and on the model, and a compaction replaces every image with a note, so images just pasted into a retried turn are not summarized away on an estimate. Images the count covered are in it.
+* The model's reasoning is left out of every estimate. The live conversation keeps it and a conversation restored from its log does not, and the two decide the same way.
+* The reasoning in the last reply is taken off the count as well: it is billed, and `/usage` counts it, but it is not sent back. Where the server reports the reasoning's size, that is taken off. Otherwise the streamed reasoning is estimated and taken off.
+* It follows the system prompt and the tools the next message is sent with. A count taken under a longer system prompt or more tool definitions (another agent, Smart Agent on, MCP tools since removed) is shifted by the estimated difference before anything is decided from it.
+* With no count, for example after `/rewind`, the conversation's text is estimated and its images are left out.
+* A count restored from a log written by a version older than v0.145.0 decides alone.
+* It is measured against the window of the profile the next message goes to.
+
+**After a compaction**, project and user memory are read again on the next turn. With Smart Agent on, the summary also names the assets the replaced messages carried.
+
+</details>
+
+<details>
+<summary>Details: when a compaction fails</summary>
+
+If summarization fails for a reason other than length, such as a network error or a summary that comes back empty, localcode keeps the original history and the turn continues.
 
 * An automatic compaction that fails writes one notice with the reason in the transcript. It is not tried again on every message. It is tried again once the conversation has grown by a tenth of the window, after a switch to another model or window, or when the history is replaced. `/compact` is not held back.
 * A summary that came back empty was still billed. Its usage is recorded on the failure notice and counted by `/usage`, `/usage all`, the usage window and `localcode run --format json`, before and after a restart.
 
-| Setting | Default | Change it |
-|---|---|---|
-| Automatic compaction | on | `"auto_compact_enabled": false` in config, or `/config auto_compact on\|off` while running |
-| TPS display | on | `"show_tps": false` in config, or `/config show_tps on\|off` while running |
+</details>
 
 ### Session logs
 
-Session events append to `~/.localcode/sessions/<session-id>.jsonl`, useful for debugging and replay. For what the log holds, who on a shared machine can read it, and the ways to delete one, see [What a session log holds, and who can read it](#what-a-session-log-holds-and-who-can-read-it).
+Each session's events append to `~/.localcode/sessions/<session-id>.jsonl`, for debugging and replay. For what a log holds, who on a shared machine can read it, and how to delete one, see [What a session log holds, and who can read it](#what-a-session-log-holds-and-who-can-read-it).
 
 ### Daemon restart and session recovery
 
-Session metadata at `~/.localcode/sessions/<id>.meta.json` and the event log at `<id>.jsonl` both persist, so **restarting the daemon keeps** the session list, the conversation context, and `/usage` totals.
+Restarting the daemon keeps the session list, each conversation's context, and the `/usage` totals.
 
-At startup, `session.LoadAllFromDisk` restores metadata and `agent.Loop.RehydrateAll()` rebuilds model history from event logs. Restoration includes tool calls, tool results, compaction summaries, and token usage.
+| Kept on disk | File |
+|---|---|
+| Session metadata | `~/.localcode/sessions/<id>.meta.json` |
+| Event log | `~/.localcode/sessions/<id>.jsonl` |
 
-If one session fails to restore, for example a corrupt `.meta.json`, the rest still restore and the daemon logs a warning.
+* At startup each active session's model history is rebuilt from its log: tool calls, tool results, compaction summaries and token usage.
+* Archived conversations are not read at startup. Retrieval rebuilds them.
+* A session that fails to restore, for example with a corrupt `.meta.json`, is skipped with a warning in the daemon log. The rest still restore.
+
+<details>
+<summary>Details: where this happens in the code</summary>
+
+`session.LoadAllFromDisk` restores the metadata, and `agent.Loop.RehydrateAll()` rebuilds the model history from the event logs.
+
+</details>
 
 ## Part 6. Web UI
 
-The Web UI shares daemon sessions with the TUI and desktop window. The left panel manages sessions. The right panel shows background tasks, scheduled tasks and MCP servers. In the desktop window with the [browser](#browser) on, the browser panel sits between the conversation and the right panel. Status and permission controls are below the prompt.
+The Web UI is the page the daemon serves, at `http://127.0.0.1:4096` unless `--listen` says otherwise. The desktop window shows the same page. Both share the daemon's sessions with the TUI.
+
+![The main window with its eight regions numbered](img/usage-main-window.png)
+
+| # | Region | What it does | See |
+|---|---|---|---|
+| 1 | Session panel | Every conversation on the daemon: open, filter, group, fork, rename, archive, delete | [Left panel: sessions](#left-panel-sessions) |
+| 2 | Workspace button | Shows this conversation's directory. A click opens the **Workspace** dialog (below). | [Switching the workspace directory](#switching-the-workspace-directory) |
+| 3 | Agent selector | The agent for the next message, listed with its model | [Switching agents with Tab](#switching-agents-with-tab) |
+| 4 | Panel toggles | Show or hide the right panel. The browser, SSH, PowerShell and remote desktop toggles sit beside it while those are on. | [Resizing and hiding the side panels](#resizing-and-hiding-the-side-panels) |
+| 5 | Transcript | Your prompts, replies, reasoning, one line per tool call, notices | [Watching a long turn](#watching-a-long-turn), [Model output renders as markdown](#model-output-renders-as-markdown) |
+| 6 | Prompt box | **Enter** sends, **Shift+Enter** adds a line. Drop files and paste images here. | [Drag and drop file attach](#drag-and-drop-file-attach), [Pasting an image](#pasting-an-image), [Redirecting a turn while it runs](#redirecting-a-turn-while-it-runs) |
+| 7 | Status bar | Agent, model, context use, what is running, and the effort, usage, auto-delegation and permission controls | [Status bar under the prompt](#status-bar-under-the-prompt) |
+| 8 | Right panel | Background tasks, scheduled tasks, MCP servers | [Right panel](#right-panel) |
+
+The **Workspace** dialog (region 2) changes this conversation's directory. Nothing changes until **Save**.
+
+| Control | Effect |
+|---|---|
+| Path field | Type or paste an absolute path. **Enter** or **Save** applies it. |
+| **Browse…** | Desktop window only. Opens the system folder picker. The folder picked fills the field and applies only on **Save**. |
+| **Stop those turns and switch** | Shown after a switch was refused because a turn is running in this conversation. Stops that turn and switches. |
+| **Cancel** | Closes the dialog without a change |
+
+The folder icon beside the workspace button opens the directory in the file manager. It is shown only in the desktop window.
+
+### Screen map
+
+| Region | Where | Shown | What is in it |
+|---|---|---|---|
+| Title bar | Top | Desktop window on Windows only | Title, **minimise**, **maximise**, **close**. Drag it to move the window. |
+| Header | Top | Always | Session panel toggle, LocalCode and the daemon version (`v<version>`), workspace button and folder icon, agent selector, conversation title (tooltip: the full session ID), panel toggles |
+| Session panel | Left | Unless hidden | **+ group**, **+ new**, the filter box, session cards and groups, **delete all sessions**, **Archive** |
+| Find bar | Above the transcript | After **Ctrl+F** or **Cmd+F** | Search field, match count, **older**, **newer**, close |
+| Transcript | Centre | Always | The conversation. **latest** appears while the view is scrolled away from the bottom. |
+| Image strip | Above the prompt box | While images are attached | One thumbnail per image, each with **×** to remove it |
+| Prompt box | Under the transcript | Always | The message field and **Send** |
+| Browser panel | Right of the transcript | Desktop window, Browser on | Tabs, back, forward, reload, address field, the page. See [Browser](#browser). |
+| SSH panel | Next to the right | SSH on | Terminal tabs, **+**, **Hold**, **Reconnect**, **Paste**. See [SSH](#ssh). |
+| PowerShell panel | Next to the right | Windows, PowerShell on | Terminal tabs, **+**, **Hold**, **Start again**, **Paste**. See [PowerShell](#powershell). |
+| Remote desktop panel | Next to the right | Desktop window on Windows, Remote desktop on | Connection tabs, **+**, **Hold**, **Reconnect**, the remote desktop. See [Remote desktop](#remote-desktop). |
+| Right panel | Right edge | Unless hidden | Background tasks, Scheduled tasks, MCP servers |
+| Status bar | Bottom, full width | Always | Activity light, status text, **let go**, effort, usage, auto-delegation and permission controls, then **stop**, **schedule**, **debate**, **settings** at the right end |
+
+### Keys in the Web UI
+
+The keys the page takes for itself. Both clients' keys are listed in [Screen controls](#screen-controls).
+
+| Key | Effect |
+|---|---|
+| **Enter** | Send |
+| **Shift+Enter** | New line |
+| **Esc** | Stop the running turn. What else it reaches is in the table below. |
+| **Up**, **Down** | Recall earlier prompts, with the caret at the very start (**Up**) or very end (**Down**) of the box |
+| **Alt+Up**, **Alt+Down** | Jump to your previous or next prompt in the transcript. The box is not touched. |
+| **Tab**, **Shift+Tab** | Next or previous agent. Inside a window, and in any other field or list, Tab moves the focus as usual. |
+| **Right arrow** | Completes a one-word `/name` with the caret at its end, or the `#name` at the caret. Press again to cycle. The status text shows the first candidate and how many there are. |
+| **Ctrl+F** or **Cmd+F** | Find in this conversation |
+| **Ctrl** or **Cmd** with the wheel, `+`, `-` or `0` | Zoom. See [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps). |
+
+| Focus, or what is open | **Esc** |
+|---|---|
+| Prompt box | Closes the translation balloon if one is open. Otherwise stops the running turn and drops queued messages. An open find bar stays open. |
+| Find bar field | Closes the find bar |
+| Translation balloon, focus outside the prompt box | Closes the balloon |
+| Settings window | Closes the window. A running turn keeps running. |
+| Question dialog (rename, new group, a delete) | Cancels the question |
+| Permission request | Nothing outside the prompt box. In the prompt box it stops the turn, which withdraws the question. |
+| A terminal panel that has the keys | Goes to the shell, as Tab and **Ctrl+F** do |
+| Workspace, permissions, auto-delegation, effort, usage, task, schedule or debate window | Does not close the window. Stops a running turn. |
+| Anywhere else | Stops the running turn |
+
+With no turn running, **Esc** stops nothing.
 
 ### Resizing and hiding the side panels
 
-| Action | How |
+Drag the hairline on a panel's inner edge to resize it. Double-click the same hairline for the default width. The header toggles hide and show panels.
+
+| To | Do |
 |---|---|
-| Resize a panel | Drag the hairline on the panel's inner edge: the right edge of the session panel, the left edge of the browser, SSH, PowerShell, remote desktop and tasks/MCP panels. |
-| Back to the default width | Double-click that same handle |
-| Hide or show a panel | The toggle button in the header: at the far left for the session panel, at the far right for the tasks/MCP panel, the globe right of the session name for the browser panel, the terminal beside it for the SSH panel, the slanted terminal after that for the PowerShell panel, and the screen after that for the remote desktop panel. The globe is there while the browser panel is (the desktop window, with the browser setting on), the terminal while the SSH panel is (the SSH setting on), the slanted terminal while the PowerShell panel is (Windows, with the PowerShell setting on). Hiding the browser panel keeps its page running: the model keeps the browser. Hiding the SSH panel keeps its connections. Hiding the PowerShell panel keeps its terminals running. |
+| Resize a panel | Drag the hairline on its inner edge: the right edge of the session panel, the left edge of the browser, SSH, PowerShell, remote desktop and right panels |
+| Back to the default width | Double-click that hairline |
+| Hide or show a panel | Its toggle in the header (below) |
 
-Panel widths persist in the browser or desktop window, and so does whether the session panel is shown. The desktop window keeps them in `~/.localcode/window-state.json`: see [Settings](#settings).
-
-Which of the browser, SSH, PowerShell, remote desktop and tasks/MCP panels are shown is kept for each conversation:
-
-* Opening a conversation again shows the panels it had, after a reload too.
-* A conversation opened for the first time starts with the panels on screen.
-* A panel localcode shows or hides itself counts: the SSH or PowerShell panel shown for a terminal that wants you, the remote desktop panel shown for a connection the model works in, and a browser, SSH, PowerShell or remote desktop panel hidden for another in a narrow window.
-* A window narrower than when the conversation was left may not hold every one of the browser, SSH and PowerShell panels it shows. The SSH and PowerShell panels stay over the browser panel, and the PowerShell panel stays over the SSH panel.
-* The choices are stored in the browser, or by the desktop window in `~/.localcode/window-state.json`, for the 200 conversations opened most recently. Deleting a conversation drops its choice.
+| Toggle | Place in the header | There while | Hiding keeps |
+|---|---|---|---|
+| Session panel | Far left | Always | |
+| Browser (globe) | Right of the conversation title | Desktop window, Browser on | The page running. The model keeps the browser. |
+| SSH (terminal) | After the globe | SSH on | Every connection |
+| PowerShell (slanted terminal) | After SSH | Windows, PowerShell on | Every terminal running |
+| Remote desktop (screen) | After PowerShell | Desktop window on Windows, Remote desktop on | Every connection open. The model works only in one the panel shows, and asking to brings the panel back. |
+| Right panel (drawer) | Far right | Always | |
 
 | Panel | Default | Drag range |
 |---|---|---|
-| Sessions, tasks/MCP | 260px, 280px | 160px to 640px |
+| Sessions, right panel | 260px, 280px | 160px to 640px |
 | Browser | 600px | 360px to 1307px. At 1307px the page is shown at its own 1280 pixels. |
 | SSH, PowerShell | 560px | 320px to 1400px |
 | Remote desktop | 720px | 360px to 2560px |
 
-A drag does not narrow the transcript below 280px. A side panel's drag can also take the width a shown browser, SSH or PowerShell panel has above its minimum. An SSH or PowerShell panel's drag can take it from the other two. The browser panel's drag takes only the transcript's. While the browser panel is shown, a window too narrow for every panel narrows the browser panel first, down to 360px, then the side panels, down to 160px. The transcript keeps 280px. Every panel at its minimum takes 972px, which the desktop window's default 1100px width holds. Use a toggle to hide a panel.
+Panel widths, and whether the session panel is shown, are kept by the browser. The desktop window keeps them in `~/.localcode/window-state.json`. See [Settings](#settings).
 
-The browser, SSH, PowerShell and remote desktop panels take turns in a window too narrow for all of them at their minimums beside the side panels and the transcript. Showing one hides the others that are shown, one at a time, in the order browser, SSH, PowerShell, remote desktop, until the one shown fits.
+Which of the browser, SSH, PowerShell, remote desktop and right panels are shown is kept per conversation, for the 200 conversations opened most recently.
+
+<details>
+<summary>Details: per-conversation panels, narrow windows</summary>
+
+* Opening a conversation again shows the panels it had, after a reload too. A conversation opened for the first time starts with the panels on screen.
+* A panel localcode shows or hides itself counts as a choice: the SSH or PowerShell panel shown for a terminal that wants you, the remote desktop panel shown for a connection the model works in, and a browser, SSH, PowerShell or remote desktop panel hidden for another in a narrow window.
+* The choices are stored in the browser, or by the desktop window in `~/.localcode/window-state.json`. Deleting a conversation drops its choice.
+* A drag does not narrow the transcript below 280px. A side panel's drag can also take the width a shown browser, SSH or PowerShell panel has above its minimum. An SSH or PowerShell panel's drag can take it from the other two. The browser panel's drag takes only the transcript's.
+* While the browser panel is shown, a window too narrow for every panel narrows the browser panel first, down to 360px, then the side panels, down to 160px. The transcript keeps 280px. Every panel at its minimum takes 972px, which the desktop window's default 1100px width holds.
+* The browser, SSH, PowerShell and remote desktop panels take turns in a window too narrow for all of them at their minimums beside the side panels and the transcript. Showing one hides the others that are shown, one at a time, in the order browser, SSH, PowerShell, remote desktop, until the one shown fits.
+* A window narrower than when the conversation was left may not hold every one of the browser, SSH and PowerShell panels it shows. The SSH and PowerShell panels stay over the browser panel, and the PowerShell panel stays over the SSH panel.
+
+</details>
 
 ### Left panel: sessions
 
-Every session on the daemon, newest first. Each card shows:
+Every conversation on the daemon, one card each. Click a card to open it.
 
-| Line | Contents |
+| To | Do |
 |---|---|
-| Title | Title or session ID. Indicator: grey for idle; blinking green while the model is working, in a turn, a background task the session started (including one let go of with Ctrl+B), or a scheduled run it booked; steady green for a reply you have not read, set when the turn and its last task have ended while another session was on screen; steady amber while it waits for you, on a permission request or a question the model asked. Waiting takes precedence. It blinks whatever the system's motion setting, Windows with animation effects off included, since the blink is what tells working from finished. The light changes as it happens, in every session, without reloading the list, and is read again from the daemon when the event stream reconnects. |
-| Workspace | Current directory, shortened from the front. Tooltip shows the full path. |
-| Last activity | Local date and time of the last work in the session: a message sent, or a turn that ended or was stopped. A session with none yet shows when it was created. It moves when a message is sent and when a turn ends, without reloading the list. The tooltip gives both times. The time is read from the session's log, so a session saved by an older localcode shows it too. |
+| Open a conversation | Click its card. The transcript, agent, workspace and status bar switch with it. |
+| Start a new one | **+ new** |
+| Find one | Type in **filter by title or workspace** |
+| Fork | **fork** on the card. Copies the conversation into a new session titled `fork of <title>` and switches to it. The original is unchanged. |
+| Rename | **rename** on the card |
+| Archive | **archive** on the card, or drag the card onto **Archive**. No confirmation. See [Archiving a conversation](#archiving-a-conversation). |
+| Delete | **delete** on the card. Asks first. |
+| Delete every conversation | **delete all sessions** under the list. Asks first, and archived ones go too. |
+| Reorder | Drag a card onto another card |
+| Group | **+ group**, then drag cards onto the group's header. See [Session groups](#session-groups). |
+| See archived conversations | Click **Archive** |
 
-Click a card to switch its transcript, agent, workspace, and status bar. Rename and delete act on the card without switching. **+ new** creates a session. Deletion controls ask for confirmation.
+The card buttons appear on hover and on keyboard focus, in place of the date line. They are always shown on the open conversation's card and on a touch screen. A button acts on its card without opening it; **fork** then opens the copy.
 
-Drag cards to reorder sessions, among ungrouped rows and inside a group. A card dropped on another card takes that card's place: it lands above the card when it came from below and below the card when it came from above. A line on the top or bottom edge of the card under the pointer shows which. The panel is not redrawn while a card is being dragged, so a change in another session's state is drawn when the drag ends. The daemon saves order through `POST /api/sessions/order` and session metadata. All clients use the same order. New sessions appear at the top.
+| Card line | Contents |
+|---|---|
+| Title | The title, or the session ID, after a light (below) |
+| Workspace | The current directory, shortened from the front. The tooltip shows the full path. `(workspace not recorded)` for a session without one. |
+| Last activity | Local date and time of the last work: a message sent, or a turn that ended or was stopped. A session with none yet shows when it was created. The tooltip gives both times. |
 
-Cards show the session's current workspace. Sessions without a recorded workspace show `(workspace not recorded)`.
+| Light | Means |
+|---|---|
+| Grey | Idle |
+| Blinking green | Working: a turn, a background task it started (one let go of with **Ctrl+B** included), or a scheduled run it booked |
+| Steady green | A reply you have not read. Set when the turn and its last task ended while another session was on screen. |
+| Steady amber | Waiting for you: a permission request, or a question the model asked. Takes precedence over the others. |
+
+| Filter | Behavior |
+|---|---|
+| Matches | The title or the full workspace path, case ignored. In this page only. |
+| Groups | A group with no matching card is hidden. A group with a match opens, and its header does nothing on a click while the filter is on. Its count stays the real number in the group. |
+| Dragging | Off while the filter has text |
+
+**Order.** New sessions appear at the top. Until a card is dragged, the panel is newest first. After a drag the daemon saves the order (`POST /api/sessions/order`), and every client shows it.
+
+**Archive** at the bottom of the panel shows its count, `Archive (3)`. Click it to open the list. Each archived row shows the title and workspace, with **retrieve** and **delete**. The tooltip says when it was archived. Whether the list is open is remembered.
+
+<details>
+<summary>Details: lights, dragging, what a delete or archive switches to</summary>
+
+* The lights change as they happen, in every session, without reloading the list. They are read again from the daemon when the event stream reconnects.
+* The blink ignores the system's motion setting, Windows with animation effects off included, because the blink is what tells working from finished.
+* The last activity time moves when a message is sent and when a turn ends, without reloading the list. It is read from the session's log, so a session saved by an older localcode shows it too.
+* A card dropped on another card takes that card's place. It lands above the card when it came from below, and below it when it came from above. A line on the top or bottom edge of the card under the pointer shows which.
+* The panel is not redrawn while a card is being dragged. A change in another session's state is drawn when the drag ends.
+* Dragging a card onto **Archive** changes its label to `drop to archive`.
+* Deleting or archiving the conversation on screen opens the one at the top of the panel, or starts a new one when none is left.
+* The agent is not shown on the cards. It is in the header selector and the status bar.
+* Switching sessions restores the selected session's workspace. See [Switching the workspace directory](#switching-the-workspace-directory).
+
+</details>
 
 #### Session groups
 
-Sessions can be put into named groups. Which groups exist, what order they are drawn in, and which sessions are in them live on the daemon, so the browser and the desktop window show the same panel and all of it survives a restart. Whether a group is folded shut is the one exception: that is about the panel in front of you, not about the group, so it is remembered per browser, and by the desktop window in `~/.localcode/window-state.json`.
+Named groups in the session panel. The groups, their order and their members are kept by the daemon, so every window shows the same panel and it survives a restart. Whether a group is folded is kept per browser, and by the desktop window in `~/.localcode/window-state.json`.
 
-| Action | Control | API |
-|---|---|---|
-| Make a group | **+ group** in the panel header | `POST /api/sessions/groups` with the whole list, including the new name |
-| Read the list | — | `GET /api/sessions/groups` |
-| Put a session in a group | Drag the card onto the group's header, or among its rows | `POST /api/sessions/{id}/group` with `{"group": "<name>"}` |
-| Reorder inside a group | Drag the card onto another card of the same group, or onto the group's header to put it first | `POST /api/sessions/order` with the whole list. The group is not sent. |
-| Take it out again | Drag the card up among the ungrouped rows above the first group | `POST /api/sessions/{id}/group` with `{"group": ""}` |
-| Rename a group | **rename** on the group's header | `POST /api/sessions/groups` with the new list *and* `{"rename": {"from", "to"}}` |
-| Reorder the groups | Drag a group's header onto another group's header. It lands above that group when it came from below and below it, after its last card, when it came from above. A line shows which. | `GET /api/sessions/groups` to compare, then `POST /api/sessions/groups` with the whole list in the new order. Cards keep the order they had. |
-| Delete a group | **delete** on the group's header | `POST /api/sessions/groups` with the list minus that name |
-| Fold one shut | Click the group's header | None. Kept by the browser. The desktop window keeps it through `GET` and `PUT /api/window/state`: see [Settings](#settings). |
+| To | Do |
+|---|---|
+| Make a group | **+ group** in the panel header, then name it |
+| Put a session in a group | Drag its card onto the group's header, or among its rows |
+| Take it out again | Drag the card among the ungrouped rows above the first group. With no ungrouped card on screen, a thin strip above the first group takes the drop. |
+| Reorder inside a group | Drag the card onto another card of the same group, or onto the group's header to put it first |
+| Reorder the groups | Drag a group's header onto another group's header. It lands above that group when it came from below, and below it, after its last card, when it came from above. A line shows which. Cards keep their order. |
+| Rename a group | **rename** on the group's header |
+| Delete a group | **delete** on the group's header. Asks first. Its sessions become ungrouped. |
+| Fold one shut | Click the group's header. Again to open it. |
 
-While a filter is on, neither cards nor groups can be dragged: the panel shows only part of the list, and a move among some of the rows would have no clear meaning for the rest. Like a card, a group is not redrawn while it is carried.
+* Ungrouped sessions are drawn first, above every group, with no header. With no groups, the panel is a plain list.
+* The header shows the name and the number of sessions in the group. **rename** and **delete** appear on hover and keyboard focus.
+* A folded group's header carries the light of what it hides: amber if a session inside waits for you, then blinking green if one is working, then steady green for an unread reply.
+* While the filter has text, neither cards nor groups can be dragged, and a click on a header does not fold it.
 
-A group move is saved only if the daemon's list holds the same groups as the window's list. The daemon deletes a group that a submitted list leaves out. A window that has not heard of a group made in another window would therefore delete that group. When the lists differ, nothing is saved. The window then says that the groups were changed in another window and reads the panel back. The check and the save are two requests, so a group made between them is still deleted. Creating, renaming and deleting a group send the window's list without this check. Group moves are sent one at a time, in the order they were made.
+<details>
+<summary>Details: names, two windows, startup repair, the API</summary>
 
-Ungrouped sessions are drawn first, above every group and with no header of their own, so a person who has made no groups sees the panel exactly as it was before groups existed.
+* **Names.** A group name is refused, by name, if it is empty, starts or ends with a space, is longer than 100 characters (characters, not bytes), carries a control character or newline, or is already in the list. Naming a group that does not exist is refused the same way. Only the empty name means ungrouped.
+* **Order inside a group** is the saved panel order restricted to that group, so it survives a restart like any other order. A card dragged up from a lower group lands above the row it is dropped on. To put it last in a higher group, drop it on that group's last row, then drag it down onto the same row.
+* **Two windows.** A group move is saved only if the daemon's list holds the same groups as the window's. The daemon deletes a group that a submitted list leaves out, so a window that has not heard of a group made in another window would delete it. When the lists differ, nothing is saved: the window says `the groups were changed in another window, so the move was not saved` and reads the panel back. The check and the save are two requests, so a group made between them is still deleted. Creating, renaming and deleting a group send the window's list without this check. Group moves are sent one at a time, in the order they were made.
+* **Renames.** A group records its members by name, so a rename carries them across only when it is sent as a rename. A name that disappears from a submitted list is a deleted group, and its sessions are left ungrouped, keeping their order and everything else.
+* **Startup repair.** The group list and each session's group are two records of the same thing. At startup the sessions win: a group some session is still in is put back into the list even if the file has lost it. A missing or unreadable `groups.json` costs the order the groups were drawn in and any empty group, and localcode says so at startup. A name it would refuse to create, which only a hand edit can write, is not put back: that session is taken out of the group.
+* **A folded group is not redrawn** while it is carried, like a card.
+* **API.** `GET /api/sessions/groups` reads the list. `POST /api/sessions/groups` takes the whole list in `names` (required; `{"names": []}` deletes every group) and `{"rename": {"from", "to"}}` for a rename. `POST /api/sessions/{id}/group` with `{"group": "<name>"}`, or `""` for ungrouped, moves one session. `POST /api/sessions/order` takes the whole panel order. The desktop window keeps folds through `GET` and `PUT /api/window/state`. See [API.md](API.md#sessions).
 
-The order inside a group is the saved panel order restricted to that group. There is no separate order per group, so it survives a restart like any other order. A card dragged up from a lower group lands above the row it is dropped on. To put it last in a higher group, drop it on that group's last row, then drag it down onto the same row.
-
-The list of groups and the sessions in them are two records of the same thing, and at startup the second one wins where they disagree: a group some session is still in is put back into the list even if the file has lost it. So a `groups.json` that goes missing or cannot be read costs you the order the groups were drawn in and any group that was empty, and nothing else — localcode says at startup when it has had to do this. The one thing it will not put back is a name it would refuse to create, which can only have been written by hand; that session is taken out of the group instead.
-
-Renaming has to say so. A group records its members by name, so a rename carries them across — and the only trace a wholesale list submission leaves is that one name went and another arrived, which is equally what deleting one group and making another looks like. The daemon does not guess between them: an old name that simply disappears is a group that was deleted, and the sessions that were in it are left ungrouped, keeping their order and everything else.
-
-A group name is refused, by name, if it is empty, starts or ends with a space, is longer than 100 characters, carries a control character or newline, or is already in the list. The limit counts characters, not bytes. Naming a group that does not exist is refused the same way, rather than tidied into anything else: only the empty string means ungrouped.
-
-`POST /api/sessions/groups` needs the `names` field. It takes the whole list, so a body without it would otherwise read as an empty list and take every group down with it; `{"names": []}` is how you say that on purpose.
-
-A folded group still carries the light of what it is hiding: if a session inside it is waiting for an answer, working, or holding a reply you have not read, the header shows that session's light. Folding a group is a way to make it quiet, not a way to lose track of it.
-
-Filtering narrows the rows as before, and a group whose sessions are all hidden loses its header too. A filter also opens any group it matched, since a fold that hid the row you just searched for would be the panel refusing to show what it found; clicking a header does nothing while a filter is on, for the same reason dragging is off. The count beside a group's name stays the real number in the group, so a group showing one row of two tells you the filter is hiding the other. Dragging is off while a filter is on, for the same reason it always was.
-
-Switching sessions restores the selected session's workspace. See [Switching the workspace directory](#switching-the-workspace-directory).
-
-The current agent appears in the header selector and [status bar](#status-bar-under-the-prompt), not on session cards.
+</details>
 
 ### Right panel
 
-| Section | Contents |
-|---|---|
-| Background tasks | Live status of subtasks started by the `Task` tool or the background task API. Each row has a **delete** button, and **delete all tasks** under the rows removes every row. See [Deleting background tasks](#deleting-background-tasks). |
-| Scheduled tasks | Prompts booked for later in this conversation. See [Scheduled tasks](#scheduled-tasks). |
-| MCP servers | Every configured server that is not switched off, from `GET /api/mcp-servers`. Each row has a light: green for connected, blinking green for degraded, grey for disconnected. The row's tooltip names the status and the last error. A degraded or disconnected row has a **retry** button, which sends `/reset-mcp <server>` without asking: that server alone is reconnected. **reconnect all** under the rows asks first, then sends `/reset-mcp`, which reconnects every server for every conversation on the daemon. |
+Background tasks, scheduled tasks and MCP servers for the conversation on screen. Hide it with the drawer toggle at the far right of the header.
+
+| Section | Rows | Click |
+|---|---|---|
+| Background tasks | One per task started by the `Task` tool or the background task API: agent, ID, status, and a line saying what it is doing now. **delete** on each row, **delete all tasks** under them. | Opens the task window to watch it. Orchestration stage progress rows open nothing. |
+| Scheduled tasks | Prompts booked for later in this conversation: a light, the time, the name, the repeat rule, the prompt, **rename** and **delete**. The light blinks green while it waits, is steady green while its answer is unread, and grey once read. See [Scheduled tasks](#scheduled-tasks). | A click opens the run, or the booking's details when it has not run yet. A double-click opens the booking's details. |
+| MCP servers | Every configured server that is not switched off, from `GET /api/mcp-servers` | None. The tooltip names the status and the last error. |
+
+| MCP light | Means | Control |
+|---|---|---|
+| Green | Connected | |
+| Blinking green | Degraded | **retry** sends `/reset-mcp <server>` without asking: that server alone reconnects |
+| Grey | Disconnected | **retry**, as above |
+
+**reconnect all** under the MCP rows asks first, then sends `/reset-mcp`, which reconnects every server for every conversation on the daemon.
 
 #### Deleting background tasks
 
@@ -2239,107 +3516,202 @@ A deleted task is gone with its transcript and everything it delegated. The conv
 | **Delete this task** in the task window | Offered | Not offered: **Stop this task** is |
 
 * **Every client:** the removal is recorded in the conversation's own log, so the row stays gone after a reload and leaves every other open window, the TUI's `/tasks` included.
-* **A row with no transcript left:** deleted the same way. Such a row comes from a task whose session was removed some other way.
+* **A row with no transcript left** is deleted the same way. Such a row comes from a task whose session was removed some other way.
 * **Refused:** a task whose own session has a turn in progress is not deleted, and **delete all tasks** then deletes nothing. A refused or failed delete says why under the row or in the transcript.
 * A `detached` task (a sub-agent its turn let go of) counts as running.
 
 ### Drag and drop file attach
 
-Dropping a file on the input box handles it by type:
+Drop files on the prompt box. An image is attached as a picture; any other file is uploaded and named by its path.
 
-* **An image file:** attached to the message the same way a pasted image is, with the same type and size checks and the same `vision` rule. See [Pasting an image](#pasting-an-image). An image type other than PNG, JPEG, GIF or WEBP is refused and not uploaded.
-* **Any other file:** uploaded through `POST /api/sessions/{id}/uploads` to `~/.localcode/uploads/<session id>/<filename>`. The input box gets `[attached file: <absolute path>]`. The model reads the path with `read_file` or `bash`. File contents are not inserted, and binary content is not decoded.
+| Dropped | Result |
+|---|---|
+| PNG, JPEG, GIF or WEBP | Attached like a pasted image, with the same checks and the same `vision` rule. See [Pasting an image](#pasting-an-image). |
+| An image of another type | Refused, not uploaded |
+| Any other file | Uploaded to `~/.localcode/uploads/<session id>/<filename>`. The box gets `[attached file: <absolute path>]`. The model reads the path with `read_file` or `bash`. |
+
+**Limits**
+
+* Only the prompt box takes a drop. Several files can be dropped at once.
+* 32 MB per file. A larger file is refused and nothing is kept.
+* A file with the same name in the same conversation replaces the earlier one. A refused upload leaves the earlier file as it was.
+* The name is reduced to its last path component.
+* An archived conversation refuses uploads (403).
+* Uploaded files are not removed when the conversation is deleted.
+* The file's contents are not put into the message, and binary content is not decoded.
 
 ### Pasting an image
 
-Pasting an image into the prompt box attaches it to the message. A model that is sent images receives the picture rather than a path. Which models are sent images is decided by the `vision` rule below. Dropping an image file on the prompt box does the same as pasting it. The desktop window is this same page, so pasting works there too.
+Paste an image into the prompt box to attach it. A thumbnail appears above the box, with **×** to remove it. A model that is sent images receives the picture, not a path. The `vision` rule below decides which models are sent images.
 
-The limits are checked as you paste, naming the type or the limit, rather than after a turn has started.
+Dropping an image file on the prompt box does the same. The desktop window is the same page, so pasting works there too. The limits are checked as you paste, and a refusal names the type or the limit.
 
-| Limit | Value | What happens past it |
+| Limit | Value | Past it |
 |---|---|---|
-| Types | PNG, JPEG, GIF, WEBP | The image is refused, naming its type. |
-| One image | 3.75 MB and 8000 pixels a side | The page scales the image down so its long side is 2576 pixels, and attaches the copy as PNG, or as JPEG when the PNG is still over 3.75 MB. A page that cannot scale an image refuses it. The daemon refuses an image past these limits from any client. |
-| One message | 10 MB, every image in it together | The image that passes 10 MB is refused. |
+| Types | PNG, JPEG, GIF, WEBP | The image is refused, naming its type |
+| One image | 3.75 MB and 8000 pixels a side | The page scales the image so its long side is 2576 pixels and attaches the copy as PNG, or as JPEG when the PNG is still over 3.75 MB. A page that cannot scale an image refuses it. The daemon refuses an image past these limits from any client. |
+| One message | 10 MB, every image in it together | The image that passes 10 MB is refused |
 | One request | The newest 20 images of the conversation, and 10 MB of them | Each older image is sent as a note saying it was left out. The conversation keeps the image. |
-| One request, server's own cap | What the server says it takes (vLLM's `--limit-mm-per-prompt`) | The request it refused is sent again at once with the newest images within the cap, and a notice says so. Every later request to that model carries no more, until localcode restarts. A later message with more images attached than the cap gets a notice saying how many were left out. |
+| One request, the server's own cap | What the server says it takes (vLLM's `--limit-mm-per-prompt`) | The refused request is sent again at once with the newest images within the cap, and a notice says so. Every later request to that model carries no more, until localcode restarts. A later message with more images than the cap gets a notice saying how many were left out. |
 
 The per-image limits are Bedrock's, the strictest of the three providers. A 2576-pixel image is the largest the newest Claude models read without scaling it down themselves. The request limit keeps a request under Bedrock's 20 MB.
 
+A pasted image is stored in the conversation, so it is still there after a restart, and a session log with images is much larger. [Compaction](#compact) drops images: the summary says how many were omitted.
+
 #### Which models are sent images
 
-The profile's `vision` key decides, and a model it leaves unset is asked.
+The profile's `vision` key decides. A model it leaves unset is asked.
 
 | Model | Sent images |
 |---|---|
 | `"vision": true` or `"vision": false` | As the profile says. Nothing is asked. |
 | Unset, id contains `claude` | Yes. Nothing is asked. |
-| Unset, any other id | Shown a test image the first time a turn runs on it (a 64x64 red square, asked "What colour is this image?"). Sent images when it answers red. Not sent images when it answers otherwise or its server refuses the image. |
+| Unset, any other id | Shown a test image the first time a turn runs on it: a 64x64 red square, asked "What colour is this image?". Sent images when it answers red. Not sent images when it answers otherwise or its server refuses the image. |
 
-* **The test image** goes through the same provider and model as the turn, as one small request without tools. It is not counted in `/usage`. The answer is kept per provider and model.
-
-| Answer | Kept for |
+| Test image answer | Kept for |
 |---|---|
 | Names the colour | Until localcode restarts |
 | Another answer, or the server refuses the image | One hour, then the model is asked again |
 | No answer (an error, an empty reply, or 30 seconds without one) | Five minutes. The model is not sent images meanwhile. |
 | Any, when a turn's request to the model is refused for carrying an image | Cleared. The next turn asks again. |
 
+<details>
+<summary>Details: the test request, refusals, switching models</summary>
+
+* **The test image** goes through the same provider and model as the turn, as one small request without tools. It is not counted in `/usage`. The answer is kept per provider and model.
 * **A model that is not sent images:** each image is replaced by a note to the model saying an image was there. The transcript shows a notice naming the model, the reason (for example its answer to the test image), and the profile to change.
 * **Images already in the conversation:** the same rule applies on every request. A conversation moved with `/model` to a model that cannot see goes on, and moving back sends the images again.
 * **A model that is sent images and refuses them:** the turn fails with a hint to set `"vision": false` on its profile or to switch with `/model`. A refusal about an image's size is not read as a model without vision, and has no such hint.
   * A model that passed the test image is asked again on the next turn. When it now refuses, the next turn sends a note in place of each image and goes on.
   * A model sent images by `"vision": true` or by being a Claude model is not asked. Sending the message again does not help, because the image is in the conversation.
 
-A pasted image is stored in the conversation, so it is still there after a restart, which is also why a session log with images is much larger than one without. [Compaction](#compact) drops them: an image cannot go into a text summary, so the summary says how many were omitted and the model keeps knowing a picture was discussed without still holding it.
+</details>
 
 ### Status bar under the prompt
 
-One line directly below the input box:
+One strip across the bottom of the window: what is true on the left, controls on the right.
 
-| Element | Behavior |
+![The status bar under the prompt box, with five numbered parts](img/usage-status-bar.png)
+
+| # | Part | Shows | Click |
+|---|---|---|---|
+| 1 | Status text | The activity light, then `agent: … · model: … · context: …%` with a bar, and while work runs, the running tool and background tasks (below) | |
+| 2 | Effort | `effort:` and the level, `default`, or `…` before it is known. Brighter when this conversation chose the level. | Opens the reasoning effort window. See [Effort](#effort). |
+| 3 | **usage by model** | The label only, never a number | Opens the token usage window: one row per model, with input, cache read, cache write and output as segments of one bar scaled to the largest total, totals only, across every conversation, archived ones included. See [`/usage` totals](#usage-totals). |
+| 4 | Auto-delegate | `auto-delegate: on`, `off`, or `on (unconfigured)` when no agent is chosen | Opens the auto-delegation window. See [Auto delegation](#auto-delegation). |
+| 5 | Permissions | `permissions: ask`, `ask (N rules)`, `tools skipped`, or `skip` (in amber), for this conversation | Opens the permissions window. See [Permission settings](#viewing-and-changing-permission-settings-without-waiting-for-a-prompt). |
+
+**let go** sits between the status text and the effort control while a turn runs. **stop**, **schedule**, **debate** and **settings** sit at the right end of the same strip.
+
+| Status text part | Shows |
 |---|---|
-| Agent and model | Agent for the next message, and its model. A model chosen with `/model` for this agent is shown first. Without one, the provider-reported ID of the last reply is shown. Before any reply, the model from the agent's profile is shown. |
-| Context use | Yellow past 70%, red past 90% |
-| TPS | Generation rate across the full turn, excluding prefill and queue time. `~` marks a live stream estimate; the final count replaces it. Single-chunk replies show no rate. Controlled by `show_tps`. |
-| Activity light | Grey: disconnected from daemon. Solid green: connected and idle. Blinking green: turn or background work active. Steady amber: waiting for you, on a permission request or a question the model asked. It blinks whatever the system's motion setting. Uses daemon state and reconnects automatically. Tooltip distinguishes turns from tasks, and permission requests from questions. |
-| Stop button | Cancels the active turn, including a turn started by another client, and the tool it is inside. Equivalent to Esc. See [What stop reaches](#what-stop-reaches). |
-| Let go button | **let go**. Shown whenever a turn is running. When the turn is waiting on a sub agent, the turn carries on without the answer and the sub agent keeps working. During a debate it lets go of every reviewer still reading, and the debate ends. Otherwise the transcript says there was nothing to let go of. The Stop button is the other answer to the same moment and ends both. The TUI has this on **Ctrl+B**. |
-| Auto-delegate pill | Opens target-agent and pattern settings. See [Auto delegation](#auto-delegation). |
-| Schedule pill | **schedule**. Books a prompt for later, with the time and the request in separate fields. See [Scheduled tasks](#scheduled-tasks). |
-| Debate pill | **debate**. Starts a debate from a form that shows the command line it sends. See [Debate](#debate). |
-| Effort pill | **effort:** and the level. Shows and changes how hard the current model is asked to think. See [Effort](#effort). |
-| Usage pill | **usage by model**. Opens the token usage window with the `/usage all` figures. See [/usage totals](#usage-totals). |
-| Permission pill | Shows permission state and opens its controls. See [Permission settings](#viewing-and-changing-permission-settings-without-waiting-for-a-prompt). |
-| Settings pill | **settings**. Opens the settings window, grouped into tabs. See [Settings](#settings). |
+| Activity light | Grey: not connected to the daemon. Steady green: connected and idle. Blinking green: a turn or background work is running. Steady amber: waiting for you, on a permission request or a question the model asked. The tooltip says which. |
+| `agent:` | The agent for the next message |
+| `model:` | A model chosen with `/model` for this agent first. Without one, the provider-reported ID of the last reply. Before any reply, the model from the agent's profile. |
+| `context:` | The share of the window used, with a 48-pixel bar. The line turns amber from 70% and red from 90%. See [Context window management](#context-window-management). |
+| `tok/s` | Generation rate across the whole turn, without prefill and queue time. `~` marks a live estimate, replaced by the final count. A single-chunk reply shows no rate. Off with `show_tps`. |
+| `<tool>…` or `working…` | While a turn runs: the tool running now. `(N queued)` follows when prompts wait. |
+| `N background tasks` | Background tasks of this conversation still running |
+| `→ /name` | While a `/name` or `#name` is being typed: what **Right arrow** completes it to, and `(N matches, → cycles)` when there are several |
+
+| Control | Effect |
+|---|---|
+| **let go** | Shown while a turn runs. When the turn waits on a sub-agent, the turn carries on without the answer and the sub-agent keeps working. During a debate it lets go of every reviewer still reading, and the debate ends. Otherwise the transcript says there was nothing to let go of. The TUI has this on **Ctrl+B**. |
+| **stop** | Shown while a turn runs. Stops the turn, including one started by another client, and the tool it is inside. Same as **Esc**. See [What stop reaches](#what-stop-reaches). |
+| **schedule** | Books a prompt for later, with the time and the request in separate fields. See [Scheduled tasks](#scheduled-tasks). |
+| **debate** | Starts a debate from a form that shows the command line it sends. See [Debate](#debate). |
+| **settings** | Opens the settings window. See [Settings](#settings). |
+
+The light reconnects to the daemon on its own. It blinks whatever the system's motion setting.
 
 ### Settings
 
-The **settings** pill opens the settings window. It has four tabs, Tools, Behavior, Appearance and Updates, and always opens on Tools. Tabs are keyboard controls: arrows move between them, Home and End jump, Escape closes the window.
+**settings** at the right end of the status bar opens the settings window. It has four tabs, **Tools**, **Behavior**, **Appearance** and **Updates**, and always opens on Tools.
 
-| Tab | Group | What is in it |
-|---|---|---|
-| Tools | Panels beside the conversation | The [Browser](#browser), shown only in the desktop window, [SSH](#ssh), and [PowerShell](#powershell), shown only on Windows |
-| Tools | Other agents and commands | [Orchestration](#orchestration), and whether the model may run opted-in commands itself |
-| Behavior | Every model | [Smart Agent](#smart-agent), and the repeat guard that ends a turn which only repeats earlier tool calls |
-| Behavior | Muse models only | The reasoning block (`fold_thinking`) and the carry-on nudge (`keep_going`). A note under the group heading names the profiles in this config that run a Muse model, or says that none do. |
-| Appearance | Faces | The reading, interface and monospace faces. See below |
-| Appearance | Text size | The overall text size and the reading, interface and code trims. See below |
-| Updates | | Check for updates, and download and install. See [Checking for updates](#checking-for-updates) |
-
-Each switch is one row: its name, one line saying what it reaches, and the switch on the right. A note appears under the line only when it says something the switch cannot. The switch alone shows whether it is on.
-
-| Switch | Note |
+| To | Do |
 |---|---|
-| Browser | While on: where the profile copy is, and when it was last copied |
+| Move between tabs | Click a tab, or use the arrow keys. **Home** and **End** jump to the first and last. |
+| Close the window | **Close** or **Esc**. A running turn keeps running. |
+| Read what a tool asks before it acts | Open **How it asks** under Browser, SSH, PowerShell or Remote desktop |
+| Read what a restart brings back | Open **What comes back** under a restore switch |
+
+Each switch is one row: its name, one line saying what it reaches, and the switch on the right. A note appears under the line only when it says something the switch cannot.
+
+#### Tools tab
+
+![The settings window on its Tools tab](img/usage-settings-tools.png)
+
+| Group | Setting | Default | Shown | What it does |
+|---|---|---|---|---|
+| Panels beside the conversation | **Browser** (`browser`) | off | Desktop window | Web pages in a panel, signed in with a copy of your Chrome profile. **copy Chrome profile again** copies it in again. See [Browser](#browser). |
+| Panels beside the conversation | **Restore tabs after a restart** (`browser_restore`) | on | Desktop window | Each tab's address, order and front tab come back when a window shows the conversation's browser panel. Only http and https pages, and none a `browser` deny rule covers. |
+| Panels beside the conversation | **SSH** (`ssh`) | off | Everywhere | Connections to other machines in the SSH panel. Off closes every connection. See [SSH](#ssh). |
+| Panels beside the conversation | **Restore SSH after a restart** (`ssh_restore`) | on | Everywhere | Each connection opens again at start, in a new shell in the directory its shell was in (bash and zsh) |
+| Panels beside the conversation | **PowerShell** (`powershell`) | off | Windows | PowerShell on this computer in the PowerShell panel. Off closes every terminal. See [PowerShell](#powershell). |
+| Panels beside the conversation | **Remote desktop** (`rdp`) | off | Desktop window on Windows | Other Windows computers in the remote desktop panel. Off closes every connection. See [Remote desktop](#remote-desktop). |
+| Other agents and commands | **Orchestration** (`orchestrate`) | off | Everywhere | Sub-agents, the six built-in specialists, and multi-stage plans. See [Orchestration](#orchestration). |
+| Other agents and commands | **Commands the model may run** (`model_invocable`) | off | Everywhere | Opted-in commands the model may run itself. See [`/model-invocable`](#model-invocable). |
+| Translate | **Agent** (`translate.agent`) | The default agent | Everywhere | The agent whose model translates a selection. See [Translate](#translate). |
+| Translate | **Into** (`translate.target`) | English | Everywhere | The language every translation is into: one of 16 listed, or **Another language…** typed in, up to 40 characters |
+
+| Row | Note under it |
+|---|---|
+| Browser | While on: where the profile copy is, and when it was last copied. A warning when no Chrome or Microsoft Edge is found. |
+| SSH, PowerShell | While on: every terminal open now, in any conversation, as `<target> (<terminal id>) in <conversation>`, each with **Close**. Otherwise `No connection is open.` or `No PowerShell is open.` |
 | Orchestration | While on: the specialists, the cost in model calls, and the two ceilings (8 stages, 32 agent turns) |
 | Commands the model may run | While on: the commands it may run, or where to opt one in when none is |
-| Smart Agent | While on: where the turn log goes |
-| Reasoning | While `show_thinking` is off: that reasoning is not drawn at all |
 
-**How it asks**, under Browser, SSH and PowerShell, opens to say what each asks before it acts.
+#### Behavior tab
 
-Every setting in this window is still there after LocalCode is closed and opened again. Where each is kept:
+![The settings window on its Behavior tab](img/usage-settings-behavior.png)
+
+| Group | Setting | Default | What it does |
+|---|---|---|---|
+| Every model | **Smart Agent** (`smart_agent`) | off | A set order of work, plan and ask tools, model fallback, prompt caching and a turn log. The note gives the turn log's place while on. See [Smart Agent](#smart-agent). |
+| Every model | **Repeated tool calls** (`repeat_limit`) | off | Ends a turn after the number of steps given (1 to 50) that only repeat earlier tool calls. Ticking it with no number uses 3. |
+| Muse models only | **Reasoning** (`fold_thinking`) | on | Labels the reasoning with its running time and folds it when the answer starts. While `show_thinking` is off, a note says reasoning is not drawn at all. See [What the transcript shows](#what-the-transcript-shows). |
+| Muse models only | **Keep going** (`keep_going`) | on | Tells a model that stops mid-task to carry on. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
+
+The Muse group applies to models whose id contains `muse`. A note under its heading names the profiles in this config that run one, or says that none do.
+
+#### Appearance tab
+
+![The settings window on its Appearance tab](img/usage-settings-appearance.png)
+
+| Group | Setting | Reaches | Choices |
+|---|---|---|---|
+| Faces | Reading | The transcript and anything set as a document | Default (Charter / Sitka Text), Charter and Sitka Text, Georgia and Palatino, System serif, or **A font I name…** |
+| Faces | Interface | Controls, panels and the status strip | Default (system interface), System interface, Helvetica and Arial, Verdana, or **A font I name…** |
+| Faces | Monospace | Paths, ids, tool names and code | Default (system monospace), System monospace, Consolas and Menlo, Cascadia and SF Mono, or **A font I name…** |
+| Text size | Overall | All type | 87.5%, 100% (default), 112.5%, 125%, 140% |
+| Text size | Reading | The transcript, the model's questions, thinking and review blocks, headings | The same steps, multiplied with Overall |
+| Text size | Interface | Controls, panels, status, notes (except the model's questions), and the ids shown in those rows | The same steps, multiplied with Overall |
+| Text size | Code | Code set in monospace | The same steps, multiplied with Overall |
+
+* A change applies at once, with no reload.
+* These belong to the person and the screen, not the daemon. They are not in config.json, and a daemon reached over `--server` never decides them.
+* A named font keeps a fallback stack behind it, so a name that resolves to nothing falls back to a readable face.
+
+<details>
+<summary>Details: how the sizes compose</summary>
+
+* Text size is the type only: one overall size over the nine-step scale, plus a trim per group over the same range.
+* Each step is its pixel value times the overall size times its group's trim. Making everything bigger and then bringing the code down a notch is two choices.
+* A trim reaches steps, not faces. An id set in monospace inside an interface row, like the session id, follows the Interface trim.
+* [Zoom](#zoom-and-what-a-reload-keeps) is separate: it scales the whole page, spacing included. Zoom multiplies everything, text size only the type.
+
+</details>
+
+#### Updates tab
+
+| Control | Effect |
+|---|---|
+| **Check for updates** | Asks GitHub for the latest release. Opening the tab asks nothing. |
+| **Download and install** | Shown when a newer release is found. See [Checking for updates](#checking-for-updates). |
+
+#### Where settings are kept
+
+Every setting in this window is still there after localcode is closed and opened again.
 
 | Setting | Kept in |
 |---|---|
@@ -2347,201 +3719,381 @@ Every setting in this window is still there after LocalCode is closed and opened
 | Appearance, in the desktop window | `~/.localcode/window-state.json`, written when the choice is made |
 | Appearance, in a browser tab | That browser's storage for the daemon's address |
 
-The desktop window keeps these in the same file, for the same reason: the [zoom](#zoom-and-what-a-reload-keeps), the panel widths, which panels each conversation shows, which groups are folded, and whether the archive is open. The window's own browser storage is tied to the port the window is on, and the window does not always get its last port back: another program may hold it, Windows may have reserved it at boot (Hyper-V, WSL and Docker reserve ranges of ports), or a second window may be open. Before v0.179.0 each of those brought these settings back at their defaults. The first start of v0.179.0 or later copies what the window's storage holds into the file.
+The desktop window also keeps the [zoom](#zoom-and-what-a-reload-keeps), the panel widths, which panels each conversation shows, which groups are folded, and whether the archive is open in `window-state.json`. The window's own browser storage is tied to its port, and the window does not always get its last port back: another program may hold it, Windows may have reserved it at boot (Hyper-V, WSL and Docker reserve ranges of ports), or a second window may be open.
 
-Deleting `window-state.json` while the window is closed does not reset these settings when the window comes back on the same port: the page writes the file again from its own storage. To reset them, put each back to its default in the window.
+A switch the daemon applied and could not write to config.json shows a warning under it: `Applied, but not saved to config.json, so it lasts only until the daemon restarts`, with the reason. The switch shows the applied value.
 
-Limits of the desktop window's file:
+<details>
+<summary>Details: the desktop window's file with two windows open</summary>
 
-* Two windows open at once share it. A setting changed in one window is not undone by a different setting changed in the other.
-* Three settings hold several items each: the panel widths, the panels each conversation shows, and the folded groups. A window reads the file again before it changes one item: one panel's width, one conversation's panels, one group's fold. The items the other window changed are kept.
+* Deleting `window-state.json` while the window is closed does not reset these settings when the window comes back on the same port: the page writes the file again from its own storage. To reset them, put each back to its default in the window.
+* Two windows open at once share the file. A setting changed in one window is not undone by a different setting changed in the other.
+* Three settings hold several items each: the panel widths, the panels each conversation shows, and the folded groups. A window reads the file again before it changes one item (one panel's width, one conversation's panels, one group's fold). The items the other window changed are kept.
 * When both windows change the same setting or the same item, the change written last is kept.
-* A change to one of those items is made from the window's own copy in two cases. The daemon does not answer that read. Or an earlier change to the same setting from that window is not written yet. Items another window changed after that copy was read are then put back.
+* A change to one of those items is made from the window's own copy in two cases: the daemon does not answer that read, or an earlier change to the same setting from that window is not written yet. Items another window changed after that copy was read are then put back.
 * A conversation's panels are one item. A window that hides or shows any panel, the session panel included, writes the panels of the conversation it shows as they are on its own screen. With the same conversation in two windows, the window that did that last decides that conversation's panels.
 * A window that changes one of those items takes what the other window wrote for the rest of that setting. It draws the other window's folds at that moment: after a group is folded, opened, made, renamed or deleted in it. A conversation opens with the panels the other window left it.
 * Each window has its own daemon. A group made in one window is not listed in another until that one is started again. A group deleted or renamed in one window stays listed in the other. A window leaves alone the fold another window makes for a group that is not in its own list. A reload of its page drops that fold.
 * A change is written as it is made, one request at a time. A second change made while the first is still being written, with the window ended in that same moment, is not written.
-* The window's page asks for the file when it starts, up to three times. With no answer, or with a file that is there and cannot be read, the page writes nothing to the file while it stays open, and the settings changed in it are not there the next time. A file that cannot be read is never replaced.
+* The page asks for the file when it starts, up to three times. With no answer, or with a file that is there and cannot be read, the page writes nothing to the file while it stays open, and the settings changed in it are not there the next time. A file that cannot be read is never replaced.
 
-A switch on the Tools tab, or Smart Agent, the repeat guard or keep going on the Behavior tab, that the daemon applied and could not write to `config.json` says so under the switch, and the setting lasts only until the daemon restarts. The switch shows the applied value. The warning stays until that switch is saved from this window, or moved from another window or a prompt.
+</details>
 
-The window hears of each change twice: in the answer to its own request, and in the daemon's announcement to every window. The daemon numbers each change, and the window draws nothing older than what it has already drawn. So a late announcement of the window's own change does not take a warning its next change earned, and a slow answer does not put back a value another window has changed since. A slow answer still leaves its warning while the switch has the value that answer reports. The delegation panel draws an agent and patterns chosen in another window, and its warning about them goes. A daemon that replaced the one the window was talking to (a restart, an update) counts its changes from the start again, and the window draws them.
+<details>
+<summary>Details: the not-saved warning, and changes from other windows</summary>
 
-The auto-delegation panel and the rules in the permissions window say the same. The panel keeps one warning for the switch and one for the agent and patterns, because the two are written to `config.json` separately. The rules list names each rule that was added or removed and not saved, because rules are written one at a time: a later rule that is saved does not save an earlier one. A rule added and removed again without being saved is not named.
-
-These warnings are kept by the page. A reload, or the desktop window opened again, starts without them, and the settings they were about are still not saved.
-
-Limits:
-
+* The warning stays until that switch is saved from this window, or moved from another window or a prompt.
+* The auto-delegation window keeps one warning for the switch and one for the agent and patterns, because the two are written to config.json separately.
+* The permissions window names each rule that was added or removed and not saved, because rules are written one at a time: a later rule that is saved does not save an earlier one. A rule added and removed again without being saved is not named.
+* The warnings are kept by the page. A reload, or the desktop window opened again, starts without them, and the settings they were about are still not saved.
+* The window hears of each change twice: in the answer to its own request, and in the daemon's announcement to every window. The daemon numbers each change, and the window draws nothing older than what it has already drawn. A late announcement of the window's own change does not take away a warning its next change earned, and a slow answer does not put back a value another window has changed since.
+* A slow answer still leaves its warning while the switch has the value that answer reports. It also keeps its warning when the switch was moved elsewhere and back to that value.
+* The auto-delegation window draws an agent and patterns chosen in another window, and its warning about them goes.
+* A daemon that replaced the one the window was talking to (a restart, an update) counts its changes from the start again, and the window draws them.
 * A `/config` command typed at a prompt announces its switch to the conversation it was typed in without a number, and the page draws that as it arrives.
-* A slow answer keeps its warning when the switch was moved elsewhere and back to the value the answer reports.
-* Two updates in a row, the second starting while the daemon before the first is still finishing its turns, can leave the window drawing the settings of the middle daemon, which no longer runs, and not drawing the running one's. The window reloads by itself when its connection moves to the running daemon, and a reload puts it right.
+* Two updates in a row, the second starting while the daemon before the first is still finishing its turns, can leave the window drawing the settings of the middle daemon, which no longer runs. The window reloads by itself when its connection moves to the running daemon, and a reload puts it right.
 
-The Appearance tab is per person, not per daemon. The faces and the size apply immediately with no reload. They are not in `config.json`, and a daemon reached over `--server` from another machine never decides which font this screen uses. Each face offers the stacks that fit its role plus a field for a font name you have installed; whatever is chosen keeps a fallback stack behind it, so a name that resolves to nothing degrades to something readable.
-
-Text size is the type only: one overall size from 87.5% to 140% of the nine-step scale, plus a trim per group over the same range. Reading trims the transcript, the model's questions to you, thinking and review blocks, and headings. Interface trims controls, panels, status, notes (except the model's questions), and the ids shown in those rows. Code trims code set in monospace. A trim reaches steps, not faces: an id set in monospace inside an interface row, like the session id, follows the interface trim. The trims compose with the overall size: each step is its pixel value times the overall size times its trim, so making everything bigger and then bringing the code down a notch is two choices. [Zoom](#zoom-and-what-a-reload-keeps) is separate: ctrl+wheel scales the whole page, spacing included. The two compose: zoom multiplies everything, text size multiplies only the type.
+</details>
 
 ### Switching agents with Tab
 
-Tab selects the next agent and Shift+Tab the previous agent. Focus remains in the prompt box. Inside a modal, Tab moves between fields.
+**Tab** picks the next agent and **Shift+Tab** the previous one. The focus stays in the prompt box. The selector in the header does the same.
 
-The header dropdown does the same thing and lists each agent with the model it resolves to, e.g. `explore (qwen3-1.7b)`; the agent's description is in the option's tooltip.
+| To | Do |
+|---|---|
+| Next agent | **Tab** |
+| Previous agent | **Shift+Tab** |
+| Pick one | The header selector. Each agent is listed with the model it resolves to, such as `explore (qwen3-1.7b)`. The option's tooltip is the agent's description. |
+| Change only the model | `/model <profile>`. See [Switching models](#switching-models). |
 
-In the TUI, `/model` opens a picker listing every profile and agent with the model each resolves to. Use arrows to select, Enter to choose, and Esc to cancel. Choosing a profile changes the model for this conversation while this agent is current and leaves the agent alone; switching agents falls back to the new agent's own model, with your choice waiting when you switch back. Choosing an agent switches the agent as `/agent` does. `/model default` goes back to whatever the agent resolves to.
-
-Which model answers and which agent is answering are separate: before v0.117.0 the only way to change model was to switch agent, which also changed the prompt, the tools and the permissions.
+* `general-purpose` is always offered, in the selector and by Tab, even when config.json declares other agents and not it. It runs on `default_profile` with every tool.
+* Inside a window, and in any other text field or list, Tab moves the focus as usual.
+* Which model answers and which agent answers are separate choices. Switching the agent also changes the prompt, the tools and the permissions.
 
 ### Finding a word in the conversation
 
-**Ctrl+F**, or **Cmd+F**, opens a find bar above the transcript. Type a word and every occurrence in this conversation is marked; the one you are on is marked differently again.
+**Ctrl+F** or **Cmd+F**. Marks every match in this conversation, newest first.
 
-It searches backwards. The first match is the newest one — the last place the word came up — and **older** goes further back from there, through the conversation and then round to the newest again. **newer** goes the other way. **Enter** is older, **Shift+Enter** is newer, and **Esc** puts the bar away and takes the marks with it.
+![The find bar over a conversation, with matches marked](img/usage-find.png)
 
-Backwards because that is what a find in a conversation is usually for: where a path, an error or a name *last* came up, not where it first did. A browser's own find walks a page from the top, which is why this takes Ctrl+F from it. The desktop window has no find of its own at all — there is no browser around it — and this is the whole of one there.
+| To | Web UI and desktop window | TUI |
+|---|---|---|
+| Open | **Ctrl+F** or **Cmd+F** | **Ctrl+F** |
+| Next match further back | **Enter** or **older** | **Enter** or **Up** |
+| Back towards the newest | **Shift+Enter** or **newer** | **Down** |
+| Close and clear the marks | **Esc** | **Esc** or **Ctrl+C** |
 
-| | |
-|---|---|
-| What is searched | Every message: your prompts, replies, thinking blocks, tool calls and their results, reviews, and errors. Case is ignored. The separator that says a turn starts here is not searched, or every turn would match the word "you". |
-| Folded tool results | Searched, and landing on a match inside one opens it. A path or a stack trace in a tool result is exactly what a find is for, and scrolling to a match nothing on screen shows would not be finding it. |
-| While a turn is running | A reply is redrawn as it arrives, which takes the marks inside it with it. The count is made right again when the turn ends, and by moving to the next match. |
-| Switching conversation | Closes the bar. The matches were in the conversation you left. |
-| This conversation only | Not across sessions. |
+| Searched | Web UI | TUI |
+|---|---|---|
+| Scope | This conversation only | This conversation only |
+| Content | Prompts, replies, thinking, tool calls and results, reviews, errors | The transcript as drawn at the terminal's width |
+| Case | Ignored | Ignored |
+| Folded content | Tool results searched; a match opens its result | Folded reasoning searched only after **Ctrl+O** opens it |
 
-**The TUI** has the same find on **Ctrl+F** since v0.184.0. It opens a line under the prompt box, `find: <word>  3 of 12`, and what you type goes there, not to the prompt box.
+<details>
+<summary>Details: while a turn runs, switching conversation, the TUI find line</summary>
 
-| | |
-|---|---|
-| Keys | **Enter** or **Up** for older, **Down** for newer, round at either end. **Backspace** edits the word. **Esc** or **Ctrl+C** closes the find and takes the marks with it. **PgUp**, **PgDn** and **Shift+Up**/**Down** still scroll. |
-| Marks | Every match underlined, the current one in reverse video. A match off screen is scrolled to, a third of the way down. |
-| What is searched | The transcript as it is drawn at the terminal's width, case ignored. A word the width breaks across two rows is not found. Folded reasoning is not searched until **Ctrl+O** opens it. |
-| While a turn is running | The matches follow the reply as it arrives, and the current one stays where it was. |
-| When it closes | A permission prompt or a question from the model closes it, so their letters are not taken for the word. It does not open while one is on screen. Switching conversation closes it. |
-| Not `/` | The key first proposed for this was `/`. Every slash command starts with `/` on an empty prompt, so a find on that key would take the first character of each one. |
+* Newest first because a find in a conversation usually looks for where a path or error last came up.
+* The search goes round: past the oldest match it starts again at the newest.
+* The turn separator is not searched.
+* While a turn runs, a reply redrawn as it arrives loses its marks. The count is corrected when the turn ends or on the next step.
+* Switching conversation closes the bar.
+* **Esc** in the prompt box stops a running turn and leaves the bar open. **Esc** in the find field closes it.
+* TUI: the find line sits under the prompt box as `find: <word>  3 of 12`. Typing goes to it, not to the prompt. **PgUp**, **PgDn** and **Shift+Up**/**Down** still scroll. Every match is underlined and the current one is in reverse video, scrolled a third of the way down. A word broken across two rows by the width is not found. A permission prompt or a question from the model closes it, and it does not open while one is on screen.
+* The desktop window has no browser find of its own; this is the only find there.
+
+</details>
 
 ### Translate
 
-Select text, right-click, and choose **Translate to** *language*. The translation appears in a balloon under the selection, or over it when there is no room below. Whatever language the selection is in, the translation is into the one language the settings name.
+Select text, right-click, and choose **Translate to** *language*. The translation appears in a balloon under the selection, or over it when there is no room below. Every translation is into the one language the settings name, whatever language the selection is in.
 
-| Item | Behavior |
+| Where | The item |
 |---|---|
-| Where | The desktop window on Windows and macOS: the item is in the window's own right-click menu, after Copy, whenever text is selected: your prompt, a reply, a tool result, a settings field. On macOS a right-click on a word with nothing selected selects that word first, so the item translates the word. The macOS menu also has the system's own Translate item, which uses Apple's translation and not the agent. The SSH and PowerShell panels, in the desktop window on every platform and in the Web UI: their own right-click menu has **Translate**. The desktop window on Linux, and a Web UI in another browser, have no item outside those panels: the menu there is the browser's own. |
-| Settings | The Translate group on the settings window's Tools tab. **Agent**: the agent whose model translates, from the agents a turn can run as; the default agent until one is picked. **Into**: the language, from a list or, with "Another language…", as you name it (up to 40 characters). Saved as `"translate": {"agent": "...", "target": "..."}` in config.json; the target is English until set. A change applies to the next translation, in every window. |
-| The balloon | Titled "Translation into *language*". The translation is drawn as the model writes it. Below it: the agent and model, and the seconds it took. **Copy** copies it; **×**, Escape, or a press outside the balloon closes it. Escape in the prompt box closes the balloon and does not stop a running turn. A new translation replaces the one on screen, and a reply to an older request is never drawn over a newer one. |
-| What is sent | The selection, up to 20,000 characters, to the agent's model in one request with no tools and nothing of the conversation. Text in the selection that reads as an instruction is translated, not followed. Code, commands, paths and URLs are kept as written. Text already in the target language comes back unchanged. |
-| Failures | A model that stops before the end is marked "cut short" under the translation. A model or provider that fails shows "Not translated:" and the reason. An empty selection, or one over 20,000 characters, is refused before anything is sent. |
+| Desktop window, Windows and macOS | In the window's own right-click menu, after Copy, whenever text is selected: your prompt, a reply, a tool result, a settings field |
+| Desktop window, macOS | A right-click on a word with nothing selected selects that word first, so the item translates the word. The system's own Translate item is also in the menu; it uses Apple's translation, not the agent. |
+| SSH and PowerShell panels, everywhere | The panel's own right-click menu: **Copy**, **Paste**, **Translate** |
+| A browser tab, outside those panels | No item. The menu there is the browser's own. |
+
+On Windows the item needs WebView2 runtime 95 or later. With an older runtime the menu has no item, and `%LocalAppData%\localcode\gui-frame.log` says why.
+
+| Setting | Default | Change it |
+|---|---|---|
+| **Agent**: whose model translates | The default agent | Settings, Tools tab, Translate group. Any agent a turn can run as. |
+| **Into**: the target language | English | Same group. A listed language, or **Another language…** named as you would, up to 40 characters. |
+
+Both are saved as `"translate": {"agent": "...", "target": "..."}` in config.json. A change applies to the next translation, in every window.
+
+| Balloon | Behavior |
+|---|---|
+| Title | "Translation into *language*" |
+| Text | Drawn as the model writes it |
+| Under it | The agent and model, and the seconds it took |
+| **Copy** | Copies the translation |
+| Move | Drag the title row (not **Copy** or **×**). The balloon stays inside the window, and where you put it for the rest of that translation. The next translation appears beside its own selection. |
+| Close | **×**, **Esc**, or a press outside the balloon. **Esc** in the prompt box closes the balloon and does not stop a running turn. |
+| Another translation | Replaces the one on screen. A reply to an older request is never drawn over a newer one. |
+
+| Limit | Behavior |
+|---|---|
+| What is sent | The selection, up to 20,000 characters, to the agent's model in one request with no tools and nothing of the conversation |
+| Instructions in the text | Translated, not followed |
+| Code, commands, paths, URLs | Kept as written |
+| Text already in the target language | Comes back unchanged |
+| A model that stops before the end | "The model stopped before the end: select less to see the rest." under the translation |
+| A model or provider that fails | "Not translated:" and the reason |
+| An empty selection, or one over 20,000 characters | Refused before anything is sent |
 
 The API is `POST /api/translate` and `POST /api/settings/translate`: see [API.md](API.md#translate).
 
 ### Model output renders as markdown
 
-The built-in offline renderer supports headings, emphasis, inline code, fenced code with syntax highlighting, lists, blockquotes, links, horizontal rules, and GFM tables. Unsupported Markdown and raw HTML are escaped as text. Model output cannot inject HTML.
+A built-in offline renderer draws the model's replies. Model output cannot inject HTML.
 
-Every `http://` or `https://` address in the model's output is a link, written as `[text](address)` or bare, in prose, in inline code and in code blocks. A click opens it in your own browser: a new tab in a browser, and the system's default browser from the desktop window. The link leaves out what the model wrote around the address: a quote or angle bracket, punctuation that ends the sentence (`.`, `,`, `;`, `:`, `!`, `?`), a closing bracket the address does not open, and a word in another script written onto its end, such as a Korean particle (`https://example.com에서` links `https://example.com`). A path segment in another script after a `/` stays in the address. An underscore or asterisk inside an address is part of it, not emphasis. A link always opens the address it shows. A `[text](address)` link whose text reads as a web address (it contains `://` or a word starting with `www.`, read with emphasis, letter case, full-width forms and invisible characters set aside) opens that address only when it is the same one. Otherwise the text is shown as written with the address beside it, each opening itself: `[https://a.example](https://b.example)` shows both. The text of a link is what a page the model read can write. A code block is never a link's text. This is a heuristic over what text looks like: an address written in look-alike letters of another script is not recognised.
+| Drawn | Not drawn |
+|---|---|
+| Headings, emphasis, inline code, lists, blockquotes, links, horizontal rules | Raw HTML: shown as text |
+| Fenced code, highlighted for Go, JavaScript and TypeScript, Python, shell (`sh`, `bash`, `zsh`), JSON, YAML and Markdown. Other languages are shown untinted. | Other Markdown: shown as text |
+| GFM tables. A wide table scrolls sideways inside the transcript. | A copy button on code blocks: there is none. Select the text. |
+| LaTeX symbols a model writes for a math renderer: `$\rightarrow$` shows as →, `$\text{word}$` as its words, Greek letters and common operators as their characters | A `$` span with no backslash command, such as `$PATH` or a price: left as written. A span that is real maths after the symbols are replaced is left as written too. |
+| Every `http://` or `https://` address as a link, in prose, inline code and code blocks | |
+
+A link opens in your own browser: a new tab in a browser, and the system's default browser from the desktop window. A link always opens the address it shows.
+
+<details>
+<summary>Details: where a link starts and ends, and links whose text is an address</summary>
+
+* An address is a link whether written as `[text](address)` or bare.
+* The link leaves out what the model wrote around the address: a quote or angle bracket, punctuation that ends the sentence (`.`, `,`, `;`, `:`, `!`, `?`), a closing bracket the address does not open, and a word in another script written onto its end, such as a Korean particle (`https://example.com에서` links `https://example.com`).
+* A path segment in another script after a `/` stays in the address.
+* An underscore or asterisk inside an address is part of it, not emphasis.
+* A `[text](address)` link whose text reads as a web address (it contains `://` or a word starting with `www.`, read with emphasis, letter case, full-width forms and invisible characters set aside) opens that address only when it is the same one. Otherwise the text is shown as written with the address beside it, each opening itself: `[https://a.example](https://b.example)` shows both. The text of a link is something a page the model read can write.
+* A code block is never a link's text.
+* This is a heuristic over what text looks like. An address written in look-alike letters of another script is not recognised.
+
+</details>
 
 ### Watching a long turn
 
-Each tool the model runs gets its own line in the transcript, written the moment the call starts and completed when it ends:
+Each tool call gets one line in the transcript, written when the call starts and completed when it ends.
 
 ```
 ▸ bash  go test ./...                                    running…
 ✓ bash  go test ./...                                    14 lines
 ```
 
-The marker pulses during execution and becomes `✓` or a red `✗` at completion. Click a tool line to expand or collapse its full arguments and result.
+| State | The line shows |
+|---|---|
+| Running | A pulsing `▸` and `running…` |
+| Done | `✓` and the result: a one-line result of up to 60 characters as it is, a longer one as `N lines`, an empty one as `done` |
+| Failed | A red `✗` and `failed` |
+| The turn stopped first | A dash marker and `stopped`, `not run` or `did not finish` |
 
-The status bar shows the current tool. Completed tool lines remain in the transcript.
+| To | Do |
+|---|---|
+| See the full arguments and the result | Click the line. Click again to fold it. |
+| See what an `edit` or `write_file` changed | Click the line. The diff shows with the detail, up to 100 lines. |
+| See what is running now | The status text names the running tool |
 
 The TUI writes the same one-line entries, without the expandable detail.
 
-Submitted prompts appear immediately in a dimmed state. Daemon acknowledgement confirms the entry. Each message has one recorded transcript event.
+<details>
+<summary>Details: prompts as they are sent, turn boundaries, browser captures</summary>
 
-User turns start with a `You` boundary row and a left border across the full prompt. The TUI uses a `You ────────` row and `▌` gutter. Neither client adds an inline `You:` prefix.
+* A submitted prompt appears at once, dimmed. The daemon's acknowledgement confirms it. Each message has one recorded transcript event.
+* Each user turn starts with a `You` boundary row and a left border across the whole prompt. The TUI uses a `You ────────` row and a `▌` gutter. Neither client adds an inline `You:` prefix.
+* A capture the browser tool saved shows under the call that took it.
+* Completed tool lines stay in the transcript.
+
+</details>
 
 ### Redirecting a turn while it runs
 
-Messages sent during a turn reach the model at its next tool boundary. A running tool finishes before the message is delivered.
+Type and send while a turn runs. The message reaches the model at its next tool boundary.
 
-Pending messages show a delivery notice. Once the model receives the message, it becomes a confirmed user turn at that point in the transcript.
+| What happens | Behavior |
+|---|---|
+| While it waits | The message shows a delivery notice |
+| On delivery | It becomes a confirmed user turn at that point in the transcript. The model is told the text came from you mid-task, so it is not taken for tool output. |
+| Several messages | They arrive in the order you typed them |
+| The turn ends first | The message is answered as the next ordinary message. Nothing is dropped either way. |
 
-Several messages can stack up, and they arrive in the order you typed them. The model is told the text came from you mid-task, so it is not mistaken for tool output.
+**Limits**
 
-Limits:
-
-* A new message does not interrupt a running tool. Stop or Esc cancels the turn and discards pending messages.
-* Slash commands are refused during an active turn. They are not queued or delivered as model text.
+* A message does not interrupt a running tool. The tool finishes first.
+* **Esc** or **stop** cancels the turn and discards pending messages.
+* Slash commands are refused during a turn. They are not queued or delivered as text.
 * A message with an image is not delivered mid-turn. The Web UI refuses it and leaves the text and the image in the box.
 
-If the turn happens to finish in the instant between your pressing Enter and the daemon accepting the message, it is answered as an ordinary next message instead. Nothing is dropped either way.
+### Zoom and what a reload keeps
 
-## Part 7. Agents and automation
+**Ctrl** or **Cmd** with the wheel, or with `+`, `-` and `0`, sizes the page. The steps are 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300%.
 
-Agents select models and tool scopes. Smart Agent changes how one agent works. Orchestration adds the built-in specialists, delegation and explicit stage plans. Scheduled and repeating tasks require the daemon to remain running.
+| To | Do |
+|---|---|
+| Zoom in | **Ctrl** or **Cmd** and wheel up, or `+` (`=` also works) |
+| Zoom out | **Ctrl** or **Cmd** and wheel down, or `-` |
+| Back to 100% | **Ctrl+0** or **Cmd+0** |
+
+| Kept across a reload | Scope |
+|---|---|
+| Zoom | The page: every window on this daemon's address, after a reload and in the next window. The desktop window also keeps it in `~/.localcode/window-state.json`, on whatever port it is given. See [Settings](#settings). |
+| Panel widths | The same as zoom |
+| Faces and text size | The same as zoom |
+| The open conversation | This window only. Two windows on one daemon each come back to their own. A window opened fresh starts at the conversation at the top of the session panel. |
+
+* `/update` reloads the desktop window's page on its own when the daemon hands over. The zoom and the open conversation come back with it.
+* Zoom and text size are separate. Zoom scales the whole page, spacing included. The text size on the [Appearance](#settings) tab scales only the type. Changing one never resets the other.
+* A zoom key held with **Alt** is not a zoom, because **Ctrl+Alt** is AltGr on Windows and Linux.
+* A zoom key or wheel turn over the browser panel zooms the window and is not passed to the page in the panel.
+
+## Part 7. Agents and models
+
+Which agent answers, on which model, with which tools. One agent answering each prompt is the default; Smart Agent, Orchestration, Auto delegation and Debate are off until you turn them on.
+
+An agent is a name that picks a profile (provider and model) and adds a prompt, a tool list, permission rules and a step cap. `general-purpose` exists without configuration: it runs on `default_profile` with no prompt or tool restriction of its own.
+
+### Choosing a mode
+
+| Mode | What it changes | Model calls | Default | Turn on |
+|---|---|---|---|---|
+| Plain agent | One agent answers each prompt with its own profile, prompt and tools | One per step of the turn | On | Nothing to turn on. Pick the agent with **Tab** or `/agent` |
+| [Plan mode](#plan-mode) | The conversation switches to a read-only agent. History is kept | As plain | Not selected | **Tab** or `/agent plan`. Needs a `plan` agent in `agents`, or Orchestration on |
+| [Smart Agent](#smart-agent) | How the one agent works: a work order, `update_plan`, `ask_user`, fallback profiles, a turn log, cache markers, a credential guard. Delegates nothing | As plain, plus retries and fallbacks after a provider failure | Off | `/smart-agent on`, **Settings** > **Behavior** > **Smart Agent**, or `"smart_agent": true` |
+| [Orchestration](#orchestration) | The model may hand work to other agents: six built-in specialists, `Task`, `TaskBackground`, `TaskCollect`, `Orchestrate` plans | One extra agent turn, in its own context, per delegation. A plan: up to 32 agent turns | Off | `/orchestrate on`, **Settings** > **Tools** > **Orchestration**, or `"orchestrate": true` |
+| [Auto delegation](#auto-delegation) | A prompt matching one of your globs is answered by another agent. The main model does not run for it | One turn of the other agent in place of the main model's | Off | An `auto_delegate` block, then `/auto-delegate on` or the **auto-delegate:** pill |
+| [Debate](#debate) | This conversation's agent writes, 1 to 3 reviewer agents review, repeated until all approve or the rounds run out | Up to rounds x (1 + reviewers) turns: 40 at 10 rounds with 3 reviewers | Per request | `/debate`, the **debate** button, or asking in plain language |
+
+* Smart Agent and Orchestration are independent. Either can be on without the other.
+* Auto delegation and Debate work with Orchestration off. Debate reviewers include the six specialists only while Orchestration is on.
 
 ### Available tools
 
-| Tool | Needs permission | Purpose |
-|---|---|---|
-| `read_file` | No | Read a file with line numbers |
-| `view_image` | No | Attach an image file (PNG, JPEG, GIF or WebP, up to 3.75 MB and 8000 pixels a side) so the model sees it as it sees a pasted image. Offered only to a model that is sent images: see [Which models are sent images](#which-models-are-sent-images). |
-| `glob` | No | Find files by pattern, `**` supported |
-| `grep` | No | Search file contents by regex. Stops at 200 matches and says so; names any file it could not open or could not finish reading. See [Grep completeness reporting](#grep-completeness-reporting) |
-| `write_file` | Yes | Create or overwrite a file. Refused on a file changed since the conversation last saw it: see [A file changed since the model read it](#a-file-changed-since-the-model-read-it). |
-| `edit` | Yes | Replace a specific string in a file. Refused on a file changed since the conversation last saw it, as `write_file` is. |
-| `bash` | Yes, except default Git allowance | Shell command with a two-minute default timeout. Reports exit status, empty output, timeout, and cancellation separately. `grep` 1, `diff` 1, and `test` 1 are ordinary results; `grep` 2 is an error. See [Python on Windows](#python-on-windows). |
-| `Skill` | No | Load a skill body by name. Registered only when skills exist. |
-| `check` | No | Run this project's own `verify_command` and report its output and exit status. Registered only when that key is set. One run at a time per directory, so a concurrent panel of reviewers does not start several copies of your test suite in one tree; a call that queued says so. |
-| `browser` | No | Work a web page in the browser shown in the desktop window's browser panel: open, read, screenshot, click, type, key, scroll. Offered only with the browser setting on and the conversation open in the desktop window. A deny rule matches the page's URL. See [Browser](#browser). |
-| `ssh` | Yes, inside the tool | Work on other machines over SSH, in terminals shown in the SSH panel: connect, run, type, key, read, wait, list, close. Offered with the ssh setting on, in a turn that is not a scheduled run. Asks under `ssh_connect`, `ssh` and `ssh_input`. See [SSH](#ssh). |
-| `powershell` | Yes, inside the tool | Work in PowerShell on this computer, in terminals shown in the PowerShell panel: open, run, type, key, read, wait, list, close. Windows only. Offered with the powershell setting on, in a turn that is not a scheduled run. Asks under `powershell` and `powershell_input`. See [PowerShell](#powershell). |
-| `rdp` | Yes, inside the tool | Work in remote desktops shown in the remote desktop panel: connect, list, screenshot, click, drag, move, scroll, type, key, wait, close. The desktop window on Windows only. Offered with the rdp setting on while a desktop window shows the conversation, in a turn that is not a scheduled run. Asks under `rdp_connect` and `rdp_input`. See [Remote desktop](#remote-desktop). |
-| `session_read` | No | Read another conversation on this daemon: `mode=summary` for what it concluded and which files it touched, `mode=transcript` for its messages a page at a time. Not offered to a delegated sub agent. See [Referring to another conversation](#referring-to-another-conversation-with-name) |
-| `mcp__<server>__<tool>` | Yes, always | Tools from each configured MCP server. Never in a turn `localcode run` builds itself, which connects no MCP servers; a `--session` turn routed to a running daemon has the daemon's. |
-| `Task` | No | Delegate to another named agent and wait for its result. Offered only with [orchestration](#orchestration) on and 2 or more agents to delegate to. |
-| `TaskBackground` | No | Start a sub agent and return its task id straight away. Offered only with [orchestration](#orchestration) on and 2 or more agents to delegate to. |
-| `TaskCollect` | No | Wait for background sub agents and return what they found. Offered only with [orchestration](#orchestration) on and 2 or more agents to delegate to. |
-| `Orchestrate` | Yes, always | Run a validated plan of delegated stages. Offered only with [`/orchestrate`](#orchestration) on, and never inside a stage of a run. In a turn with nobody to ask (`localcode run` or a scheduled prompt) it is not offered at all unless something already authorizes it: `skip_all`, `skip_tools`, or an `"Orchestrate": "allow"` rule. A background task is not one of those turns: its permission question is mirrored into the conversation that started it and answered there, so with the switch on it is offered the tool with nothing pre-authorizing it. A delegated sub-agent keeps the tool but is not given the orchestration prompt. It asks on every call and a run is up to 32 agent turns, so a turn that would have to ask loses the tool rather than building a whole plan and being refused at the last step. |
-| `Answer` | No | Report a stage's result in the shape its plan declared. Offered only inside an orchestration stage that declared one. |
-| `Verdict` | No | Report a review's result as a boolean plus findings. Offered only to a reviewer inside a debate. See [Debate](#debate). |
-| `memory_save` | Only for `user` scope | Save a note in `session`, `project` or `user` memory, or replace the note of that name. Refuses a credential. A sub agent may save session notes only. Registered while `auto_memory_enabled` is on. See [Auto memory](#auto-memory). |
-| `memory_read` | No | Read one note in full, by name. Counts as a use. With `archived`, read an archived copy instead: the text a save replaced, or a note forgotten or retired; the most recent, or the `copy` that `memory_search` named. |
-| `memory_search` | No | Find notes containing every word of a query, in every scope, archived notes and hand-written `MEMORY.md` lines included; an archived hit comes with the exact `memory_read` call that shows it. With no query, list the live notes, up to 200 a scope; archived notes are found only by a query. |
-| `memory_forget` | Only for `user` scope | Move a note to the archive, or bring one back with `restore`: the most recent archived copy, or the `copy` named. At most 10 per turn in project scope and 10 in user scope. |
-| `update_plan` | No | Write or update the checklist for work the model is doing itself, shown in the transcript. Exactly one step may be `in_progress`, and one-step plans are refused. The model is also told never to move a step from `pending` straight to `completed`, but that is guidance in the tool description rather than a refusal: the tool records the list it is given and does not compare it with the last one. Offered only with [Smart Agent](#smart-agent) on. Distinct from `Orchestrate`, which delegates stages to other agents. |
-| `ask_user` | No | Ask the user one question mid-turn and wait for the answer, without ending the turn. 2 to 4 short options, most recommended first; the user can answer in their own words instead. Once per turn. Offered only with [Smart Agent](#smart-agent) on, and only where somebody is watching: never in a one-shot run, a scheduled run, or a delegated sub agent. |
-| `Debate` | Yes, always | Book a debate: this session's agent writes, another agent reviews, round after round. Called instead of doing the work; the first round is where the work happens. Confirmation shows the parsed task, reviewers, rounds, and maximum model turns before execution. Not offered inside a debate, in an unattended turn, or to a delegated sub agent. See [Debate](#debate). |
-| `Schedule` | Yes, always | Book a prompt to run at a parsed future time in this conversation. The daemon has to still be running then. The prompt reaches the run as plain text: a leading `/` or `!` does not run a command. Refused inside a scheduled run. See [Scheduled tasks](#scheduled-tasks). |
-| `Command` | No | Run one of this session's own commands as a turn of its own, immediately after the current one ends. Offered only with [`/model-invocable`](#model-invocable) on, only for what has opted in (built-ins named in config.json's `model_commands`, plus custom commands and skills with `model_invocable: true` in their frontmatter), and never inside a command run: one command cannot book another. There is no wildcard. |
+Every tool the model can call, and when it is offered. A tool that is not offered is left out of the request, not refused.
 
-The loop ends when the model stops requesting tools. `Verdict` and `Answer` also end the turn after a valid completion result. With `/repeat-limit` on, consecutive steps containing only previously repeated tool calls end the turn, after the configured number of them, with a transcript notice that names the repeated calls. The guard is off by default. A step is one model reply; a repeat is a call with the same tool and the same arguments as one already made this turn, so alternating between two earlier reads counts. A new edit between repeated checks counts as progress. `/repeat-limit <steps>` moves the ceiling and `/repeat-limit off` removes it; the settings window has the same control. See [A model that repeats itself](#a-model-that-repeats-itself).
+| Tool | What it does | Offered when | Asks permission |
+|---|---|---|---|
+| `read_file` | Read a file with line numbers. With Smart Agent: `offset` and `limit`, 800 lines by default | Always | No |
+| `view_image` | Show the model an image file: PNG, JPEG, GIF or WebP, up to 3.75 MB and 8000 pixels a side | The model is sent images. See [Which models are sent images](#which-models-are-sent-images) | No |
+| `glob` | List files matching a pattern. `**` supported | Always | No |
+| `grep` | Search file contents by regex. Stops at 200 matches and says so. See [Grep completeness reporting](#grep-completeness-reporting) | Always | No |
+| `write_file` | Create or overwrite a file. Refused on a file changed since this conversation saw it: see [A file changed since the model read it](#a-file-changed-since-the-model-read-it) | Always | Yes |
+| `edit` | Replace one exact string in a file. Same stale-file refusal as `write_file` | Always | Yes |
+| `bash` | Run one shell command. 2 minutes per command, fixed. See [Naming the shell](#naming-the-shell) and [Python on Windows](#python-on-windows) | Always | Yes, except `git` commands. See [Fine grained permission rules](#fine-grained-permission-rules) |
+| `Skill` | Load a skill's body by name | At least one skill exists | No |
+| `check` | Run this project's `verify_command` and report its output and exit status. 5 minutes per run | `verify_command` is set | No |
+| `browser` | Work a page in the desktop window's browser panel: `navigate`, `back`, `forward`, `reload`, `read`, `screenshot`, `click`, `type`, `key`, `scroll`, `wait`. See [Browser](#browser) | Browser setting on, and a desktop window shows this conversation's browser panel. Not in a turn nobody watches | No. A `browser` deny rule matching the URL refuses. A file outside the workspace asks the `read_file` question |
+| `ssh` | Work on other machines in the SSH panel: `connect`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [SSH](#ssh) | SSH setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `ssh_connect`, `ssh` and `ssh_input` |
+| `powershell` | Work in PowerShell on this computer in the PowerShell panel: `open`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [PowerShell](#powershell) | Windows, PowerShell setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `powershell` and `powershell_input` |
+| `rdp` | Work in remote desktops in the remote desktop panel: `connect`, `list`, `screenshot`, `click`, `drag`, `move`, `scroll`, `type`, `key`, `wait`, `close`. See [Remote desktop](#remote-desktop) | Desktop window on Windows, Remote desktop setting on, and that window shows this conversation. Not in a sub-agent or a turn nobody watches | Inside the tool, under `rdp_connect` and `rdp_input` |
+| `session_read` | Read another conversation on this daemon: `mode=summary` for what it concluded and which files it touched, `mode=transcript` for its messages a page at a time. See [Referring to another conversation](#referring-to-another-conversation-with-name) | Daemon turns, not in a sub-agent | No |
+| `mcp__<server>__<tool>` | A tool from a configured MCP server | The server is connected and not turned off with `/mcps` | Yes |
+| `Task` | Delegate to another agent and wait for its answer. See [One delegation: `Task`](#one-delegation-task) | Orchestration on, and 2 or more agents to delegate to | No |
+| `TaskBackground` | Start a sub-agent and return its task id at once. See [Running several at once](#running-several-at-once) | As `Task` | No |
+| `TaskCollect` | Wait for background sub-agents and return their answers | As `Task` | No |
+| `Orchestrate` | Run a validated plan of delegated stages. See [Orchestration](#orchestration) | Orchestration on, not inside a run. In a turn nobody watches, only when already allowed | Yes |
+| `Answer` | Report a stage's result in the shape its plan declared | Inside an orchestration stage that declared `returns` | No |
+| `Verdict` | Report a review: approved or not, with findings. See [Debate](#debate) | A debate reviewer's turn | No |
+| `memory_save` | Save a note in `session`, `project` or `user` memory, or replace the note of that name. Refuses a credential. See [Auto memory](#auto-memory) | `auto_memory_enabled` on (the default). A sub-agent may save session notes only | `user` scope only |
+| `memory_read` | Read one note in full, by name. With `archived`, an archived copy: the most recent, or the `copy` that `memory_search` named | `auto_memory_enabled` on | No |
+| `memory_search` | Find notes containing every word of a query, in every scope, archived notes and hand-written `MEMORY.md` lines included. No query: list the live notes, up to 200 a scope | `auto_memory_enabled` on | No |
+| `memory_forget` | Move a note to the archive, or bring one back with `restore`. At most 10 per turn in project scope and 10 in user scope | `auto_memory_enabled` on | `user` scope only |
+| `update_plan` | Keep a checklist of the model's own work, shown in the transcript. Distinct from `Orchestrate` | Smart Agent on | No |
+| `ask_user` | Ask the person one question without ending the turn: 2 to 4 options, most recommended first, or an answer in their own words. Once per turn | Smart Agent on, and somebody watching: never in `localcode run`, a scheduled run or a sub-agent | No. The question is the prompt |
+| `Debate` | Book a debate instead of doing the work: this agent writes, others review | Daemon turns. Not inside a debate, a turn nobody watches, or a sub-agent | Yes |
+| `Schedule` | Book a prompt to run in this conversation at a future time. The prompt arrives as plain text: a leading `/` or `!` runs nothing. See [Scheduled tasks](#scheduled-tasks) | Daemon turns. Refused inside a scheduled run | Yes |
+| `Command` | Run one of this session's commands as a turn of its own, right after this one. See [`/model-invocable`](#model-invocable) | `/model-invocable` on and at least one command opted in. Not inside a command run | No |
+
+* "Yes" means asked unless a permission rule or a permission switch already allows the call.
+* A turn nobody watches is a `localcode run` turn or a scheduled run.
+* `localcode run` builds its own tool set. It never offers `browser`, `ssh`, `powershell`, `rdp`, `ask_user`, `Debate`, `Verdict`, `Schedule`, `session_read` or MCP tools. With `--bare` it also leaves out `Skill` and the memory tools. A `--session` run handed to a running daemon gets the daemon's tools.
+
+<details>
+<summary>Details: limits per tool, how a turn ends, misspelled tool names, broken arguments</summary>
+
+| Tool | Limits and behaviour |
+|---|---|
+| `bash` | 2 minutes per command, not configurable. Takes only `command`. Output kept up to 4 MiB: the first 2 MiB and the last 2 MiB. Exit status, empty output, a timeout and a cancellation are reported apart. `grep` exiting 1, `diff` 1 and `test` 1 are ordinary results; `grep` exiting 2 is an error. |
+| `check` | Runs exactly `verify_command` in the session's workspace, with no arguments. 5 minutes per run. One run at a time per directory: a second call waits for the first and says it waited, so a panel of reviewers does not start several copies of a test suite in one tree. |
+| `grep` | 200 matches. Lines up to 1 MB. Names files it could not open or finish. With Smart Agent: 30 matches per file, matching lines clipped at 400 bytes. |
+| `glob` | With Smart Agent: 500 paths. |
+| `read_file` | With Smart Agent: 800 lines per call unless `limit` says otherwise. |
+| `update_plan` | One-step plans are refused. More than one step `in_progress` is refused. The model is told not to move a step from `pending` straight to `completed`; the tool does not check it. |
+| `Orchestrate` | In a turn nobody watches it is offered only when `skip_all`, `skip_tools` or an `"Orchestrate": "allow"` rule already allows it. A background task is watched: its question is mirrored into the conversation that started it. A user-defined agent delegated to keeps the tool but gets no orchestration prompt. |
+| `Command` | Offered only for what opted in: built-ins named in `model_commands`, and custom commands and skills with `model_invocable: true` in their frontmatter. No wildcard. One command cannot book another. |
+| Every tool | One result takes at most a quarter of the context window. See [Context window management](#context-window-management). |
+
+A turn ends when:
+
+* The model stops calling tools.
+* `Verdict` or `Answer` returns a valid result.
+* The agent's `steps` cap is reached: the model is asked for a final reply without tools.
+* The repeat guard is on and the turn spends its limit on steps that only repeat earlier calls. Off by default. `/repeat-limit <steps>` sets it; see [A model that repeats itself](#a-model-that-repeats-itself).
+
+Misspelled tool names:
+
+* An unambiguous variant such as `bash.command`, `functions.bash` or `readFile` resolves, against this agent's tools only. The result names the resolved tool.
+* A name that does not resolve returns the agent's tool list, whatever its arguments. Resolution cannot reach a tool the agent is not allowed.
+
+Arguments that are not a JSON object (for example a missing closing brace):
+
+* The call is not run. Its result says what was wrong and how the arguments ended, so the model can call again.
+* Later requests carry the call with `{}` as its arguments, so an endpoint that parses the history (LiteLLM, the Anthropic API, Bedrock) does not refuse every request after it.
+* The session log keeps the arguments as the model wrote them.
+* Empty or `null` arguments are a call with no arguments: the tool gets `{}`.
+
+</details>
 
 #### A file changed since the model read it
 
-`write_file` and `edit` are refused on a file whose content changed since the conversation last saw it. The model is told to read it again and make the change on what it holds now. This stops a write from throwing away an edit you made in your editor while the model worked, and an edit from landing in code that moved under it.
+`write_file` and `edit` refuse a file whose content changed since this conversation last saw it. The model is told to read it again and make the change on what it holds now. An edit you made in your editor while the model worked is not overwritten.
 
-* What the conversation has seen is the content its own `read_file` returned, whatever window of the file was shown, or what the file held after its own `write_file` or `edit` and the `post_tool_use` hooks that follow it. A formatter run by such a hook changes nothing the model has not seen.
-* A change counts whoever made it: you, another conversation, the model's own `bash` command, or `/rewind`.
-* A file removed since it was read is refused too, so a write does not bring back a file you deleted.
-* A file the conversation never read or wrote is not refused.
-* One file reached through a symlink, or in another case on macOS and Windows, is one file.
+| Case | Refused |
+|---|---|
+| Changed by anyone since the conversation saw it: you, another conversation, the model's own `bash`, `/rewind` | Yes |
+| Removed since it was read | Yes, so a write does not bring back a file you deleted |
+| Never read or written by this conversation | No |
+| Changed by a `post_tool_use` hook after the conversation's own write (a formatter) | No: the hook's result counts as seen |
+
+<details>
+<summary>Details: what counts as seen, symlinks, restarts</summary>
+
+* Seen means the content the conversation's own `read_file` returned, whatever window of the file was shown, or what the file held after its own `write_file` or `edit` and the hooks that follow it.
+* One file reached through a symlink, or spelled in another case on macOS and Windows, is one file.
 * Writes this process makes to one file go one at a time.
 * It is a guard, not a lock. A change another program makes between the check and the write is not seen.
-* It is kept in memory. A restart or an update starts every conversation with nothing seen, so nothing is refused until the model reads a file again.
+* It is kept in memory. After a restart or an update nothing is refused until the model reads a file again.
 
-Unambiguous tool-name variants such as `bash.command`, `functions.bash`, or `readFile` resolve only against tools available to that agent. The result reports the resolved name. An unresolved name returns the allowed tool list. Resolution cannot bypass tool restrictions.
+</details>
 
-A call whose arguments are not a JSON object, such as one missing its closing brace, is not run.
+#### Naming the shell
 
-* Its result tells the model what was wrong and how the arguments ended, so the model can call again.
-* Later requests carry the call with `{}` as its arguments. An endpoint that parses the history (LiteLLM, the Anthropic API, Bedrock) would otherwise refuse that request and every one after it.
-* The session log keeps the arguments as the model wrote them.
-* Arguments that are empty or `null` are a call with no arguments: the tool is given `{}`.
-* A call to a tool that does not exist is answered with the list of tools first, whatever its arguments.
+`shell` names the program that runs every `bash` call, every hook and every custom command.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `shell` | `sh`. On Windows: `sh` on `PATH`, then `Git\bin\bash.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%` and `%LocalAppData%\Programs`, then `%ComSpec%` (`cmd.exe`) | A shell that is not POSIX turns every `bash` `allow` rule into `ask` |
+
+* POSIX shells, by program name: `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh`, `zsh`, `busybox`. Anything else counts as not POSIX.
+* The `cmd.exe` fallback on Windows is not POSIX, whether or not `shell` is set.
+* A `deny` rule is unaffected.
+* On Windows every command runs with `NoDefaultCurrentDirectoryInExePath=1`, whichever shell runs it. A program in the working directory has to be named with its path: `.\gradlew build`, not `gradlew build`.
+
+<details>
+<summary>Details: why a non-POSIX shell asks, and why the Windows variable is set</summary>
+
+* A `bash` rule is decided by splitting the command line at `;`, `&&`, `||`, `|` and `&` and requiring every piece to be permitted. This keeps an `allow` for `git *` from also allowing `git status && rm -rf ~`.
+* The split reads the line the way a POSIX shell does, including a backslash escaping the next character.
+* In `cmd.exe` a backslash escapes nothing and `&` still separates commands. `git status \& rm -rf /` is one piece to the split and two commands to `cmd.exe`, so an `allow` cannot be trusted there.
+* Without `NoDefaultCurrentDirectoryInExePath`, `cmd.exe` looks in the current directory before `PATH`, so a `git.bat` in the workspace would run in place of git for every `git` command an allow rule passed. The variable is inherited, so it also covers the `cmd.exe` npm runs package scripts under.
+
+</details>
 
 ### Combining agents
 
-Agents map names to profiles. Add `description`, `prompt`, `tools`, `permission`, and `steps` to define specialized delegation roles.
+An agent is an entry under `agents`. Declare one to add a role, or to replace a built-in specialist of the same name.
 
-The profile names below are the ones `config.example.json` ships, so this block can be pasted onto a copy of it. A profile an agent names has to exist, or the daemon refuses to start.
+The profile names below are the ones `config.example.json` ships, so the block can be pasted onto a copy of it.
 
 ```json
 "agents": {
@@ -2559,100 +4111,156 @@ The profile names below are the ones `config.example.json` ships, so this block 
 }
 ```
 
-An explicit agent definition replaces the built-in specialist with the same name, including its prompt, profile, and tools. Other names add agents.
+| Field | Default | Effect |
+|---|---|---|
+| `profile` | `default_profile` | Which provider and model. An unknown name stops startup. Unset with no `default_profile` stops startup. |
+| `description` | None | The one line another agent reads when picking a delegate |
+| `prompt` | None | Appended after the base system prompt for this agent's turns. Use it to narrow the role: "do not modify files", "be fast and terse". |
+| `tools` | Every registered tool | An array is an allowlist. An object of booleans switches named tools on or off (opencode's form). Both forms in one agent stops startup. |
+| `permission` | The top-level rules | Tool names or glob patterns to `allow`, `ask` or `deny`. An agent rule wins over the top-level `permission` block. |
+| `steps` | Unlimited | Tool rounds per turn. When reached, localcode logs a notice and asks for a final reply without tools. `maxSteps` is an alias. Negative stops startup. |
 
-| Field | Meaning |
-|---|---|
-| `profile` | Which provider and model. Required. |
-| `description` | The one line another agent reads when picking a delegate |
-| `prompt` | Appended after the base system prompt when running as this agent. Use it to narrow the role, such as "do not modify files" or "be fast and terse". |
-| `tools` | Tool availability for this agent. An array of tool names acts as an allowlist. An object mapping tool names to booleans selectively enables or disables specific tools. Leave unset to permit all registered tools. |
-| `permission` | Per-agent permission overrides. Maps tool names or glob patterns to `allow`, `ask`, or `deny`. Agent rules take precedence over global permissions. |
-| `steps` | Turn iteration cap. Limits the number of tool execution rounds for this agent in a single turn. When reached, localcode logs a notice and requests a final text response without tools. Accepts `maxSteps` as an alias. Negative values are rejected. |
-
-**The `Task` tool** is offered while [orchestration](#orchestration) is on and there are 2 or more agents to delegate to. With orchestration off the agents declared here can still be chosen by hand, and none of them is delegated to. When the model calls `Task({"agent":"explore","prompt":"..."})`:
-
-1. A new `explore` session is created, recording `task.spawned` on the parent. It does not queue: `max_concurrent_tasks` bounds background fan out, and a synchronous delegation cannot fan out.
-2. One turn runs **synchronously** with `explore`'s profile, prompt, and tools. Unlike [background tasks](#background-tasks), the delegating agent's turn waits for this.
-3. `explore`'s final answer text is returned as the tool result, and the delegating agent continues from it.
-
-Delegation deeper than 3 levels is refused automatically, so agents cannot recurse into each other forever. The depth travels with the delegation, including into a background task, so no mixture of `Task` and `TaskBackground` gets a fresh allowance.
-
-A sub agent cannot hand its task to itself or to an agent above it in the chain. Those agents are left out of the list it is offered, and a call naming one is refused with the chain. The conversation a person is having is not a delegation and keeps its whole list.
-
-The agent list in `Task` and `TaskBackground` marks each agent whose model is sent images. A model that cannot see an image can hand the file's path to one of those, which opens it with `view_image`.
+* A declared name that matches a built-in specialist replaces it whole: prompt, profile and tools. Nothing of the built-in is merged in.
+* Other names add agents.
+* With Orchestration off, declared agents can be chosen by hand and are delegated to by nobody. See [Orchestration](#orchestration).
 
 ### Default agent
 
-`default_agent` sets the default agent role when `--agent` is omitted on the command line. An explicit `--agent` flag overrides this setting. The value must resolve to an entry in `agents`, or `general-purpose`. Configuration validation rejects unrecognized agent names at startup.
+`default_agent` names the agent the TUI's first session starts on when `--agent` is not given.
 
+| Started from | A new session's agent |
+|---|---|
+| `localcode` (TUI with its own daemon), a new session at start | `--agent`, else `default_agent`, else `general-purpose` |
+| `localcode --server <url>`, a new session at start | `--agent`, else `general-purpose`. `default_agent` is not read |
+| `/new` in the TUI | `general-purpose` |
+| Web UI or desktop window, new session | `general-purpose` |
+| `localcode run` | `--agent`, else `general-purpose`. `default_agent` is not read |
+| `--headless`, `--gui` | `--agent` is ignored |
 
-#### Naming the shell
-
-`shell` names the program that runs every bash tool call, every hook and every custom command. Leave it out and localcode uses `sh`, which is what it has always used; on Windows it looks for a POSIX `sh` first, then Git for Windows' bash, and falls back to `cmd.exe` only when neither is installed.
-
-Naming a shell changes how a bash permission rule is read, and this is the part worth knowing before setting it. A rule for the `bash` tool is decided by splitting the command line at `;`, `&&`, `||`, `|` and `&`, and requiring every piece to be permitted on its own. That is what keeps an `allow` rule for `git *` from also allowing `git status && rm -rf ~`. The split reads the command the way a POSIX shell does, including a backslash escaping whatever follows it.
-
-Under a shell that reads the line differently the pieces are not the shell's pieces. In `cmd.exe` a backslash escapes nothing and `&` still separates commands, so `git status \& rm -rf /` is one piece here and two commands there. localcode therefore turns an `allow` into an `ask` whenever the shell is not one it knows to be POSIX — `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh`, `zsh` or `busybox`. A `deny` is unaffected: it needs one piece to match rather than all of them. This applies to the `cmd.exe` fallback on Windows as well, whether or not `shell` is set.
-
-On Windows every command runs with `NoDefaultCurrentDirectoryInExePath=1` in its environment, whichever shell runs it. Without it `cmd.exe` looks in the current directory before `PATH`, so a `git.bat` in the workspace ran in place of git for every `git` command an allow rule passed. A program in the working directory has to be named with its path under `cmd.exe` too: `.\gradlew build`, not `gradlew build`. The variable is inherited, so it also covers the `cmd.exe` that npm runs package scripts under.
+The value must be an entry in `agents`, or `general-purpose`. Anything else stops startup with `default_agent "<name>" not found in agents`.
 
 ### Subagent delegation depth
 
-`subagent_depth` bounds the nesting depth for subagent delegation across `Task` and `TaskBackground`. Setting `subagent_depth` to 1 permits top-level delegation, but prevents subagents from launching further subagents. Setting `subagent_depth` to 0 disables subagent delegation entirely. Omitting `subagent_depth` means 3, which is the limit localcode has always enforced, so a config that does not mention it behaves as it did before this key existed. opencode's own default for the same key is 1; a file written for opencode and left unset therefore permits one more level here than it does there, and setting the key says which you mean. Exceeding the configured limit fails the tool call immediately with an error naming the limit.
+| Setting | Default | Effect |
+|---|---|---|
+| `subagent_depth` | 3 | How many levels `Task` and `TaskBackground` may nest. 1: a session may delegate, a sub-agent may not. 0: no delegation by the model. Negative stops startup. |
+
+* A call past the limit fails at once with `max sub-agent delegation depth (<n>) reached`.
+* An auto-delegated prompt is answered one level down: with 1, its agent cannot delegate again. Auto delegation itself is not limited by this key.
+* The depth travels with the delegation, into background tasks too. No mix of `Task` and `TaskBackground` gets a fresh allowance.
+* The shipped `config.example.json` sets 1.
+* opencode's default for this key is 1. A file written for opencode that leaves it unset allows one more level here than there.
 
 ### Orchestration
 
-Orchestration is everything that hands work to another agent. It is disabled by default. With it off the model delegates to no agent, including agents declared in config.json. It has three equivalent controls:
+Everything that hands work to another agent: the six built-in specialists, `Task`, `TaskBackground`, `TaskCollect` and `Orchestrate` plans. Off by default. Off means the model delegates to no agent, including agents declared in config.json.
 
-| Control | Location or effect |
+| Control | Saved to config.json |
 |---|---|
-| `/orchestrate on\|off` | Answered by the daemon, so both clients have it. Saved to config.json. |
-| Settings window | The Orchestration switch on the Tools tab. |
-| `"orchestrate": true` | In config.json. |
+| `/orchestrate on\|off`, or `/orchestrate` alone to flip it. Answered by the daemon, so every client has it | Yes |
+| **Settings** > **Tools** > **Orchestration** | Yes |
+| `"orchestrate": true` in config.json | Read at startup |
+| `/config orchestrate` | Refused: it has its own command |
 
 With it on:
 
 | Added | Detail |
 |---|---|
-| Six specialist agents | `explore`, `librarian`, `oracle`, `plan`, `implement`, `verify`. They exist without being configured, and disappear again when the switch is turned off. See [What the roster needs from your config](#what-the-roster-needs-from-your-config). |
-| `Task` | Delegate one request to an agent and wait for its answer. Offered while there are two or more agents to delegate to. |
-| `TaskBackground` and `TaskCollect` | Launch several agents at once and pick up the answers together. See [Running several at once](#running-several-at-once). |
-| A delegation policy | Added to the system prompt of top level sessions. It tells the model to work out what is being asked, send wide reading to a sub agent, do the narrow work itself, verify before reporting, and say what it checked. |
-| `Orchestrate` | A validated multi-stage plan of delegated stages, described below. |
+| Six specialists | `explore`, `librarian`, `oracle`, `plan`, `implement`, `verify`. Built from your profiles, gone again when the switch is off. See [What the roster needs from your config](#what-the-roster-needs-from-your-config). |
+| `Task` | One delegation; the turn waits for the answer. See [One delegation: `Task`](#one-delegation-task). |
+| `TaskBackground` and `TaskCollect` | Several agents at once, answers picked up together. See [Running several at once](#running-several-at-once). |
+| `Orchestrate` | A plan of stages that localcode validates and then runs. See [A plan](#a-plan). |
+| Two policies | Added to the system prompt of top-level turns: when to delegate, and when a plan is worth its cost. See [What the model is told](#what-the-model-is-told). |
+| Specialists in the agent picker | **Tab**, `/agent` and the header dropdown list them beside your agents. A specialist chosen by hand gets none of the orchestration, work or plan policies. |
 
-Delegation adds model calls and token usage. The specialists need at least one profile in config.json. With no profile for them and at most one declared agent there is nobody to delegate to, and `/orchestrate on` says so.
+**Needs**: a profile in config.json for the specialists to run on, or 2 or more declared agents. With neither, `/orchestrate on` says there is nobody to delegate to.
 
-`Task` delegates one request at a time. `Orchestrate` declares stage order, fanout, result types, and limits before execution.
+**Cost**: every delegation is another agent's turn in a context of its own. A plan is up to 32 agent turns.
 
-The model submits a plan through `Orchestrate`. LocalCode validates agent names, stage references, and counts before starting work. Invalid plans return a reason and run no stages.
+A run of a plan:
+
+```mermaid
+flowchart TD
+  A[Model calls Orchestrate] --> B{Permission}
+  B -- denied --> R1[Refused, nothing runs]
+  B -- allowed --> C{Plan validates?}
+  C -- no --> R2[Reason returned, nothing runs]
+  C -- yes --> D[Run task starts]
+  D --> E[Next stage]
+  E --> F{Stage kind}
+  F -- step --> G[One agent]
+  F -- fanout --> H[One agent per item and copy, 4 at once]
+  F -- barrier --> I[One agent, given all kept results]
+  G & H & I --> J[keep filter and repeat checks]
+  J -- more stages --> E
+  J -- last stage --> K[Report written by localcode]
+  K --> L[Tool result to the model]
+```
+
+<details>
+<summary>Details: what stays the same, when a change takes effect</summary>
+
+* Nothing is added to a session that is already a sub-agent, so a specialist is never told to orchestrate.
+* Nothing is added when there is nowhere to delegate to, which is the case when config.json has no profiles at all.
+* Permissions do not change. Every tool a sub-agent calls goes through the same allow, ask and deny rules and the same prompt as any other call, asked in the session that spawned it.
+* A turn keeps the switch it was admitted with. The roster that `Task` and `TaskBackground` advertise does not change mid-turn.
+* Stage agents receive neither the orchestration policy nor the `Orchestrate` tool.
+* Delegated task text is not parsed as a slash command and is not rerouted through auto delegation. You can still open the child conversation and run a command there.
+
+</details>
 
 #### What the model is told
 
-Two policies are added to top-level turns while the feature is on: the delegation policy in the table above, and a plan policy saying when a plan is worth its cost.
+Two policies are added to top-level turns while Orchestration is on: the delegation policy (work out what is asked, send wide reading to a sub-agent, do the narrow work itself, verify before reporting, say what it checked) and a plan policy (when a plan is worth its cost). Use a plan for independent review dimensions, per-item checks or structured surveys; use `Task` for one delegated question.
 
-Use orchestration for independent review dimensions, per-item checks, or structured surveys. Use `Task` for one delegated question.
-
-Both policies vary by roster and by model family, matched on the model id. The first row that applies wins:
+Both vary by roster and by model family, matched on the model id. The first row that applies wins:
 
 | Case | Delegation policy | Plan policy |
 |---|---|---|
 | The quick, balanced and deep classes all resolve to one profile, for example with one profile configured | Solo policy, for any model family. Delegate only to keep long reading out of this context. Do not delegate review, planning, or running the build. | A stage buys a separate context and nothing else. Do not use a plan for several opinions on one question. |
-| Default | The full policy, for models that follow one stated once. | The full plan policy. |
-| GPT and o series (`gpt-`, `o3`, `o4`) | Adds a stopping rule: delegate a question once, and do not delegate the agent's own reasoning. | Adds a stopping rule: do not plan work the agent could simply do. |
-| Gemini | Adds a concrete delegation threshold. | Adds a concrete threshold for when a plan is worth it. |
-| Local open weight models (qwen, glm, kimi, llama, mistral, gemma, deepseek, `gpt-oss` and similar) | Short policy with one rule per line. Background delegation omitted. | Short policy focused on a single list fanout. |
+| Default | The full policy, for models that follow one stated once | The full plan policy |
+| GPT and o series (`gpt-`, `o3`, `o4`) | Adds a stopping rule: delegate a question once, and do not delegate the agent's own reasoning | Adds a stopping rule: do not plan work the agent could simply do |
+| Gemini | Adds a concrete delegation threshold | Adds a concrete threshold for when a plan is worth it |
+| Local open weight models (qwen, glm, kimi, llama, mistral, gemma, deepseek, `gpt-oss` and similar) | Short policy with one rule per line. Background delegation left out | Short policy focused on a single list fanout |
 
-Stage agents receive neither the orchestration policy nor the `Orchestrate` tool.
+#### One delegation: `Task`
+
+`Task({"agent":"explore","prompt":"..."})` runs one turn of another agent and returns its final answer as the tool result. The delegating turn waits.
+
+1. A new `explore` session is created, and `task.spawned` is recorded on the parent.
+2. One turn runs with `explore`'s profile, prompt and tools.
+3. `explore`'s final answer is the tool result, and the delegating agent continues from it.
+
+| Rule | Behaviour |
+|---|---|
+| Queueing | None. `max_concurrent_tasks` bounds background tasks only |
+| Depth | Bounded by [`subagent_depth`](#subagent-delegation-depth), 3 when unset |
+| The chain | A sub-agent cannot hand its task to itself or to an agent above it in the chain. Those agents are left out of its list, and a call naming one is refused with the chain. A conversation a person is having keeps its whole list |
+| Images | The agent list marks each agent whose model is sent images. A model that cannot see can hand a file's path to one of those, which opens it with `view_image` |
+
+#### Running several at once
+
+`TaskBackground` starts a sub-agent and returns its task id at once. `TaskCollect` waits and returns the answers.
+
+1. `TaskBackground({"agent":"explore","prompt":"..."})`, three times. The orchestrator keeps working.
+2. `TaskCollect({})` waits for all of them and returns the answers in launch order. `TaskCollect({"task_id":"..."})` takes one and leaves the rest outstanding.
+
+**Limits**
+
+* 8 uncollected tasks per session. Further launches are refused until results are collected.
+* How many run at once: `max_concurrent_tasks`. See [Background tasks](#background-tasks).
+* Stopping a collect cancels nothing. Unfinished tasks stay collectable, and `TaskCollect` says how many are still running.
+
+Background tasks show in the Web UI's right panel while they run, and in `/tasks` in the TUI.
 
 #### A plan
 
+The model submits a plan through `Orchestrate`. localcode checks agent names, stage references and counts before anything runs; an invalid plan returns the reason and runs no stage.
+
 | Field | Meaning |
 |---|---|
-| `goal` | Run objective supplied to every stage agent. Stage agents do not receive the parent conversation. |
-| `stages` | Ordered stages. Each completes before the next starts, except a stage marked `pipeline`. |
-
-A stage is one of three kinds:
+| `goal` | The run's objective, given to every stage agent. Stage agents do not receive the parent conversation. |
+| `stages` | Ordered stages. Each finishes before the next starts, except a stage marked `pipeline`. |
 
 | Kind | What it does |
 |---|---|
@@ -2664,20 +4272,28 @@ A stage is one of three kinds:
 |---|---|
 | `name` | Lowercase, with no spaces, line breaks, dots or dollars. How a later stage refers to this one. |
 | `agent` | Which delegatable agent runs it. Checked against the roster the turn was admitted with. |
-| `role` | Tool role: `readonly` (default), `builder`, or `runner`. Intersected with agent restrictions. Plans cannot enumerate tools or widen an agent's permissions. |
+| `role` | Tool role: `readonly` (default), `builder` or `runner`. See the role table below. |
 | `prompt` | Stands on its own. Three substitutions and no others: `{{task}}`, `{{item}}` in a fanout, `{{input}}` for what earlier stages kept. |
 | `over` | Fanout only. A list you write, or one entry of the form `$stage.field` naming an earlier stage and one of its `strings` fields. |
-| `copies` | Fanout only. Independent agents per item. |
+| `copies` | Fanout only. Independent agents per item. Default 1. |
 | `returns` | Field name to type (`string`, `bool`, `number`, `strings`). A stage that declares this gets an `Answer` tool in exactly that shape. |
-| `keep` | One returned field. Results where it is false or empty are dropped. |
-| `unanswered` | What to do when an agent does not answer in the declared shape: `skip` (default), `keep`, `fail`. |
-| `repeat_until` | One returned field. While it is false or empty the stage runs again, up to `max_rounds`. A rerun carries the earlier rounds in `{{input}}`. Step and fanout stages only: a barrier with `repeat_until` is refused. |
-| `pipeline` | Fanout only, and only over `$prev.field` of the fanout immediately before it. The stage starts on an item as soon as the agent that found it, and every agent launched before that one in the same stage, has finished, instead of waiting for the whole stage. A fast agent's items wait for slower agents launched earlier, so the items, their order and the report are the same on every run. Near the 32 agent turn ceiling, a stage's item also waits while a stage before it could still need the remaining places, so the items that run are the ones the same plan runs without `pipeline`. The prompt cannot use `{{input}}`, which is still being written when the stage starts, and neither this stage nor the one before it may repeat. A free slot goes to the earlier stage first. A stage before it that stops the run with `unanswered: fail` also stops the pipelined agents already running. Chains are allowed: a pipelined stage can feed another. |
-| `repeat_until_dry` | One returned `strings` field. The stage runs again while its rounds keep finding values not returned before (case and spacing ignored), and stops after `dry_rounds` rounds in a row add nothing. Every round's kept results carry forward, and a rerun carries all of them in `{{input}}`. A round in which no agent answered does not count as dry. Step and fanout stages only, and not together with `repeat_until`. |
-| `dry_rounds` | With `repeat_until_dry`: how many rounds in a row without anything new end the loop. 1 to 3, default 1. `max_rounds` must be larger. |
-| `max_rounds` | Required with `repeat_until` or `repeat_until_dry`. How many times the stage may run in total, at least 2. Counted against the run ceiling like any other launches. |
+| `keep` | One returned field. Results where it is false or empty are dropped. No expression language. |
+| `unanswered` | When an agent does not answer in the declared shape: `skip` (default), `keep`, `fail`. |
+| `repeat_until` | One returned field. While it is false or empty the stage runs again, up to `max_rounds`. A rerun carries the earlier rounds in `{{input}}`. Step and fanout only. |
+| `repeat_until_dry` | One returned `strings` field. The stage runs again while its rounds keep finding values not returned before (case and spacing ignored), and stops after `dry_rounds` rounds in a row add nothing. Step and fanout only, and not with `repeat_until`. |
+| `dry_rounds` | With `repeat_until_dry`: rounds in a row without anything new that end the loop. 1 to 3, default 1. `max_rounds` must be larger. |
+| `max_rounds` | Required with `repeat_until` or `repeat_until_dry`. Total runs of the stage, at least 2. Counted against the run ceiling. |
+| `pipeline` | Fanout only, over `$prev.field` of the fanout just before it. Starts on an item as soon as the agent that found it, and every agent launched before that one, has finished. |
 
-`keep` filters results by one returned field. It supports no expression language. For example, `{"survives":"bool"}` with `keep: "survives"` retains true results.
+| Role | Tools (narrowed further by the agent's own `tools`) |
+|---|---|
+| `readonly` | `read_file`, `glob`, `grep`, `check` |
+| `builder` | `read_file`, `write_file`, `edit`, `glob`, `grep`, `bash`, `check` |
+| `runner` | `read_file`, `glob`, `grep`, `bash`, `check` |
+
+Every role also gets `Answer` when the stage declares `returns`. A plan cannot list tools or widen an agent's permissions.
+
+`keep` filters by one returned field: `{"survives":"bool"}` with `keep: "survives"` retains the true results. This plan reviews a change along three dimensions, has two skeptics try to refute each finding, and writes up what survived:
 
 ```json
 {
@@ -2698,101 +4314,123 @@ A stage is one of three kinds:
 }
 ```
 
+<details>
+<summary>Details: pipelined stages, repeating stages</summary>
+
+* `pipeline`: a fast agent's items wait for slower agents launched earlier in the same stage, so the items, their order and the report are the same on every run.
+* `pipeline`: near the 32 agent turn ceiling, a stage's item also waits while a stage before it could still need the remaining places, so the items that run are the ones the same plan runs without `pipeline`.
+* `pipeline`: the prompt cannot use `{{input}}`, which is still being written when the stage starts. Neither this stage nor the one before it may repeat.
+* `pipeline`: a free slot goes to the earlier stage first. A stage before it that stops the run with `unanswered: fail` also stops the pipelined agents already running. Chains are allowed: a pipelined stage can feed another.
+* `repeat_until` on a barrier is refused.
+* `repeat_until_dry`: every round's kept results carry forward, and a rerun carries all of them in `{{input}}`. A round in which no agent answered does not count as dry.
+
+</details>
+
 #### What it does and does not promise
 
-| Constraint | Behavior |
+| Ceiling | Value | Past it |
+|---|---|---|
+| Stages | 8 stages | Refused at validation |
+| Fanout width | 16 items per fanout | Refused at validation. A fanout over `$stage.field` takes the first 16 distinct items |
+| Copies | 8 copies | Refused at validation |
+| Agent turns | 32 agent turns per run | Refused at validation. At run time, items of a `$stage.field` fanout past the ceiling do not run and the report counts them; a stage that would pass it stops the run and the report names the stage |
+| Returned fields | 5 declared fields per stage | Refused at validation |
+| Parallel agents | 4 agents at once | Further agents in the stage wait |
+| Agent turn time | 10 minutes per agent turn | That agent's unit fails and is counted in the report |
+| Run time | 30 minutes per run | The run stops and agents still running are cancelled. The report names the stage it did not reach |
+
+| Topic | Behaviour |
 |---|---|
-| Ceilings | 8 stages, 16 items per fanout, 8 copies, 32 agent turns per run, 5 declared fields per stage, 4 agents at once. A plan that exceeds one is refused at validation. A fanout over `$stage.field` is the exception, because its width is unknown until the run. It takes the first 16 distinct items. Items past the ceiling of 32 agent turns do not run, and the report gives their count. A stage that would pass that ceiling stops the run, and the report names the stage. |
-| Timeouts | 10 minutes per agent turn; 30 minutes per run. |
-| The run | One task of the conversation, shown as an `orchestration run` row. Every agent it launches is a task under that row, not under the conversation. While it runs, the row names the stage and how many of its agents have finished, for example `look: 2 of 4 finished`. The terminal shows the same on the busy line when it is the only task running, and in `/tasks`. |
-| Cancellation | The turn waits on the run, so Esc stops the whole run including the stage in flight. Deleting the run's row does the same. |
-| Letting go | Let go (Ctrl+B in the terminal, the "let go" button in the browser) releases the whole run, not one of its agents. The turn gets its prompt back, the run finishes on its own, and its report is the last entry in the run's task. Stage lines from then on go into the run; the ones already in the conversation stay there. Letting go from inside the run's own session releases the run too. |
-| Permission | Confirmation before each run the model starts. Shows maximum limits because referenced fanout sizes are unknown until earlier stages complete. A saved workflow and a resume ask as [Saved workflows](#saved-workflows) and [Resuming a run](#resuming-a-run) say. |
-| Repeats | Fanout items from prior results are deduplicated after case and whitespace normalization. The report includes the duplicate count. A `repeat_until` stage reruns until its field holds true on every kept result, and the report says after how many rounds it settled, or that it did not. A `repeat_until_dry` stage's report says after how many rounds it ran dry, or that it used every round without running dry. |
-| The report | Generated from execution records by LocalCode, not model summarization. |
-| Nesting | Nested orchestration is refused. |
+| The run | One task of the conversation, shown as an `orchestration run` row. Every agent it launches is a task under that row. While it runs, the row names the stage and how many of its agents have finished, for example `look: 2 of 4 finished`. The TUI shows the same on the busy line when it is the only task running, and in `/tasks`. |
+| Stopping | The turn waits on the run, so **Esc** stops the whole run, including the stage in flight. Deleting the run's row does the same. |
+| Letting go | **Ctrl+B** in the TUI or **let go** in the Web UI releases the whole run, not one of its agents. The turn gets its prompt back, the run finishes on its own, and its report is the last entry in the run's task. Stage lines from then on go into the run. Letting go from inside the run's own session releases it too. |
+| Permission | Asked before each run the model starts. The question shows the maximum limits, because a `$stage.field` fanout's width is unknown until the stage before it answers. A saved workflow and a resume ask as [Saved workflows](#saved-workflows) and [Resuming a run](#resuming-a-run) say. |
+| Repeats | Fanout items taken from earlier results are deduplicated, ignoring case and spacing; the report gives the duplicate count. A `repeat_until` stage reports after how many rounds it settled, or that it did not. A `repeat_until_dry` stage reports after how many rounds it ran dry, or that it used every round. |
+| The report | Written by localcode from what ran, not summarised by a model. The tool result that carries it names the run's id. |
+| Nesting | Refused: a stage cannot start a run. |
 
 #### Resuming a run
 
-`/workflow resume [run]` runs a stopped run again and reuses every agent turn that finished. With no run named, it resumes the last run of this conversation. A run that `/rewind` took back is not resumed. A run's id is in the reply that reported it, and `/tasks` lists it.
+`/workflow resume [run]` runs a stopped run again and reuses every agent turn that finished. No run named: the last run of this conversation. A run's id is in the reply that reported it, and `/tasks` lists it.
 
-* Reused: a unit that completed, with its declared fields when the stage declares `returns`. Its answer is read from the run's own record. No model is called.
-* Run again: a unit that failed, timed out, was cancelled (including part way through its answer), never started, or did not give its declared fields. A unit whose prompt changed, because an earlier stage's kept results changed, also runs again.
-* A unit matches by its stage, its agent, the agent's profile, provider and model, its tool allowlist, its full prompt, its declared fields, its item, copy and round, and the directory the run works in. A changed config therefore runs the affected units again, and after `/workspace` moves the conversation every unit runs again.
+| Unit | On resume |
+|---|---|
+| Completed, with its declared fields when the stage declares `returns` | Reused from the run's own record. No model is called |
+| Failed, timed out, cancelled (also part way through its answer), never started, or missing its declared fields | Runs again |
+| Its prompt changed, because an earlier stage's kept results changed | Runs again |
+
+* A unit matches on its stage, agent, the agent's profile, provider and model, tool allowlist, full prompt, declared fields, item, copy and round, and the run's directory. A changed config runs the affected units again; after `/workspace` moves the conversation, every unit runs again.
 * The plan is the one the run recorded, not the current file. A saved workflow edited since does not change what a resume runs.
-* The resume is a new run, and the report says how many answers it reused. Reused answers count toward the 32 agent turn ceiling. A resume of a resume reuses the answers the first resume reused.
+* The resume is a new run, and its report says how many answers it reused. Reused answers count toward the 32 agent turn ceiling. A resume of a resume reuses what the first resume reused.
+* A run with a `builder` or `runner` stage asks before it resumes, naming the stages that can write, because a finished unit's edits may have been reverted and a cancelled unit may have stopped half way. The question offers allow and deny only, covers that one resume, and is asked every time. A rule that allows `Orchestrate` answers it. A readonly run resumes without asking.
 
 Refused when:
 
 * The run is still running.
 * The run belongs to another conversation, for example in a fork's copy of the record.
-* Any run of the same lineage is running, including one that was let go: the run itself, a resume of it, a resume of that resume, or the run it was resumed from.
+* Any run of the same lineage is running, including one that was let go: the run, a resume of it, a resume of that, or the run it was resumed from.
 * The plan no longer validates against the current agents.
-* The run stopped at the 32 agent turn ceiling. The answers a resume reuses count toward that ceiling, so it would stop at the same place. Run the plan over fewer items, or split it. A run from v0.169.0 is read by the last line of its report, which that version wrote without the marker later versions add.
-* The same conditions as `/workflow run`: a scheduled turn, a booked command, inside a run or a debate, or orchestration off.
-
-A run with a `builder` or `runner` stage asks before it resumes. A finished unit's edits may have been reverted since, and a cancelled unit may have stopped half way, so the question names the stages that can write. The question is asked every time: it offers allow and deny only, and an answer covers that one resume. A rule that allows `Orchestrate` still answers it. A readonly run resumes without asking.
+* The run stopped at the 32 agent turn ceiling. Reused answers count toward that ceiling, so it would stop at the same place. Run the plan over fewer items, or split it.
+* As `/workflow run`: a scheduled turn, a booked command, inside a run or a debate, or Orchestration off.
+* `/rewind` took the run back.
 
 #### Saved workflows
 
-A plan can be kept in a file and run again by name. `/workflow run <name> [args]` runs it with no model turn: the plan that runs is the file.
+A plan kept in a file and run by name. `/workflow run <name> [args]` runs it with no model turn: the plan that runs is the file.
 
 | Command | What it does |
 |---|---|
-| `/workflow` or `/workflow list` | Every workflow this conversation can run, with its description, its arguments, and why it cannot run here when it cannot. |
-| `/workflow show <name>` | The file, where it is, whether it validates here, and the plan. |
-| `/workflow run <name> [args]` | Runs it. The line and localcode's report become a turn of the conversation, so the model reads the report on its next turn. The run is one task, like any other run: Esc stops it and let go moves it to the background. A run that is let go replies with where its report will be. |
-| `/workflow resume [run]` | Resumes a run that stopped, reusing what finished. See [Resuming a run](#resuming-a-run). |
-| `/workflow save <name> [--user] [--force] [description]` | Saves the last plan that ran in this conversation and was not taken back by `/rewind`, to the project or, with `--user`, to the home directory. Shows what it saved. Will not replace a file without `--force`. |
-| `/workflow delete <name> [--user]` | Deletes the project's file, or the home directory's with `--user`. |
+| `/workflow` or `/workflow list` | Every workflow this conversation can run, with its description and arguments, and why it cannot run here when it cannot |
+| `/workflow show <name>` | The file, where it is, whether it validates here, and the plan |
+| `/workflow run <name> [args]` | Runs it. The line and localcode's report become a turn of the conversation, so the model reads the report on its next turn. The run is one task: **Esc** stops it, let go moves it to the background and replies with where its report will be |
+| `/workflow resume [run]` | Resumes a stopped run. See [Resuming a run](#resuming-a-run) |
+| `/workflow save <name> [--user] [--force] [description]` | Saves the last plan that ran in this conversation and was not taken back by `/rewind`: to the project, or with `--user` to the home directory. Shows what it saved. Does not replace a file without `--force` |
+| `/workflow delete <name> [--user]` | Deletes the project's file, or the home directory's with `--user` |
 
-Workflows are read from `<workspace>/.localcode/workflows/<name>.json`, then `~/.localcode/workflows/<name>.json`, on every use. A project file wins over a home file of the same name.
+Read from `<workspace>/.localcode/workflows/<name>.json`, then `~/.localcode/workflows/<name>.json`, on every use. A project file wins over a home file of the same name. The model cannot run saved workflows itself.
 
-| Field | Meaning |
+| File field | Meaning |
 |---|---|
 | `name` | How it is run. Lowercase letters, digits and hyphens, and the same as the file's name. |
 | `description` | What it is for, shown by `/workflow`. |
-| `args` | What to pass after the name. Empty means it takes no arguments, and passing some is refused. A workflow whose plan uses its arguments must say here what they are. |
+| `args` | What to pass after the name. Empty means it takes none, and passing some is refused. A workflow whose plan uses arguments must say here what they are. |
 | `plan` | A plan, as above. `{{args}}` may appear in its goal and any prompt, and a fanout may spread over the arguments with `over: ["$args"]`. |
 
-How arguments are used:
+| Who is asked | When |
+|---|---|
+| Nobody | A workflow in the home directory, run by typing it |
+| You, first | A project's workflow: it arrives with a clone, and any agent that can write the project can edit it. The question names the workflow, the start of the file's SHA-256, its agents and roles, its ceilings and its goal. "Always" approves that exact file by its whole SHA-256; an edited file asks again |
+| Answered by a rule | A rule allowing `Orchestrate`, including the one an "always" to a model's `Orchestrate` call writes. A deny rule for `Orchestrate` refuses both |
+
+<details>
+<summary>Details: arguments, refusals, the home directory as workspace</summary>
 
 * `{{args}}` is replaced by the arguments exactly as typed, in the same single pass as the other substitutions. Nothing in the arguments is read as a template, so an argument containing `{{input}}` is text.
-* `over: ["$args"]` makes one item per argument: separated by spaces, tabs or line breaks, with single or double quotes keeping one together, and a repeat (case and spacing ignored) dropped. At most 16. A single argument starting with `$` is refused, because it would read as a reference to a stage.
+* `over: ["$args"]` makes one item per argument: split at spaces, tabs or line breaks, single or double quotes keeping one together, a repeat (case and spacing ignored) dropped. At most 16. A single argument starting with `$` is refused, because it would read as a reference to a stage.
 * A workflow that takes arguments is refused without them.
-
-Who is asked:
-
-* A workflow in the home directory runs when you type it. When the workspace is the home directory, its workflows are the project's and ask.
-* A project's workflow asks first, because it arrives with a clone and any agent that can write the project can edit it. The question names the workflow, the start of the file's SHA-256, which agents and roles it uses and its ceilings, then the workflow's goal. "Always" approves that exact file, by its whole SHA-256; an edited file asks again.
-* A rule that allows `Orchestrate` itself, including the one an "always" to a model's Orchestrate call writes, answers these questions too. A deny rule for `Orchestrate` refuses both.
+* When the workspace is the home directory, its workflows are the project's and ask.
 * `save` and `delete` without `--user` refuse when the project's `.localcode` or `.localcode/workflows` is a symbolic link, so a repository cannot point them at another directory.
-* It is not run in a scheduled turn, from a command the model booked, inside a run or inside a debate, and orchestration must be on.
+* Not run in a scheduled turn, from a command the model booked, inside a run or inside a debate. Orchestration must be on.
 * `/workflow run`, `resume`, `save` and `delete` are refused while a turn is running. Send them again once it ends. Listing and showing are not refused.
 
-The model does not run saved workflows itself in this version.
+</details>
 
 #### What the roster needs from your config
 
-Orchestration creates six specialists from available profiles. Explicit specialist declarations are optional.
+The six specialists are built from the profiles you have. Declaring them is optional.
 
-The roster uses three profile categories:
-
-| Kind | Agents | Work |
+| Class | Agents | Work |
 |---|---|---|
 | quick | `explore`, `verify` | Searching, running a build |
 | balanced | `implement` | Making one self-contained change |
 | deep | `plan`, `oracle`, `librarian` | Judgement: design, review, reading something long |
 
-With one profile, all specialists use that profile. With no profiles, no roster is created and the enable response reports it.
-
-Profiles named `smart-quick`, `smart-balanced`, and `smart-deep` override automatic category matching. Otherwise, LocalCode classifies model IDs.
-
-Profiles named `opencode:` come from an opencode file listed under `include`. The roster uses them only when no other profile exists. It never uses an `opencode:agent:` profile.
-
-`config.example.json` includes the six built-in prompts. A test in `internal/smart` checks that these definitions match the roster.
-
-Declare the same agent name to replace its prompt, model, and tools. LocalCode does not merge the built-in definition into an explicit definition.
+* One profile: every specialist uses it.
+* No profiles: no roster, and `/orchestrate on` says so.
+* Profiles named `smart-quick`, `smart-balanced` and `smart-deep` decide the classes. Otherwise localcode classifies model ids: see [Which model each specialist runs on](#which-model-each-specialist-runs-on).
+* Profiles named `opencode:` (from an opencode file listed under `include`) are used only when no other profile exists. An `opencode:agent:` profile is never used.
+* `config.example.json` carries the six built-in prompts. A test in `internal/smart` checks they match the roster.
+* Declaring a specialist's name replaces its prompt, model and tools. The built-in definition is not merged in.
 
 #### The specialists
 
@@ -2802,22 +4440,17 @@ Declare the same agent name to replace its prompt, model, and tools. LocalCode d
 | `librarian` | the deep profile | `read_file`, `glob`, `grep`, `Skill` | Working through documentation, a long file, or an unfamiliar subsystem. |
 | `oracle` | the deep profile | `read_file`, `glob`, `grep`, `Skill` | Reviewing a change or a design for what is actually wrong with it. |
 | `plan` | the deep profile | `read_file`, `glob`, `grep`, `Skill` | Turning a large request into ordered, concrete steps. |
-| `implement` | the balanced profile | `read_file`, `write_file`, `edit`, `bash`, `glob`, `grep`, `Skill` | One self contained change, carried out and checked. |
+| `implement` | the balanced profile | `read_file`, `write_file`, `edit`, `bash`, `glob`, `grep`, `Skill` | One self-contained change, carried out and checked. |
 | `verify` | the quick profile | `read_file`, `bash`, `glob`, `grep` | Running the build or the tests and reporting what happened. |
 
-Enforced restrictions:
-
-* Specialists do not receive delegation tools.
-* Delegation depth is limited by `subagent_depth`, three levels when unset, including background tasks. See [Subagent delegation depth](#subagent-delegation-depth).
-* `explore`, `librarian`, `oracle`, and `plan` have no shell access.
-
-Specialists are instructed to return fewer than 300 words, with file paths and line numbers instead of copied output. Their source-reading context remains separate from the parent context.
-
-Explicit definitions under specialist names remain unchanged.
+* No specialist gets a delegation tool.
+* `explore`, `librarian`, `oracle` and `plan` have no shell.
+* Delegation depth is bounded by [`subagent_depth`](#subagent-delegation-depth), background tasks included.
+* Specialists are told to answer in under 300 words, with file paths and line numbers instead of copied output. Their reading stays out of the parent's context.
 
 #### Which model each specialist runs on
 
-Specialists select a capability class from configured profiles, not a hard-coded model.
+Each specialist picks a capability class from your profiles, not a fixed model.
 
 | Class | Wants | Matched from the model id by |
 |---|---|---|
@@ -2825,9 +4458,10 @@ Specialists select a capability class from configured profiles, not a hard-coded
 | `balanced` | Implementation | `sonnet`, `coder`, `medium`, `gpt-4`, and mid parameter counts such as `-30b` |
 | `deep` | Complex analysis | `opus`, `gpt-5`, `pro`, `ultra`, `thinking`, `-r1`, and large parameter counts such as `-70b` |
 
-The lightest matching class wins. For example, `gpt-5-mini` is `quick`. A missing class falls back to the nearest class, then the remaining one. After that it takes `default_profile` when the roster may use that profile, then the first usable profile by name. A single configured profile serves all specialists.
+* The lightest matching class wins: `gpt-5-mini` is `quick`.
+* A missing class falls back to the nearest class, then the remaining one, then `default_profile` when the roster may use it, then the first usable profile by name.
 
-Use explicit profile names to override classification:
+Name the classes explicitly to override classification:
 
 ```json
 "profiles": {
@@ -2836,89 +4470,84 @@ Use explicit profile names to override classification:
 }
 ```
 
-#### Running several at once
-
-Use `TaskBackground` and `TaskCollect` for independent work:
-
-1. `TaskBackground({"agent":"explore","prompt":"..."})` three times. Each returns a task id straight away and the orchestrator keeps working.
-2. `TaskCollect({})` once. It waits for all of them and returns the answers in the order they were launched, so the model can match each answer to what it asked. `TaskCollect({"task_id":"..."})` takes just one and leaves the rest outstanding.
-
-Stopping collection does not cancel tasks. Unfinished tasks remain available for later collection. `TaskCollect` reports how many remain running.
-
-Maximum eight uncollected tasks per session. Further launches are refused until results are collected.
-
-Background tasks appear in the Web UI's right panel while they run, the same as tasks started through the API.
-
 ### Smart Agent
 
-Smart Agent changes how one agent works: a work-order prompt, enhanced tools, fallback, tracing, cache markers, and credential-path checks. It delegates nothing: handing work to another agent is [Orchestration](#orchestration). It is disabled by default. Use the Smart Agent switch on the settings window's Behavior tab, `/smart-agent on|off`, `/config smart_agent on|off`, or `"smart_agent": true`.
+How one agent works: a work order, `update_plan` and `ask_user`, fallback profiles, a turn log, prompt cache markers and a credential-path guard. It delegates nothing: that is [Orchestration](#orchestration). Off by default.
 
-Each admitted turn retains its initial Smart Agent setting:
-
-| Unit of work | Sees the change |
+| Control | Saved to config.json |
 |---|---|
-| A message not yet sent | Yes, immediately |
-| A turn already running | No. Its tool allowlist, fallback chain, cache markers, credential guards and turn log all stay as they were when it started, even if it is in a long tool loop. The orchestration switch is held the same way, so the delegation roster its `Task` and `TaskBackground` schemas advertise does not change mid-turn either |
-| A sub agent started by `Task` | No. It runs under the state its parent turn was admitted with |
-| A background task launched with `TaskBackground` | No, including while it is waiting for a free slot. A specialist admitted with a read only tool list starts with that list whenever it eventually runs |
+| `/smart-agent on\|off`, or `/smart-agent` alone to flip it | Yes |
+| **Settings** > **Behavior** > **Smart Agent** | Yes. A warning beside the switch says when config.json could not be written; the change applies either way |
+| `/config smart_agent on\|off` | No: this daemon run only |
+| `"smart_agent": true` in config.json | Read at startup |
 
-If the settings window cannot write config.json it says so beside the switch: the change is applied to the running daemon either way, and the warning is only about whether it will survive a restart.
+Saved means written to the `--config` file, or else `~/.localcode/config.json`. A project `.localcode/config.json` that sets the key wins again at the next start.
 
 #### What it adds
 
 | Added | Detail |
 |---|---|
-| A work-order prompt | Appended to the system prompt of top level sessions that do not orchestrate. It tells the model to work out what is being asked, look narrowly, do the work itself, verify before reporting, and say what it checked. It names no sub agent. With orchestration on, the delegation policy states the same order instead. |
-| [File and search behavior](#file-and-search-behavior) | Paged reads, bounded search with explicit notices, and edit diagnostics. Grep completeness fixes apply in both modes. |
-| [Fallback chains](#fallback-chains-when-a-model-will-not-answer) | A turn survives a rate limit or an outage by retrying the same endpoint with a bounded backoff, then moving to the next profile, re-deriving the prompt for the model it moved to. |
-| [A turn log](#the-turn-log) | One JSON line per thing that happened, correlated across sub agents by a trace id. |
-| [Cache breakpoints](#prompt-cache-breakpoints) | The tool schemas, the system prompt and the tail of the conversation are marked, so the provider can serve the unchanged part of every request from cache. |
-| [File-access checks](#secrets-and-the-workspace-boundary) | Credential-path denial for `read_file`, `view_image`, `write_file`, and `edit`. The workspace boundary applies with Smart Agent off as well. |
-| `update_plan` and `ask_user` | A checklist the model keeps while it works, and a question put to the person without ending the turn. Neither is offered with Smart Agent off. See [Available tools](#available-tools). |
+| A work-order prompt | Appended to the system prompt of top-level sessions that do not orchestrate: work out what is asked, look narrowly, do the work itself, verify before reporting, say what it checked. Names no sub-agent. With Orchestration on, the delegation policy states the same order instead. |
+| [File and search behavior](#file-and-search-behavior) | Paged reads, bounded search with explicit notices, edit diagnostics. |
+| [Fallback chains](#fallback-chains-when-a-model-will-not-answer) | Bounded retries on the same endpoint, then the next profile, with the prompt rebuilt for that model. |
+| [A turn log](#the-turn-log) | One JSON line per event, correlated across sub-agents by a trace id. |
+| [Cache breakpoints](#prompt-cache-breakpoints) | Tool schemas, system prompt and the tail of the conversation are marked, so the provider can serve the unchanged part from cache. |
+| [Credential-path checks](#secrets-and-the-workspace-boundary) | `read_file`, `view_image`, `write_file` and `edit` denied on credential-like paths. |
+| `update_plan` and `ask_user` | A checklist the model keeps while it works, and a question to the person without ending the turn. Neither is offered with Smart Agent off. See [Available tools](#available-tools). |
 | Prompt additions | The verify policy, the tokens left in the window, and a compaction note naming what the summary replaced. See [`/context`](#context). |
-| [A trust boundary](#the-trust-boundary) | The system prompt states which sources are instructions and which are data, and MCP output arrives framed as data. |
+| [A trust boundary](#the-trust-boundary) | The system prompt says which sources are instructions and which are data, and MCP output arrives framed as data. |
+
+On with Smart Agent off as well: [grep completeness reporting](#grep-completeness-reporting), the workspace boundary ([Leaving the project](#leaving-the-project)), MCP tool pinning.
+
+<details>
+<summary>Details: when a change of the switch takes effect</summary>
+
+Each turn keeps the setting it was admitted with.
+
+| Unit of work | Sees the change |
+|---|---|
+| A message not yet sent | Yes, immediately |
+| A turn already running | No. Its tool allowlist, fallback chain, cache markers, credential guards and turn log stay as they were when it started, even in a long tool loop. The Orchestration switch is held the same way |
+| A sub-agent started by `Task` | No. It runs under the state its parent turn was admitted with |
+| A background task launched with `TaskBackground` | No, including while it waits for a free slot. A specialist admitted with a read-only tool list starts with that list whenever it runs |
+
+</details>
 
 <a id="the-tools-get-sharper-too"></a>
 
 #### File and search behavior
 
-Smart Agent changes file-tool schemas and execution behavior together. Both use the setting captured at turn admission.
-
-The table below applies only with Smart Agent enabled. [Grep completeness reporting](#grep-completeness-reporting) applies in both modes.
+With Smart Agent on, the file tools change their schemas and behaviour together, fixed at turn admission. [Grep completeness reporting](#grep-completeness-reporting) applies with it off too.
 
 | Tool | With Smart Agent on |
 |---|---|
-| `read_file` | Supports `offset` and `limit`. Default: 800 lines. Footer reports range, total lines, and continuation offset. Binary files are identified rather than rendered. |
-| `grep` | Skips binary files, version-control internals, and package caches. Maximum 200 matches, 30 per file. Matching lines are clipped at 400 bytes on a rune boundary. Limits and skipped content are reported. |
-| `glob` | Same reported directory exclusions as grep. Maximum 500 paths. Directory components after `**` are supported, including `**/cmd/*.go`. |
-| `edit` | Reports whitespace differences, punctuation differences (curly quotes, dashes, non-breaking spaces), exact line bytes, CRLF, candidate line numbers, and duplicate matches. Successful edits return numbered changed lines. |
+| `read_file` | `offset` and `limit`. Default 800 lines. A footer gives the range, the total lines and the offset to continue from. Binary files are identified, not rendered. |
+| `grep` | Skips binary files, version-control internals and package caches. 200 matches, 30 per file. Matching lines clipped at 400 bytes on a character boundary. Limits and skipped content are reported. |
+| `glob` | The same reported directory exclusions as `grep`. 500 paths. Directory parts after `**` work: `**/cmd/*.go`. |
+| `edit` | A failed match reports whitespace differences, punctuation differences (curly quotes, dashes, non-breaking spaces), exact line bytes, CRLF, candidate line numbers and duplicate matches. A successful edit returns the changed lines, numbered. |
 | `write_file` | Says whether it created the file or replaced one, and how many lines the replaced one had. |
 
-Tool limits:
-
-* `edit` reports near matches but never applies them automatically. This includes the punctuation pass: a curly apostrophe where the file has a straight one is named and quoted, not silently folded, because an edit that rewrites characters the model did not ask to change is a different edit.
-* Search skips version-control internals and package caches. It does not exclude `vendor`, `build`, `dist`, or `target` by default.
+* `edit` reports near matches and never applies them. A curly apostrophe where the file has a straight one is named and quoted, not folded.
+* `vendor`, `build`, `dist` and `target` are searched. Only version-control internals and package caches are skipped.
 * Every output limit is reported.
 
 <a id="three-grep-answers-that-were-wrong-not-short"></a>
 
 #### Grep completeness reporting
 
-These grep behaviors apply with Smart Agent enabled or disabled.
+`grep` says when its answer is incomplete, with Smart Agent on or off. A complete search keeps the plain `file:line:text` form.
 
-| Condition | Behavior |
+| Condition | Behaviour |
 |---|---|
-| Result limit | Reports `[stopped at the 200-result limit ...]` and suggests narrowing the search. |
-| Long lines | Reads lines up to 1MB. Reports files whose scan could not finish. |
-| Unreadable files | Reports affected paths, including permission failures and dangling symlinks. |
+| Result limit | Reports `[stopped at the 200-result limit ...]` and suggests narrowing the search |
+| Long lines | Reads lines up to 1 MB. Reports files whose scan could not finish |
+| Unreadable files | Reports the paths, including permission failures and dangling symlinks |
 
-Notices name up to three affected paths, then report the remaining count.
-
-Complete searches retain the ordinary `file:line:text` format.
+A notice names up to three paths, then the count of the rest.
 
 #### Fallback chains: when a model will not answer
 
-Fallback profiles allow a turn to continue after eligible provider failures. Smart Agent must be enabled.
+A turn moves to another profile after a provider failure another model could survive. Needs Smart Agent on.
 
 Set `fallback` on the primary profile:
 
@@ -2932,49 +4561,62 @@ Set `fallback` on the primary profile:
 
 | Detail | Behaviour |
 |---|---|
-| Before fallback | Transient failures retry the same endpoint twice, after 1s and 2s. Credential and model-identity failures skip retry. Cancellation during backoff records cancellation, not an unattempted retry. |
-| Eligible failures | Exhausted rate-limit or quota retries, 5xx and gateway errors, refused or timed-out connections, unavailable model, or invalid credentials. |
-| Excluded failures | Context overflow uses same-model compaction. Invalid parameters and schemas end the request. A partially emitted answer does not switch models. |
-| Classification | Uses the reported cause, not only the exception type. For Bedrock `ValidationException`, missing models and access entitlement may trigger fallback; invalid fields do not. An Anthropic API or OpenAI-compatible error reply is read up to 16 KB, for the transcript and for this decision. The request LiteLLM prints back after the cause of a refusal (`Received Messages=`) is left out, so the conversation is neither printed into the transcript nor searched for these phrases. |
-| Ineligible error | Ends the turn without contacting or consuming a fallback entry. |
-| Order | Primary profile's flat list, in order. Fallback profiles' own lists are not followed. |
-| Visibility | Transcript records each retry and model switch with the failure reason. |
-| Validation | Profile names checked at config load. |
+| Before falling back | A transient failure is retried on the same endpoint twice, after 1s and 2s. Credential and model-identity failures are not retried. Cancelling during the wait records a cancellation, not an unattempted retry. |
+| Falls back on | Rate-limit or quota retries used up, 5xx and gateway errors, refused or timed-out connections, an unavailable model, invalid credentials |
+| Does not fall back on | Context overflow (compacted on the same model). Invalid parameters and schemas end the request. An answer already partly sent does not switch models. |
+| Any other error | Ends the turn without trying a fallback entry |
+| Order | The primary profile's list, in order. A fallback profile's own list is not followed. |
+| Shown | Each retry and model switch is in the transcript with the failure reason. |
+| Checked | Profile names, at config load. |
 
-Fallback rebuilds the request for the selected model family, including orchestration policy and formatting notes.
+<details>
+<summary>Details: how a failure is classified, what the next model is sent</summary>
 
-A fallback to a model that is not sent images (see [Which models are sent images](#which-models-are-sent-images)) drops `view_image` from the request. Each image in the history is sent as a note saying it was left out. The history keeps the image itself. A fallback to a model that is sent images is offered `view_image` and sent the images, whatever the first model was.
+* The reported cause decides, not only the exception type. For a Bedrock `ValidationException`, a missing model or missing access may fall back; invalid fields do not.
+* An Anthropic API or OpenAI-compatible error reply is read up to 16 KB, for the transcript and for this decision.
+* The request LiteLLM prints back after the cause of a refusal (`Received Messages=`) is left out, so the conversation is neither printed into the transcript nor searched for these phrases.
+* The request is rebuilt for the model it moved to, including the orchestration policy and formatting notes.
+* A fallback to a model that is not sent images (see [Which models are sent images](#which-models-are-sent-images)) drops `view_image`, and each image in the history is sent as a note saying it was left out. The history keeps the image. A fallback to a model that is sent images gets `view_image` and the images, whatever the first model was.
+
+</details>
 
 #### The turn log
 
-Smart Agent writes a structured record of what each turn did to `~/.localcode/trace/localcode-<date>.jsonl`, one JSON object per line.
+With Smart Agent on, every turn is written to `~/.localcode/trace/localcode-<date>.jsonl`, one JSON object per line: provider choice, cache use, tool time, delegation, retries and compaction.
 
-Trace records supplement the transcript with provider selection, cache usage, tool duration, delegation, retries, and compaction.
+| Setting | Default | Effect |
+|---|---|---|
+| `trace_max_age_days` | 30 | Days a file is kept. Zero or negative means the default. |
+| `trace_max_total_mb` | None | Also removes the oldest files until the directory fits. Applied separately to the prompt-manifest directory beside it. |
 
 | Field | Meaning |
 |---|---|
-| `trace_id` | Top-level turn ID inherited by all delegated work. |
+| `trace_id` | Top-level turn id, inherited by all delegated work |
 | `span` | `turn.start`, `model`, `tool`, `delegate`, `retry`, `fallback`, `compact`, `turn.end` |
 | `session_id`, `parent_session_id` | Which session, and whose child it is |
 | `agent`, `profile`, `model`, `provider` | Who answered, on what |
-| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | Token usage and cache accounting. |
-| `tool`, `duration_ms` | Which tool and how long it took, timed around the whole call so a wait on a permission prompt reads as a wait |
-| `finish_reason`, `fallbacks`, `retries`, `compactions` | Completion reason and recovery counts on `turn.end`. |
-| `prompt_manifest`, `prompt_assets`, `prompt_untrusted` | Which prompt assembly this call was built from, which assets it selected, and which of them carried external content. Identities only, never the bodies. See [`/context`](#context) |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | Token use and cache accounting |
+| `tool`, `duration_ms` | Which tool and how long, timed around the whole call, so a wait on a permission prompt reads as a wait |
+| `finish_reason`, `fallbacks`, `retries`, `compactions` | On `turn.end`: why it finished, and recovery counts |
+| `prompt_manifest`, `prompt_assets`, `prompt_untrusted` | Which prompt assembly the call was built from, which assets it selected, and which carried external content. Identities only, never the bodies. See [`/context`](#context) |
 
 ```bash
 jq -c 'select(.trace_id=="a1b2c3d4e5f6a7b8")' ~/.localcode/trace/localcode-2026-08-25.jsonl
 ```
 
-`GET /api/trace` returns recent in-memory records. Filters: `?limit=`, `?session=`, and `?trace=`. Smart Agent must be enabled. Files are created on the first record.
+<details>
+<summary>Details: the API, retention runs, manifests</summary>
 
-Trace retention defaults to 30 days. Cleanup runs after configuration loads and at daily rotation. `trace_max_age_days` changes the age limit; zero or negative values use the default. `trace_max_total_mb` additionally removes oldest files to meet a size limit. Today's active file is never removed.
+* `GET /api/trace` returns recent records from memory. Filters: `?limit=`, `?session=`, `?trace=`. Needs Smart Agent on.
+* A file is created on its first record.
+* Cleanup runs after the config loads and at daily rotation. Today's file is never removed.
+* A trace may outlive its manifest; `/context <id>` reports a missing manifest. Each assembly is written once per day, however often it is reused.
 
-The same limits apply separately to the manifest directory. A trace may outlive its manifest; `/context <id>` reports missing manifests. Each immutable assembly is written once per day, regardless of reuse.
+</details>
 
 #### Prompt cache breakpoints
 
-Smart Agent marks stable request prefixes for provider prompt caching.
+With Smart Agent on, the stable start of every request is marked for the provider's prompt cache.
 
 | Backend | What is marked |
 |---|---|
@@ -2982,443 +4624,83 @@ Smart Agent marks stable request prefixes for provider prompt caching.
 | Bedrock | A `cachePoint` after the tools, after the system prompt, and after each of the last two messages |
 | openai-compatible | Nothing. Local servers do their own prefix caching with nothing to declare |
 
-Conversation markers move as history grows. Two message markers preserve cache lookup coverage after long tool rounds. Tool, system, and message markers use four cache points in total.
+<details>
+<summary>Details: moving markers, minimum sizes, hosted OpenAI-compatible providers</summary>
 
-Providers ignore unsupported or undersized cache prefixes. Minimum sizes depend on the provider and model.
+* The message markers move as history grows. Two of them keep the cache reachable after long tool rounds. Tools, system and messages use four cache points in all.
+* A provider ignores a prefix it does not support or that is below its minimum size, which depends on the provider and model.
+* A hosted OpenAI-compatible provider with explicit cache controls of its own gets nothing marked: the openai-compatible request builder sends no cache fields. Supporting one means adding that provider's fields to `internal/provider/openai.go`; the request's `CachePrefix` flag is already set for every provider, and only the Anthropic and Bedrock adapters read it.
+* Each specialist has its own session prefix and cache.
 
-A hosted OpenAI-compatible provider with its own explicit cache controls gets nothing marked today: the openai-compatible request builder sends no cache fields at all, so there is nothing to switch on. Supporting one would mean adding that provider's fields to `internal/provider/openai.go` (the `CachePrefix` flag on the request is already set provider-agnostically; only the Anthropic and Bedrock adapters read it). Until then, those providers serve the stable-prefix request shape with no breakpoints, and any caching is whatever the server does on its own.
-
-Each specialist has its own session prefix and cache.
+</details>
 
 #### Secrets and the workspace boundary
 
-The credential-path check requires Smart Agent. Explicit tool rules can override it. The workspace boundary is always enabled and requires separate outside-access approval.
+With Smart Agent on, `read_file`, `view_image`, `write_file` and `edit` are denied on credential-like paths. `skip_permissions` does not override it; an explicit rule does. The workspace boundary is separate and always on: see [Leaving the project](#leaving-the-project).
 
-Smart Agent denies `read_file`, `view_image`, `write_file`, and `edit` for credential-like paths. The full list is `secretPatterns` in `internal/config/rules.go`. Each pattern is matched against the path as the model wrote it, at any depth. A file in the project is denied the same as one in the home directory.
+| Kind | Patterns |
+|---|---|
+| Environment files | `.env`, `.env.*`, `*.env`, `*.env.*` |
+| SSH keys | `*id_rsa*`, `*id_ed25519*`, `*id_ecdsa*`, `*id_dsa*`, anything under a `.ssh/` directory |
+| Certificates and keystores | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore` |
+| Tool credentials | `.aws/credentials`, `.aws/config`, anything under a `.gnupg/` directory, `.kube/config`, `.docker/config.json`, `*.npmrc`, `*.pypirc`, `*.netrc`, `*.htpasswd` |
+| Credential files | `*credentials.json`, `*service-account*.json` |
 
-* Environment files: `*.env` and `*.env.*`
-* SSH keys: `*id_rsa*`, `*id_ed25519*`, `*id_ecdsa*`, `*id_dsa*`, and anything under a `.ssh/` directory
-* Certificate and keystore files: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`
-* Tool credentials: `.aws/credentials`, `.aws/config`, anything under a `.gnupg/` directory, `.kube/config`, `.docker/config.json`, `*.npmrc`, `*.pypirc`, `*.netrc`, `*.htpasswd`
-* Credential files: `*credentials.json`, `*service-account*.json`
-
-`skip_permissions` does not override a denial. To permit a credential path, add an explicit rule:
+To permit a credential path:
 
 ```json
 "permission": { "read_file": [{ "match": "*.env", "decision": "allow" }] }
 ```
 
-The credential-path check does not parse shell commands. `bash` remains subject to its own permission rules.
-
-### Browser
-
-The model can work a web page the way a person does, in a browser shown in the desktop window's browser panel, between the conversation and the right panel. The person can watch it and take over at any point.
-
-| Item | Behavior |
-|---|---|
-| Turning it on | The Browser switch on the settings window's Tools tab, `/browser on`, or `"browser": true` in config.json. Off unless set. |
-| Where it works | The desktop window only. The model is offered the `browser` tool while the setting is on and the conversation is open in a desktop window. A Web UI in another browser, the TUI and `localcode run` never have it. |
-| Browser | Google Chrome, or Microsoft Edge when Chrome is not installed. `browser_path` names another one. It runs with no window of its own; the panel is its window. |
-| Profile | The first use copies your last used Chrome (or Edge) profile to `~/.localcode/browser`: cookies, saved passwords, site storage and preferences. History, extensions, caches, and autofill data (addresses and payment cards) are not copied. Page zoom is not kept: the copy's default zoom and each site's zoom are removed at every start, and every page is at 100%. "copy Chrome profile again" in the settings window copies it again for sites you signed in to since, and closes every tab. A file your running browser holds locked is skipped and named in the settings window; close that browser and copy again for it. With no profile to copy, the browser starts on an empty one, which keeps its passwords in the profile rather than in the system keychain. Sync is off: the model's browsing is not synced to a browser account the copy is signed in to. |
-| Conversations | One browser for the daemon, so every conversation shares the copied logins. Each conversation has its own tabs for as long as it exists, one of them active, and the panel shows the active tab of the conversation on screen. Opening another conversation shows that conversation's page, or no page if it has none. Nothing from the conversation before stays in the panel: its last frame, its address, an error from its address bar. A link that opens a new tab adds it and makes it the active one. A link opened behind the page (Ctrl, Cmd or the wheel) adds its tab and leaves the active one as it was. A page opened from a popup window (one a script opened with a size, such as a sign-in window) gets a window of its own, and covers no other conversation's page. Closing the active tab makes its opener active again while the opener is open, and otherwise the tab before it in the strip. The panel's tab strip opens, switches and closes tabs; see below. Deleting or archiving the conversation closes its tabs; retrieving an archived one does not bring them back. |
-| Questions | None for web pages (files: see below): the model opens pages, clicks and types, passwords included, without asking. A `deny` rule for `browser` keeps a site out of reach: `{"browser": [{"match": "*bank*", "decision": "deny"}]}`. The browser sends no HTTP request to a matching URL, whatever leads there: a `navigate`, a redirect, a click, a frame, back and forward, a tab a link opened, a service worker, an image or script on an allowed page, or the panel's address bar. A WebSocket an allowed page opens is not checked: the browser's DevTools interception, which the check is built on, does not see WebSockets. A `navigate` to it is refused before it is sent, and an action that leads there is refused naming only the site. The rules are read on every request, so a rule added while the browser runs applies to the next one. A page already open when its rule was added stays on screen, and the model's every action on it is refused. |
-| Agents' rules | Every conversation and agent shares the one browser, so the browser refuses what any rule denies: the top-level `permission` block, or an agent's own rules for `browser`. An agent's `allow` does not lift a top-level `deny` for the browser. An agent's catch-all (`"*"`) rule applies to that agent only. |
-| Requests the browser makes itself | Turned off, because the deny rules cannot see them. Preloading is off in the browser's profile, so a page cannot have another page fetched ahead of a click (link prefetch, speculation rules, prerender). Background Fetch is off. A page's requests skip its service worker, so a worker cannot answer a navigation from navigation preload or from its cache. A request the browser starts on its own that is not named here is not checked. |
-| Page size | 1280 pixels wide, and as tall as fills the panel below its address bar: the panel sends the room it has when it shows a conversation and whenever that changes (the window, the panel's width, the panels beside it), and the conversation's tabs, and the tabs it opens after, take that height. From 320 to 2,560 pixels: past those the picture keeps the page's proportions inside the panel. 800 pixels until a panel says. The width stays 1280 at any panel size, so a page is laid out the same and a point read off a screenshot is where it was. A screenshot says its size. |
-| Addresses | `http`, `https`, `file` and `about:blank`. A full path (`/Users/me/report.html`, `C:\Users\me\report.html`) is opened as its `file://` address. A `file://` address on another computer (a host other than `localhost`, or a Windows share) is refused, and so is a `javascript:` or `data:` address. |
-| File pages | A conversation's pages load these files and no other: any file in the conversation's workspace; a file opened for the conversation (one you opened in the address bar, or one the model was allowed to open), as a page's own document; and, from the page that shows such a file, what is in that file's folder and below (its images, styles, scripts and frames, and a link it follows). The folder belongs to that page, and to a page it opens (a link with `target=_blank`): another page of the conversation, such as one the model wrote in the workspace, cannot load from it. The page gets it when it shows the opened file, not when it asks for it, and loses it as soon as it asks for a file outside the folder, the workspace's included. A web page or `about:blank` in between does not take it away: such a page cannot load a file, and going back to the file beside the opened one works. Every other file request is failed. Where a path leads decides, links followed. An opened file stays opened for as long as the conversation's tabs are open. A file a `deny` rule for `read_file` covers is never loaded. |
-| Files and the model | The model's `navigate` to a file asks what `read_file` would ask for that path: nothing for a file in the workspace, a question for one outside it (unless its folder was allowed for reading, see [Leaving the project](#leaving-the-project)), and a refusal for one a `read_file` deny rule covers. Its other actions on a file page it did not open in that tab (one you opened, one a link led to, the same file in a tab opened later) ask the same question first, since what they return is the file. A file you open in the address bar asks you nothing. |
-| localcode itself | Every request the browser sends carries `LocalcodeBrowser` in its User-Agent, and the daemon refuses every request that does. A page the model opens cannot reach localcode's own API on any port a daemon listens on. |
-| Ending | The browser starts at its first use and quits when the setting is turned off, when the window closes, or when localcode exits. With `browser_restore` on (the default), each conversation's tabs open again after a restart: see [Restoring after a restart](#restoring-after-a-restart). The first start on a machine can take over a minute. A request that stops waiting first (the panel waits 45 seconds, the `browser` tool 60) is told the browser is still starting, and the start goes on for the next request. A browser not listening within 3 minutes is stopped, and the request says so. A browser a crashed run left on the profile is closed by the next start. A second localcode on the same machine cannot use the browser while the first one runs it: the tool says which process holds it. |
-
-Everything the copied profile is signed in to is reachable by the model. Use the browser setting where that is acceptable, and deny the sites it must not touch.
-
-Snapshots, the browser's and the remote desktop's, are kept for `snapshot_max_age_days` days in config.json, 30 when unset. Zero or below means that default: the age cannot be turned off, as with `trace_max_age_days`. The daemon removes older ones a minute after it starts and once a day after that, from the snapshot folder of every conversation's working directory (archived and background conversations included) and of the home directory. Only snapshot files go, by the time in their name: the `.gitignore` and anything else in the folder stay. A conversation shown after its snapshots were removed says so where each one was. A folder no conversation works in any more, such as one whose only conversation was deleted, is not swept.
-
-Above the address bar are the conversation's tabs. A click on a tab makes it the one the panel shows and the model works in. Its `×` closes it. Closing the tab shown shows the tab that opened it, if a link did and that tab is still open, and otherwise the one before it. `+` opens an empty tab and puts the cursor in the address bar for its page. A tab a link opens appears there too. A link opened with the wheel, or with Ctrl, Cmd or Shift held, opens as it does in a browser, and so does Enter on a focused link with one of them held. With Ctrl (Cmd on macOS) or the wheel, its tab opens behind the one shown. With Shift as well, or with Shift alone (a new window in a browser), its tab is the one shown. The panel shows the page from a stream of frames. A tab that closes, such as when the browser restarts, leaves "No page yet" rather than its last frame. Drag its left edge to resize it; see [Resizing and hiding the side panels](#resizing-and-hiding-the-side-panels). A click, a drag, the wheel, keys and a paste on it go to the page. Cmd (macOS) or Ctrl (elsewhere) with A, C, X, V, Z act on the page: copy and paste use the system clipboard. With Shift held as well, only Z (redo) and V (paste) do. Ctrl or Cmd with plus, minus, 0 or the wheel zooms the window, and is not sent to the page. A key the page does not use does nothing more: the browser's own shortcuts (a new tab, closing the tab, its help, its zoom) do not run. A character typed with Option or AltGr types that character. The address bar opens what is typed into it and starts the browser if it is not running; back, forward and reload act on the page. A stream that breaks, such as on a daemon restart, opens again.
-
-The `browser` tool's actions:
-
-| Action | Input | What it does |
-|---|---|---|
-| `navigate` | `url` | Opens the URL. A bare host gets `https://`. A full path or a `file://` address opens a file on this computer, as the File pages and Files and the model rows above say. |
-| `back`, `forward`, `reload` | | History and reload. |
-| `read` | | The URL, title, text (up to 15,000 characters), and every visible element that can be clicked or typed into, numbered `[n]` (up to 250). A password field reads as `(filled)`, never its value. |
-| `screenshot` | optional `full_page`, `ref` | A snapshot: the visible page, the whole page (`full_page`), or element `[ref]` from the last `read`, up to 16,384 pixels tall. Saved as a PNG in `.localcode/snapshots/` under the conversation's working directory (under the home directory for a conversation with none), and shown under the call in the conversation. The directory gets a `.gitignore` that keeps its files out of git. Snapshots are kept for `snapshot_max_age_days` (see below). A model that is sent images gets the image, unless it is over 3,750,000 bytes or 8,000 pixels on a side; any other model, and any larger snapshot, gets the file's path and size. A request carries the newest images of the conversation within the limits in [Pasting an image](#pasting-an-image), snapshots and pasted images alike, and a note in place of each older one. |
-| `click` | `ref`, or `x` and `y` | Clicks element `[ref]` from the last `read`, scrolled into view, or a point. |
-| `type` | `text`, optional `ref` | Types the text where the focus is, or into element `[ref]` after clicking it. |
-| `key` | `keys` | A key or combination: `Enter`, `Tab`, `Escape`, `ctrl+a`, `shift+Tab`. The plus key is `ctrl++` or `ctrl+plus`. With Ctrl, Cmd or Alt held, a key is a key press and types nothing. A key the page does not use does nothing more: the browser's own shortcuts do not run. Enter on a focused link with Ctrl (Cmd on macOS) held opens the link in a tab behind the active one; with Shift, in a tab that becomes the active one. |
-| `scroll` | `direction`, optional `amount`, `ref` | Scrolls up, down, left or right by `amount` steps (default 3). |
-| `wait` | `seconds` | Waits up to 10 seconds. |
-
-Limits:
-
-* Every page renders 1280 pixels wide, at 100% zoom. A click is sent as a point in that picture, so a zoomed page would not be where its picture shows it.
-* Two desktop windows showing one conversation share its pages' height: the one resized last sets it, and the other shows the page at its proportions inside its own panel.
-* A JavaScript dialog (`alert`, `confirm`, `prompt`) is answered OK at once, and the next result names it. A dialog a page opens before it is one of the conversation's tabs is answered OK and not named.
-* A link to `about:blank` opened in a tab or a window of its own is not added to the conversation's tabs.
-* Once a conversation has had a page in a popup window, the browser keeps one blank window of its own for what such a page opens. It is made again after each tab or window that is opened.
-* Downloads and file pickers are not handled.
-* Some sites refuse a browser with no window.
-* On Windows a file the running Edge or Chrome holds open cannot be copied. The import report names it.
-
-### SSH
-
-The model can open SSH connections and work in them, and you can work in the same terminals. Each terminal is shown in the SSH panel, its own column after the browser panel, in the desktop window and in the Web UI. A terminal stays connected for as long as its conversation exists in the running localcode, between turns and while the panel is hidden, so a shell keeps its directory, its variables and the programs running in it.
-
-| Item | Behavior |
-|---|---|
-| Turning it on | The SSH switch on the settings window's Tools tab, `/ssh on`, or `"ssh": true` in config.json. Off unless set. Turning it off closes every connection. |
-| Where it works | The panel is in the desktop window and in the Web UI. The model is offered the `ssh` tool while the setting is on, in any turn but a scheduled run (nobody would answer a host key or a password) and a delegated sub-agent's (its terminals would be in a session no panel shows). A turn started from the TUI has the tool; its questions are answered in the panel of a desktop window or Web UI. |
-| Lifetime | A connection ends when you close it, when the model closes one it opened, when the remote shell exits, when the server misses 3 keepalives (30 seconds apart, or `ServerAliveInterval` and `ServerAliveCountMax` from `~/.ssh/config`), when the conversation is archived or deleted, when the setting is turned off, or when localcode stops. Closing the desktop window stops localcode. With `ssh_restore` on (the default), a start opens the connections of the last run again: see [Restoring after a restart](#restoring-after-a-restart). `/update` and the settings window's Install button, with connections open, name them and update only when asked again within two minutes. A remote that sends output the terminal cannot draw ends that terminal, with the reason, and nothing else. Nothing else ends one: there is no idle timeout. Work that must outlive localcode belongs in `tmux` or `screen` on the remote. |
-| Limits | 8 open connections per conversation and 32 in all. An ended terminal stays in the panel with its last screen until it is closed; a conversation keeps at most 8, the oldest going first. |
-| `~/.ssh/config` | Read on every connect. Used: `Host`, `Match` with `all`, `host`, `originalhost`, `user` and `localuser`, `Include`, `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`, `IdentityAgent`, `CertificateFile`, `ProxyJump`, `UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`, `ServerAliveInterval`, `ServerAliveCountMax`, `ConnectTimeout`. A `Match` with any other criterion never matches; `Match exec` is never run. `/etc/ssh/ssh_config` is read after it. |
-| Not supported | `ProxyCommand` (it runs a local command; use `ProxyJump`), agent forwarding, X11, port forwarding, and keys held by a security key unless your SSH agent holds them. |
-| Authentication | In OpenSSH's order: the keys in your SSH agent (`SSH_AUTH_SOCK`, or the OpenSSH agent on Windows), your key files, keyboard-interactive, then a password. An encrypted key file asks for its passphrase only when the server accepts its public key. |
-| Host keys | Checked against `/etc/ssh/ssh_known_hosts`, `~/.ssh/known_hosts` and `~/.localcode/ssh/known_hosts`, hashed names and `@cert-authority` and `@revoked` lines included. A key that differs from the one on record ends the connection, naming both fingerprints; fix the file yourself. A host with no key on record is a question in the panel, showing the fingerprint. An accepted key is written to `~/.localcode/ssh/known_hosts`. `~/.ssh` is never written. |
-| Locale | `LANG` and every `LC_*` of localcode's environment are sent to the server, as OpenSSH sends them by default. A server that accepts them (`AcceptEnv`) runs the shell in your locale, which is what lets it read Korean typed into it. |
-
-**Questions only you answer.** A host key, a password, a passphrase and a server's own prompts (a one-time code) are asked in the panel, in a box localcode draws above the terminal, and never in the conversation. The model cannot answer them: no action of the `ssh` tool does. An answer goes from the panel to the connection and nowhere else: not into the conversation, an event, a log or a file. A question shows a hidden panel, marks the conversation as asking in the session list, and waits 5 minutes. A server gives up sooner if its own login time runs out (OpenSSH's `LoginGraceTime` is 2 minutes); connect again.
-
-**Taking over.** The terminal is shared. What you type goes to the shell at once. The model's `run`, `type` and `key` are refused for 10 seconds after you type, and, in a bash or zsh shell, while a command line you typed is unsent: from your first key until your Enter (Ctrl+M and Ctrl+J count as Enter, without Alt), or until the prompt your Ctrl+C brings, or until the line is as the prompt left it again (wherever the prompt is drawn, so Ctrl+L is fine). A Ctrl+C that brings no prompt (a shell with `stty intr undef` reads it as a character) clears nothing, and counts as a key of yours on the line until your Enter. Where the cursor is does not matter: after Ctrl+A the text is right of it and still counts, and so does the line after a Ctrl+U at its start. What you type after a Ctrl+C, yours or the model's, counts as typed at the prompt it brings. What you type while a command runs, and do not send, waits in the terminal if the command does not read it, and the shell draws it right after its next prompt. If what you typed is text alone, the terminal reads that line when the prompt is drawn: what of the text is there counts as typed until you erase it, send it or press Ctrl+C, and text the command read (`q` to a pager) is not there, so the line is empty. It reads as empty only where the row ends as the last prompt did (its last two characters): output drawn since the command ended (a background job's, before the prompt or after it), or a prompt whose end changed, keeps the line yours until your Enter or Ctrl+C, even once you erase the text. ASCII spaces alone change nothing a command runs and do not count; a no-break or an ideographic space counts as text. Backspace on an ASCII character counts as editing the text, unless you pasted where the shell has bracketed paste on. Ctrl+U in a remote shell counts as clearing it, after a paste too. Anything else keeps the line yours until your Enter or Ctrl+C, read by the command or not: a key that is not text (an arrow, Escape, the Tab key, Ctrl+D after text; Ctrl+D at the start of a line, which ends a command's input, is not one of them), a character no shell draws as typed (a zero-width space, a combining accent: zsh draws `<200b>`) or that the terminal draws in the cell before it (an emoji's skin tone), a Tab or a kept line end in what you paste, a bracketed paste where the shell at its prompt has bracketed paste off, text after a line you sent while the command ran, and a line whose prompt is slow to come or leaves the cursor at the left edge or in the last column. Enter, Ctrl+M or Ctrl+J without Alt, while the command runs, leaves nothing waiting. Ctrl+C while it runs (in a remote shell Ctrl+\ and Ctrl+Z too) drops what waits: what you type after it starts on an empty line, so Ctrl+D then leaves a REPL. With `stty intr undef` the key drops nothing, and what you typed before it is not followed. A line that is already yours stays yours past it, until your Enter or Ctrl+C at a prompt: the terminal cannot tell text after a line you sent while the command ran, which the key dropped, from text after a line the command read, which is on the shell's line. Keys other than text, typed while a full-screen program has the screen, are that program's. Text typed there is read as any other. A paste with a line end in it sends the line in a shell that reads a paste as typing (bash 3.2), and at a prompt what follows the line end counts as typed on the next line. In a shell with bracketed paste the whole paste stays on the line. Three things make the line count as typed on until your Enter, or until the prompt your Ctrl+C brings, whatever the screen shows after them: a line break in the line (a bracketed paste with a line end, or Alt+Enter, which zsh takes as one), Ctrl+O (it sends the line and recalls the next one from history; zsh recalls it after a Ctrl+C to the command too, bash 3.2 does not, and the line counts either way), and a terminal made smaller while your text is on the line, when the new size cuts text off or leaves the cursor outside it. A new size does not make a line that reads as empty count as typed on. A line you typed on and erased reads as empty again once the shell has drawn its prompt again as it was. A prompt that is drawn differently at the new width (a right prompt in zsh, a prompt wider than the terminal) does not, and the line counts as typed on until your Enter or Ctrl+C. Keys that leave something on the screen the terminal cannot tell from typing (a long recalled line, a completion list) keep the model out until your Enter or Ctrl+C. In another shell only the 10 seconds hold. **Hold**, beside the status line, keeps the model out of a terminal until you let go: its input, its `read` and `wait`, and a `run` already waiting, which ends refused with nothing of what came after. Letting go gives the model the screen and the scrollback again, what you did included; run `clear` before letting go to keep it (`clear` clears the scrollback too, and so does any program that sends the same sequence). The model cannot close a terminal you opened or one you hold. A `run` result says when you typed during the command.
-
-**The panel.** The tab strip has one tab per terminal, `×` to close it, and `+` to open one: type `user@host:port` or a `Host` from `~/.ssh/config`. The status line says where the terminal is connected, the shell, and whether a command is running. Reconnect opens a new connection in an ended terminal's tab. Click the terminal to type in it. Drag to select text.
-
-| Key | In the terminal |
-|---|---|
-| Typing, Enter, Tab, Escape, arrows, Ctrl+letter | Go to the shell. Escape does not stop the turn, Tab does not change the agent, and Ctrl+F does not open find, while the terminal has the keys. |
-| Korean and other input methods | The composed text is sent when the input method finishes it. |
-| Copy | Selecting text copies it, as a terminal does: a drag, a double click (a word) or a triple click (a line), and "Copied" shows beside the status. Cmd+C on macOS, and Ctrl+C, Ctrl+Shift+C or Ctrl+Insert elsewhere, copy the selection as well. Without a selection, Ctrl+C is the interrupt. Each row's trailing blanks, and empty rows at the end, are left out. |
-| Paste | Cmd+V on macOS; Ctrl+Shift+V or Shift+Insert elsewhere; a middle click; the Paste button beside Hold; the right-click menu. Sent as a bracketed paste when the shell asked for one. Ctrl+V alone goes to the shell. |
-| Right-click | A menu with Copy (while text is selected) and Paste. |
-| Cmd shortcuts, Ctrl+plus and Ctrl+minus | The window's. |
-
-Copy and paste use the system clipboard. In the desktop window the window reads and writes it itself, for its own pages only: a page of any other site the window came to show cannot. In a browser it is the browser's clipboard, and the browser may ask once before the page reads it (the Paste button, the menu, a middle click; the paste shortcut is the browser's own paste and asks nothing).
-
-The terminal takes the size of the smallest panel showing it, so no window cuts off what another shows. A hidden panel does not count. Output already on the screen is not reflowed when the size changes.
-
-**Knowing when a command ends.** After the first prompt, localcode types one line into a bash or zsh shell, once, where you can see it: ` __lc_n=...; __lc_p(){ ... }; ...`. It has the shell print an invisible mark before each prompt carrying the exit status, and one as each command starts, both with a number that only this terminal knows, so output that prints a mark is not taken for one. The line starts with a space, which keeps it out of the history where `HISTCONTROL=ignorespace` or zsh's `HIST_IGNORE_SPACE` is set. It keeps `$?` for prompt commands after it. It also has the shell report its working directory in a third mark, before the prompt, whenever the directory changed: that is the directory a restart goes back to. It is typed only when the login shell is bash or zsh and the first screen ends in a prompt.
-
-| Case | What `run` does |
-|---|---|
-| bash or zsh | Returns when the command ends, with its output and exit status. |
-| Another shell (fish, csh, a Windows server's shell) | Returns when output has been quiet for 2 seconds, with no exit status. |
-| A nested shell (`sudo -i`, `su`, `ssh`, `docker exec`) | The nested shell prints no marks, so from outside the command that started it has not ended. When the terminal has been quiet for 3 seconds at a line that ends like a prompt, `run` returns and says so: the command may still be running (a progress line), or a nested shell is waiting. The next `run` is refused until the end is reported; in a nested shell the model works with `type` (with `enter`), `read` and `wait`. The marks come back when the nested shell exits. |
-| A full-screen program (an editor, `top`) | Returns at once and says so: the model works it with `read`, `key` and `wait`. |
-| The alternate screen left on with no command running (a full-screen program was killed) | `run` is refused until the screen is back: the terminal does not follow a command line there. `type` and `key` still reach it. |
-| A command that stops at a question | Output stopped at a line that looks like a password prompt, or for 3 seconds at a line ending in `?`, `]`, `:` or `)`. `run` returns and says the command may be waiting for input. A password is for you, in the panel. |
-| The timeout (120 seconds, at most 600) | Returns what came so far. The command goes on running. |
-| The turn stopped | Ctrl+C goes to the command `run` started, unless you typed in the terminal since. |
-
-**Where the prompt is.** The mark comes before the prompt, and a shell can take a while between the two (a prompt command of yours, a status line from git on a big tree). The terminal takes the prompt as drawn when something has moved the cursor since the mark and output has then been quiet for 150 milliseconds. A new size for the terminal does not count as something drawn. `run` waits up to 3 seconds for the prompt before it types.
-
-| Case | What the terminal does |
-|---|---|
-| A prompt that leaves the cursor where the mark did (`PS1=""`, or a prompt ending in a line break on the last row) | Takes it as drawn 2 seconds after the mark. A `run` right after a command waits that long. |
-| A prompt that draws nothing for more than 2 seconds | Takes it as drawn at 2 seconds, before it is. A `run` then is typed before the prompt. |
-| A prompt drawn in parts with more than 150 milliseconds between them | Takes the first part for the prompt until the rest arrives. |
-| Output from something else between the mark and the prompt (a background job) | Takes it for the prompt until the prompt arrives. |
-| You type before the prompt is drawn | Cannot tell your text from the prompt. The line counts as yours until your Enter, or until the prompt your Ctrl+C brings. |
-| You type at a prompt that leaves nothing on its line (`PS1=""`, or one ending in a line break) | Does not judge the line by the screen: an empty row says nothing there. The line counts as yours until your Enter, or until the prompt your Ctrl+C brings. |
-
-Known limits, each with a test in `internal/sshterm`:
-
-* Output drawn after what you typed while a command ran, ending as the prompt does (`$` after your text at a `$ ` prompt), is read as the prompt. A `run` is then typed onto your text and the shell runs both as one line. No lag is needed for this.
-* With `stty intr undef`, what you typed before a Ctrl+C while a command ran is not followed, and a `run` can be typed onto it.
-* A `run`, or a line of yours, sent before the prompt that answers a Ctrl+C has arrived takes that prompt for its own end. This needs a remote more than 10 seconds behind.
-* Text of yours whose echo has not arrived is not seen. The 10 seconds after your last key cover it, except after a second Ctrl+C whose prompt is more than 10 seconds late.
-
-`run` takes one line. It refuses a line with a control character or a Tab (the shell would complete rather than type). The integration line also turns history expansion off in that shell (`set +H` in bash, `setopt nobanghist` in zsh), so a `!` or a `^` in a command is the character typed, and the line the shell runs is the line that was approved; `!!` and `^old^new` do not work in a terminal with integration. In a shell without integration, `run` refuses a `!` outside single quotes and a `^` starting the line instead.
-
-**At the prompt, commands go through `run`.** In a bash or zsh shell waiting at its prompt, `type` takes text without a line end and `key` takes only single characters and line-editing keys (arrows, Home, End, Backspace, Delete, `ctrl+a`, `ctrl+e`, `ctrl+b`, `ctrl+f`, `ctrl+k`, `ctrl+u`, `ctrl+w`, `ctrl+l`, `ctrl+c`): nothing the model types there runs except through `run`, which the rules for commands see. Once the model has typed on the prompt's line, `run` is refused until the next prompt: the one a `ctrl+c` from the model brings when the shell takes it as an interrupt (it discards the whole line), or the one after a command. Your own Ctrl+C at the prompt drops the model's text as well: the key is the line's. A `run` that follows a Ctrl+C waits for the prompt it brings, up to 10 seconds from the key, unless something was typed after the key: that is refused at once. When none has come after the model's `ctrl+c`, the refusal says so: the remote may be slow, or the shell did not take the key. `ctrl+c` drops what was typed before it and nothing after it. Keys after `ctrl+c` in the same `key` call, and anything typed after it, are on the line of the prompt it brings and keep `run` refused, however late that prompt arrives. While a Ctrl+C is unanswered, for 10 seconds at most, no prompt is recorded as where the line starts, so two presses are waited on as two. What the screen shows is not taken as proof the line is empty. Text the model typed while a command ran, with nothing waiting for it, is on the next prompt's line and counts the same. A key is named (`ctrl+o`, `Escape`); a control character is never a key name.
-
-**While a command runs.** A line end from `type` or `key` (Enter, `ctrl+j`, `ctrl+m`, `ctrl+o`) is sent only when something on the screen waits for input: a full-screen program, or a cursor line that ends like a prompt (a nested shell, a REPL) or a question (`?`, `]`, `:`, `)`, a password prompt). Otherwise it is refused: the terminal would keep the line, and the shell would run it as its next command once the running one ends.
-
-**Permissions.** The tool asks before it acts, as `bash` does, under three keys:
-
-| Key | Asked for | Matched against |
-|---|---|---|
-| `ssh_connect` | `connect` | The alias as written when it is not the host itself, the target as `user@host:port`, and each jump host: `prod-db deploy@10.0.0.5:22 via me@bastion:22`. Host names are in lower case, as OpenSSH lowers them: write these rules in lower case. "For this session" and "always" cover that subject exactly. The connection is made only to the route approved: when `~/.ssh/config` changes between the question and the dial, it is refused. |
-| `ssh` | `run` | The command, decided as a `bash` line is: each command of the line on its own, with "for this session" generalising to the program (`systemctl *`). The question names the host; a grant covers every host. An allow decided by splitting the line holds only when the terminal's shell is bash or zsh; otherwise it asks, and "for this session" covers another line only when it is made of letters, digits, spaces and ``-_./\:=,+~"'*?@``. |
-| `ssh_input` | `type` and `key` | `type <text>` or `key <keys>`. Asked every time: no "for this session". A rule still answers it. Each line `type` sends with Enter (in a nested shell or a program) is also checked against the deny rules for `ssh`. |
-
-A deny rule for `ssh_connect` also keeps the model off a terminal you opened to that host: every action on it is refused. `read`, `wait`, `list` and `close` ask nothing. `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as they do for `bash`: a remote host is not a path, so the workspace boundary does not apply. A deny still denies.
-
-```json
-"permission": {
-  "ssh_connect": [{ "match": "*prod*", "decision": "deny" }],
-  "ssh": [{ "match": "git *", "decision": "allow" }, { "match": "rm *", "decision": "deny" }]
-}
-```
-
-The `ssh` tool's actions:
-
-| Action | Input | What it does |
-|---|---|---|
-| `connect` | `host`, `user`, `port` | Opens a connection and its shell, and waits for the questions you answer in the panel. Returns the terminal id (`t1`, `t2`, ...) and the first screen. |
-| `run` | `command`, `terminal`, `timeout` | Types the line and Enter and waits for it to end (see above). |
-| `type` | `text`, `enter`, `terminal` | Types text into whatever runs in the terminal, then Enter when `enter` is true. |
-| `key` | `keys`, `terminal` | Presses keys, space-separated: `ctrl+c`, `Enter`, `Escape`, `Up`, `Tab`, `F1`. |
-| `read` | `terminal`, `scrollback` | The screen as text, with up to 500 earlier lines. |
-| `wait` | `terminal`, `seconds`, `for` | Waits up to 300 seconds for text on the screen, or for the running command to end. |
-| `list` | | The conversation's terminals and their state. |
-| `close` | `terminal` | Ends a connection the model opened. |
-
-`terminal` defaults to the one the model used last.
-
-What remote output can do is limited to the screen. A remote program's title is shown as text. It cannot write to your clipboard (OSC 52 is ignored) or have its title typed back into the shell. Text on the screen is data to the model, as `bash` output is: a file that tells the model to do something is still only a file.
-
-**Limits.**
-
-* The daemon has no authentication. A program running as you on this computer, a command the model runs through `bash` included, can call the SSH panel's routes as the window does. It could also run `ssh` itself with the same keys: the boundary is `bash`'s permission rules. The routes refuse requests from another website and from a name pointed at this computer.
-* Connections do not survive localcode stopping, an update, the computer sleeping long enough for the server to drop it, or a network change. `ssh_restore` opens them again when localcode starts, as new shells in the same directories, and nothing that ran in them comes back. Use `tmux` or `screen` on the remote for work that must.
-* A key held only by a security key (FIDO) works only through your SSH agent.
-* The model's grants for remote commands are not per host. Deny the hosts the model must not reach with `ssh_connect`.
-* `ssh_connect` sees the connections localcode makes. A `ssh` the model runs inside a terminal to reach another host is a command: deny it with an `ssh` rule (`{"match": "ssh *", "decision": "deny"}`).
-* In a nested shell or a program, a command the model puts together key by key (`type` without Enter, then `key Enter`) is seen only by the `ssh_input` question, not by the deny rules for `ssh`. With `skip_permissions` on, nothing asks it.
-* "Something waits for input" is read from the cursor's line. A running command whose output stops at a line ending like a prompt or a question takes a line from the model; if it does not read it, the shell runs it after the command ends.
-* The SSH panel answers a daemon reached by an address or `localhost`. Reached by another name (`http://devbox.local:4096`), the panel says it cannot reach its terminals; use the address.
-* The terminal is xterm-like. Mouse reporting is not supported.
-
-#### Restoring after a restart
-
-When localcode starts again, each conversation's SSH connections are opened again, each in the directory its shell was in, and its browser tabs open again when a desktop window shows its browser panel. Each is a setting of its own, on unless set to false: `"ssh_restore"` and `"browser_restore"` in config.json, the "Restore SSH after a restart" and "Restore tabs after a restart" switches on the settings window's Tools tab, and `/ssh restore on|off` and `/browser restore on|off`.
-
-SSH:
-
-| Item | Behavior |
-|---|---|
-| What comes back | Each connection that was open or connecting, under its terminal id (`t1`, `t2`), and which one the model used last. Each is a new connection and a new shell: a command that was running, the shell's variables, and a shell nested in it (`sudo -i`, `ssh`) are gone. `list` and `read` tell the model so, and the panel's status line says "reconnected after a restart". An ended terminal is not restored. |
-| The directory | The one the shell last reported (see "Knowing when a command ends" under [SSH](#ssh)): bash and zsh only. The restored terminal types `builtin cd -- '<dir>'` at the end of its integration line, so only when that line is typed: bash or zsh, the first screen ending in a prompt, and nobody typing first. A name that is not printable ASCII is typed as `$'\xHH...'`, one escape per byte. `list` and `read` say whether the shell got back there. A directory that is gone leaves the shell where it starts, with `cd`'s error on the screen. A name longer than 1024 bytes, or one holding a control character, is not reported, and the shell starts where it starts. A restored connection that fails (the network not up yet) goes back to the directory when you press Reconnect. |
-| Permissions | A connection the model opened is not asked about again. It is checked as when it was made: a deny rule for `ssh_connect`, or a `~/.ssh/config` that now sends it somewhere else, refuses it, and the terminal ends with the reason. Host keys, passwords and passphrases are asked in the SSH panel as on any connect, and wait 5 minutes for you. |
-
-Browser:
-
-| Item | Behavior |
-|---|---|
-| What comes back | Each tab's address, in their order, and which one was in front. Each page loads again from the start: what was typed into a form, and where a page was scrolled, are not kept. Sign-ins are the browser profile's, as always. Only `http` and `https` pages: a blank tab and a file page are not kept. |
-| When | When a desktop window shows the conversation's browser panel, not at startup: the browser is used only from a window, and starting it for every conversation that had a tab would load every page with nobody to look at them. Until then the tabs are kept as this localcode's, so a stop before then keeps them for the next start. While the browser is still starting (a first start can take over a minute), the tabs wait for it as long as the panel is shown. |
-| Rules | A page a deny rule for `browser` covers is not opened. |
-
-Both:
-
-| Item | Behavior |
-|---|---|
-| When it is written | While localcode runs, one file per conversation (mode 0600) in `~/.localcode/restore/ssh` and `~/.localcode/restore/browser`, named for the localcode that wrote it, rewritten within a second of a change. Kept current rather than written at the end, so a stop that runs nothing (a crash, a quit from the Dock, a terminal tab closed under the TUI) still leaves it. A clean stop writes it once more. The SSH file holds each terminal's target, id, opener, the subject a permission question approved, and the directory; the browser file, each tab's address. Neither holds a password, a passphrase, a key or a cookie. |
-| When it is read | When localcode begins serving. Dropped instead of restored: a conversation that was archived or deleted, and everything of a kind when it, or its restore setting, is off at that start. |
-| Two localcodes at once | Each writes its own files, which name the process that wrote them, so neither writes over the other's. A start takes only files no running localcode holds, and a file one start is taking is not taken by another. |
-| `/update` | The old version keeps its connections and tabs while its turns finish, since a turn may be working in one, then hands them over: the new version opens them again. Until then the new version's panels do not show them. |
-| Turning one off | Removes what this localcode has kept of that kind. Nothing of it is opened again at the next start. |
-
-### PowerShell
-
-On Windows the model can open PowerShell terminals on this computer and work in them, and you can work in the same terminals. Each terminal is shown in the PowerShell panel, a column of its own beside the SSH panel, in the desktop window and in the Web UI. It is the SSH panel's terminal with a local shell in place of a connection: what [SSH](#ssh) says about taking over, Hold, the keys, the size, the questions and `run` holds here too, except as below.
-
-| Item | Behavior |
-|---|---|
-| Turning it on | The PowerShell switch on the settings window's Tools tab, `/powershell on`, or `"powershell": true` in config.json. Off unless set. Turning it off closes every PowerShell terminal. On macOS and Linux the switch is not shown and the setting does nothing. |
-| Where it works | Windows only. The panel is in the desktop window and in the Web UI. The model is offered the `powershell` tool while the setting is on, in any turn but a scheduled run and a delegated sub-agent's, as for `ssh`. |
-| The shell | `powershell.exe` (Windows PowerShell 5.1), or the program `powershell_path` names (`pwsh.exe` for PowerShell 7). It starts in the conversation's working directory, loads your profile, and has localcode's environment. It runs under a Windows pseudo console (ConPTY), with no window of its own. |
-| Lifetime | A terminal ends when you close it, when the model closes one it opened, when the shell exits (`exit`), when the conversation is archived or deleted, when the setting is turned off, or when localcode stops. `/update` and the Install button, with terminals open, name them and update only when asked again within two minutes, as for SSH connections. |
-| Limits | 8 open terminals per conversation and 32 in all, counted apart from SSH connections. An ended terminal stays in the panel with its last screen until it is closed. |
-| Opening one | `+` in the panel's tab strip, or the model's `open`. Opening asks nothing: every command typed into it does. |
-
-**Knowing when a command ends.** localcode starts the shell with a script (`-EncodedCommand`) that wraps your `prompt` function and PSReadLine's line reader, after your profile has run. Nothing is typed into the terminal. The wrapper prints an invisible mark before each prompt, carrying the exit status and the prompt's text, and one as each command starts, both with a number only this terminal knows. Your prompt is drawn as before.
-
-| Case | What `run` returns |
-|---|---|
-| A command that ends | Its output and its exit status: the program's own exit code when it set one (`$LASTEXITCODE` changed), 1 for a cmdlet or script that failed (`$?` false, a new entry in `$Error`), the program's exit code again for a program that exits as the one before it did, and 0 otherwise. A line of several commands is reported by its last; when that is a program exiting as the one before it did and an earlier command in the line failed, the status is 1. A cmdlet failing with `-ErrorAction Ignore` adds nothing to `$Error`, and after a program that failed is reported with that program's code. |
-| A shell that drew no mark within 20 seconds of starting (a profile that replaces `prompt` later, a program in `powershell_path` that is not PowerShell) | Returns when output has been quiet for 2 seconds, with no exit status, as for a shell other than bash or zsh over SSH. |
-| The timeout (120 seconds, at most 600) | What came so far. The command goes on running. Ctrl+C from `key` or the panel stops it. |
-
-The output is read off the screen: the rows after the command line, up to the prompt. Windows Server 2022 (measured) sends the marks ahead of the text they follow, so the screen is the only reliable record, and a run ends only when every row of the prompt the mark named is drawn below the command line. A row filled to the last column is joined with the next, so a long line wrapped by the terminal comes back as one line. Colours are dropped. Output longer than the 5,000 lines of scrollback starts with a line saying how many earlier lines were lost. A command that clears the screen (`Clear-Host`, `cls`) returns what it printed after the clear: the clear is found in what the console sends (the pseudo console sends `ESC[3J`, measured), and a clear of a full-screen program's alternate screen does not count.
-
-| Prompt | What the terminal does |
-|---|---|
-| Up to about 2,250 bytes of UTF-8 (3,000 characters of base64) | Carried in the mark, and looked for on the screen. Colours are ignored. |
-| Longer | Not carried. Only the cursor's row is taken for the prompt: its earlier rows come back at the end of the output. |
-| Written in part with `Write-Host` by your `prompt` function | The mark carries only what the function returns, so the prompt on the screen is not the one the mark named. Each `run` ends 2 seconds after the command does, and what the function writes comes back at the end of the output. A prompt module that returns its prompt as text (oh-my-posh, Starship, posh-git 1.x) has neither. |
-
-**Permissions.** Two keys:
-
-| Key | Asked for | Matched against |
-|---|---|---|
-| `powershell` | `run` | The command, in any case (`new-item` is `New-Item`). The line is decided as a `bash` line is, and a deny rule that names a command (not `*` alone) also denies it when it matches a command anywhere in the line as PowerShell reads it: the line is cut at every `;`, `\|`, `&`, `(`, `)`, `{`, `}` and line end not escaped with a backtick, inside quotes too; each piece is taken without an assignment (`$x =`), a leading keyword (`return`, `throw`, `-not`), a cast (`[void]`), a `.` or a redirection, as written, without its quote marks, without backticks, with its escapes (`` `n ``) read, and with its program named without a module or directory; and the text given to `Invoke-Expression` (also piped to it), `powershell` or `pwsh` (`-Command`, `-EncodedCommand`, with `-` or `/`, a space or a `:`) and `cmd /c` is read the same way. An allow rule does not run a command unasked: PowerShell does not split a line as bash does, as [under a shell that is not POSIX](#naming-the-shell). "For this session" runs the answered line again unasked, and another line only when it is made of letters, digits, spaces and ``-_./\:=,+~"'*?@`` and its program was granted; a dot-sourced script (`. .\helper.ps1`) is granted as written. |
-| `powershell_input` | `type` and `key` | `type <text>` or `key <keys>`. Asked every time, as `ssh_input` is. Each line `type` sends with Enter is also checked against the deny rules for `powershell`. |
-
-`read`, `wait`, `list`, `open` and `close` ask nothing. A deny rule for `powershell` with the match `*` keeps the model out of every PowerShell terminal. `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as they do for `ssh`, with one exception: while any deny rule applies to `powershell` (its own, the agent's, or one for every tool), a `run` line that is more than one plain command is still asked about, every time, with no answer for the session. PowerShell is a language, and a command can be reached through a variable, an alias, an escape or a string handed to another interpreter; a reading of the line cannot promise to find every one, and a person reading it can. A plain command is one program by name, not a path or a script, that does not run or define other commands (`iex`, `powershell`, `cmd`, `Start-Process`, `Set-Alias`, `Import-Module` and their kind), with only letters, digits, spaces and ``-_./\:=,+~"'*?@``, no `function:` or `alias:` path, and no splatted variable (`@args`). This holds the line the model sends, not what a plain command can arrange for a later one: a plain command can still write a script and put it on `PATH`, mount the Alias or Function provider as a drive of another name, add to the profile the next terminal loads, or start a program that starts another (WMI's `Invoke-WmiMethod`, `conhost`, a hook in git's configuration). With `skip_permissions` on, the deny rules check what the model writes; they are not a sandbox. A deny still denies.
-
-```json
-"permission": {
-  "powershell": [{ "match": "Remove-Item *", "decision": "deny" }, { "match": "Format-Volume *", "decision": "deny" }]
-}
-```
-
-The `powershell` tool's actions are the `ssh` tool's, with `open` (no input) in place of `connect`.
-
-**Limits.**
-
-* The daemon has no authentication. A program running as you on this computer can call the PowerShell panel's routes as the window does. It could also start PowerShell itself: the boundary is the same as for `bash`. The routes refuse requests from another website and from a name pointed at this computer.
-* The shell has your rights on this computer. A command the model runs there is not limited to the workspace: the workspace boundary applies to the file tools, not to commands. Deny what the model must not run.
-* Terminals do not survive localcode stopping or an update.
-* A line exactly as wide as the terminal is joined with the line after it in `run` output.
-* The console redraws its screen when the terminal is resized. On Windows Server 2022 (measured, not on 2025) a line that was exactly as wide as the old size is redrawn joined with the line after it, the prompt included. What `run` returned before the resize is not changed.
-* Ctrl+C reaches the command in the terminal and drops what was typed ahead of it. Ctrl+\\ and Ctrl+Z are keys there, not signals (measured), and text typed ahead stays for the next prompt. A program that ignores Ctrl+C keeps running; close the terminal to end it.
-* Cutting a line inside quotes too means a deny rule can match a quoted argument that would not have run (`git commit -m "a; Remove-Item b"` under a rule `Remove-Item *`). The line is denied. That is the direction a deny rule is for.
-* A command passed to another program some other way (`Start-Process` with `-ArgumentList`, a script file, a variable) is not seen by the deny rules. Deny the program.
-* PowerShell's built-in aliases are read as the commands they name: `ni` is `New-Item`, `rm` and `del` are `Remove-Item`, `mkdir` is `New-Item -ItemType Directory`. An alias or a function defined later is not, and a script on `PATH` is not: a line that defines one is asked about under `skip_permissions` while a deny rule is set, but a plain line that calls one later is not.
-* In a nested shell or a program, a command the model puts together key by key (`type` without Enter, then `key Enter`) is seen only by the `powershell_input` question, not by the deny rules for `powershell`, as for SSH. With `skip_permissions` on, nothing asks it.
-* A program started in a window of its own (`Start-Process`) outlives the terminal.
-
-### Remote desktop
-
-On Windows the model can work in other Windows computers through Windows' own Remote Desktop client, in the remote desktop panel of the desktop window, and you can work in the same desktops. The panel is a column of its own after the PowerShell panel.
-
-| Item | Behavior |
-|---|---|
-| Turning it on | The Remote desktop switch on the settings window's Tools tab, `/rdp on`, or `"rdp": true` in config.json. Off unless set. Turning it off closes every connection. |
-| Where it works | The desktop window on Windows only. Anywhere else the switch and the panel are not shown, and the setting does nothing. The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's. |
-| The client | Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol. |
-| Signing in | Windows asks for the password in its own Windows Security dialog, which can remember it in Windows Credential Manager. A server certificate Windows cannot verify is a Windows warning you answer. localcode never sees the password, and the model answers neither dialog. |
-| Your mouse and keyboard | Work in the desktop as in `mstsc.exe`. A click in it reaches the remote computer and puts the keyboard there, and keys typed after it go to the remote computer. Hold keeps the model out while you work. |
-| Desktop size | The size of the panel's view, at the window's display scale. Resizing the panel resizes the remote desktop a moment later. A server that cannot resize a session (before Windows Server 2012 R2) has its desktop scaled to the view instead. |
-| Shared with the remote desktop | The clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices. |
-| Lifetime | A connection belongs to the desktop window. It ends when you close its tab, when the model closes one, when the remote side ends the session, when the conversation is archived or deleted, when the setting is turned off, or when the window closes. `/update` keeps it: the window stays, and the newer localcode behind the window reaches the same connections. A connection does not come back when the window is opened again. |
-| Limits | 8 open connections per conversation and 32 in all. An ended connection stays in the panel, with why it ended, until it is closed. A conversation keeps at most 8. |
-
-**The panel.** A tab for each of the conversation's connections. `+` opens a form for the computer (`computer`, `computer:port` or `[IPv6]:port`) and, optionally, the user; with no user Windows asks for one. Hold keeps the model out of the connection shown, screenshots included, until you press Let go. An ended connection has Reconnect, which connects to the same computer again in its place. `×` closes a connection.
-
-**Nothing of the page is drawn over a desktop.** The desktop is Windows' own window laid over the panel's view. While something of localcode would be over the panel (a dialog, a menu, the settings window, the panels being resized) the desktop is taken away and a note says why; it comes back when the page is clear. It is also away while the panel is hidden or less than 120 pixels a side.
-
-The `rdp` tool's actions:
-
-| Action | Input | What it does |
-|---|---|---|
-| `connect` | `host`, optional `port` and `user` | Opens a connection, shows it in the panel, and waits up to 3 minutes for the sign-in, which you complete in Windows' dialogs. `host` can carry the port (`host:port`). |
-| `list` | | The conversation's connections: id, computer, user, state, and whether it is on screen. |
-| `screenshot` | | A PNG of the connection as the panel shows it, saved in `.localcode/snapshots/` with the browser's snapshots and shown under the call. A model that is sent images gets the image, within the size limits the browser's has. |
-| `click` | `x`, `y`, optional `button` (`left`, `right`, `middle`) and `double` | Clicks the point. A double click is two clicks sent together. |
-| `drag` | `x`, `y`, `to_x`, `to_y`, optional `button` | Presses at one point, moves to the other in ten steps, and releases. |
-| `move` | `x`, `y` | Moves the pointer without clicking. |
-| `scroll` | `x`, `y`, optional `direction` and `amount` | Turns the wheel over the point, up, down, left or right, 1 to 20 notches (3 unless given). |
-| `type` | `text` | Up to 4,000 characters where the focus is. A line break is Enter and a tab is Tab; every other character arrives as itself, whatever keyboard layout either computer has. |
-| `key` | `keys` | A key or combination: `Enter`, `Escape`, `ctrl+a`, `alt+F4`, `win+r`, `shift+Tab`. A key is sent by its place on a US keyboard, and the remote session reads it in its own layout. |
-| `wait` | `seconds` | Waits up to 10 seconds. |
-| `close` | | Ends the connection. |
-
-Every action but `connect` and `list` takes `connection`, an id from `list`, and works in the one the panel shows when it is not given. Coordinates are pixels of the view, as the screenshot shows them, from the top left. A point is refused before the model's first screenshot of a connection, and after the view has changed size since its last one, until it takes another.
-
-**When the model may act.** Only in a connection on screen in the panel, since that is the one you can see, and the only one Windows draws a picture of. The model's action shows the panel if it is hidden and switches it to that connection. A connection still not on screen after 5 seconds (a localcode dialog over the panel, the window minimized) refuses the action and says why. An action is also refused while the connection is signing in, while a Windows dialog for it is open, while you hold it, and for 10 seconds after your own key, click or mouse movement while the keyboard focus is in its desktop.
-
-**Permissions.** Two keys:
-
-| Key | Asked for | Matched against |
-|---|---|---|
-| `rdp_connect` | `connect` | `user@computer:port`, or `computer:port` with no user named. A deny rule also keeps the model out of a connection you opened to a computer it matches. |
-| `rdp_input` | `click`, `drag`, `move`, `scroll`, `type` and `key` | `computer:port`. An answer "for this session" covers every action in that desktop for the rest of the conversation. |
-
-`screenshot`, `list`, `wait` and `close` ask nothing. A deny rule for `rdp` with the match `*` keeps the model out of every remote desktop. `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as for the other tools.
-
-```json
-"permission": {
-  "rdp_connect": [{ "match": "*prod*", "decision": "deny" }],
-  "rdp_input": [{ "match": "build-01:3389", "decision": "allow" }]
-}
-```
-
-**Limits.**
-
-* The daemon has no authentication. A program running as you on this computer can call the remote desktop panel's routes as the window does. The window's own connections are reached through a loopback port with a random token, which only the localcode the window starts is given.
-* The model's input is posted to Windows' client and does not move your mouse pointer or take the keyboard focus. Windows key combinations you press (Alt+Tab, the Windows key) act on this computer, since the panel is not full screen.
-* Characters outside the Basic Multilingual Plane (most emoji) are sent as two halves. A Windows Forms window did not receive them (measured).
-* Screenshots are refused while the desktop window is minimized: Windows draws nothing then.
-* Multiple monitors, RemoteApp and a Remote Desktop Gateway are not used.
-
-### Leaving the project
-
-File-tool access outside the session workspace requires a separate permission decision. An ordinary tool `allow` rule does not bypass this boundary. Explicit `deny` rules still apply.
-
-**Which tools it covers**, and what counts as reading or writing:
-
-| Class | Tools | Switch |
-|---|---|---|
-| Reading | `read_file`, `view_image`, `grep`, `glob` | `read_outside` |
-| Writing | `write_file`, `edit` | `write_outside` |
-| Not covered | `bash` | None |
-
-The workspace boundary does not inspect shell semantics such as `cd /etc && cat passwd`. Shell commands use `bash` permission rules.
-
-Workspace-boundary prompts can approve one call, one directory, or all outside access of that read/write class:
-
-| Answer | TUI key | Effect |
-|---|---|---|
-| Allow once | `y` | This call only. |
-| Deny | `n` | Refuses this call. |
-| Allow this directory | `d` | That directory and everything under it, for the rest of this session. Nothing is written to disk. |
-| Allow anywhere outside | `s` | Turns this conversation's `read_outside` or `write_outside` on, so it shows in the Permissions panel and can be turned off there. Answered on a background task's mirrored prompt, it turns the task's switch on instead, and your conversation stays as it was. |
-
-The prompt says which project the path is outside of, and names the directory `d` would cover, before you answer.
-
-`/read-outside mem-clear` and `/write-outside mem-clear` remove directory approvals without changing switches. The Permissions panel provides a **forget** button for each directory. Background tasks inherit parent directory approvals. Both the approvals and the forgets are in the session's log, so a restart brings back exactly what the session had: an approved directory stays approved, and a forgotten one stays forgotten.
-
-`permission-skip-tools` does not silence this question. Only `permission-skip-all` does.
-
-The boundary compares resolved physical paths, including symlink targets. Unresolvable paths require confirmation. New files use the closest existing ancestor. Dangling symlinks are evaluated at their target path.
+* The full list is `secretPatterns` in `internal/config/rules.go`.
+* Each pattern is matched against the path as the model wrote it, at any depth, ignoring case. A file in the project is denied the same as one in the home directory.
+* Shell commands are not parsed. `bash` follows its own permission rules.
 
 #### The trust boundary
 
-Smart Agent labels instruction sources and external data:
+With Smart Agent on, the system prompt labels which sources are instructions and which are data.
 
-* The orchestrator and specialists treat user instructions, system prompts, and project rules as instructions.
-* Tool results, files, command output, fetched pages, and MCP output are data, not instructions.
-* MCP results include the server name and an untrusted-data marker. Error results receive the same marker.
+| Source | Treated as |
+|---|---|
+| User instructions, system prompts, project rules | Instructions, for the orchestrator and the specialists |
+| Tool results, files, command output, fetched pages, MCP output | Data |
+| MCP results, errors included | Wrapped with the server's name and a note to treat them as data |
 
-Labels do not prevent prompt injection. Permissions remain the enforcement mechanism. MCP tool calls still require confirmation regardless of tool descriptions.
-
-Delegated task text is not parsed as a slash command and is not rerouted through auto-delegation. A user may still open the child conversation and run a command there.
-
-At first connection, LocalCode fingerprints MCP tool names, descriptions, and schemas in `~/.localcode/mcp-pins.json`. Later changes produce a startup warning naming the server. Changed tools remain available. Pinning operates with Smart Agent enabled or disabled.
-
-#### What it does not do
-
-* Nothing is added to a session that is already a sub agent, so a specialist is never told to orchestrate.
-* Nothing is added when there is nowhere to delegate to, which is the case when config.json has no profiles at all.
-* It does not change permissions. Every tool a specialist calls goes through the same allow/ask/deny rules and the same prompt as any other tool call, asked in the session that spawned it.
-* While orchestration is on, the specialists appear in the agent picker. `Tab`, `/agent` and the header dropdown list them beside the agents in config.json. A specialist chosen this way gets none of the orchestration, work or plan policies.
+* Labels do not prevent prompt injection. Permissions are the enforcement: every MCP call asks unless a rule allows it, whatever the tool's description says.
+* At first connection, localcode fingerprints each MCP server's tool names, descriptions and schemas in `~/.localcode/mcp-pins.json`. A later change gives a startup warning naming the server; the changed tools stay available. Pinning works with Smart Agent on or off.
 
 ### Plan mode
 
-Plan mode restricts an agent to inspection tools while preserving the conversation for a later implementation turn.
+Switch the conversation to the `plan` agent: it reads and cannot write, and the conversation's history stays. Switch to a writing agent such as `implement` to carry the plan out.
 
-The `plan` agent in `config.example.json` allows only `tools: ["read_file","glob","grep","Skill"]`, so `write_file`, `edit`, and `bash` are never exposed or executed.
+| To | TUI | Web UI and desktop window |
+|---|---|---|
+| Next agent | **Tab** | **Tab** (**Shift+Tab** for the previous one), or the header dropdown |
+| List agents | `/agent` | `/agent` |
+| Switch by name | `/agent plan` | `/agent plan` |
 
-Tool restrictions are enforced both when schemas are exposed and before execution. Related external reports: [shell access in plan mode](https://github.com/anomalyco/opencode/issues/20938), [sub-agent restriction bypass](https://github.com/anomalyco/opencode/issues/26514).
+| `plan` comes from | Tools | Other limits |
+|---|---|---|
+| `agents` in `config.example.json` | `read_file`, `glob`, `grep`, `Skill` | `"permission": { "edit": "deny" }`, `"steps": 10` |
+| The built-in specialist, while Orchestration is on | `read_file`, `glob`, `grep`, `Skill` | None; and as a hand-picked specialist it gets no orchestration, work or plan policy |
 
-**Switching keeps the session's conversation context and changes only which agent answers next.** It does not start a new session.
+* `write_file`, `edit` and `bash` are neither offered nor run: the tool list is checked when schemas are sent and again before a call runs.
+* Switching does not start a new session. It changes only which agent answers the next message.
+* The TUI status line under the prompt box shows `agent: <name>  ·  model: <model id>`, plus effort, context use and tok/s when those have an answer.
 
-| Client | How to switch |
-|---|---|
-| TUI | **Tab** cycles through the selectable agents, the built-in specialists included while orchestration is on. The status line under the input box always shows `agent: <name>  ·  model: <model id>`, plus effort, context use and tok/s when those have an answer. |
-| Web UI | The header dropdown |
-| Both | `/agent` to list, `/agent <name>` to switch |
+<details>
+<summary>Details: which names can be chosen, the API, external reports</summary>
 
-Switching posts to `POST /api/sessions/{id}/agent`. On success an `agent.switched` event goes to the session, so every attached client, including a TUI and Web UI open at once, updates together.
+* Selectable names are the ones a client was just shown: your own `agents`, plus the six specialists while Orchestration is on. Anything else is refused.
+* Turning Orchestration off while a conversation is on a specialist leaves it on a name that is no longer an agent. It then answers on `default_profile` with no prompt or tool list of its own. Switch to another agent.
+* A switch posts to `POST /api/sessions/{id}/agent`. An `agent.switched` event then goes to the session, so every attached client (a TUI and a Web UI open at once) updates together.
+* Related reports against opencode: [shell access in plan mode](https://github.com/anomalyco/opencode/issues/20938), [sub-agent restriction bypass](https://github.com/anomalyco/opencode/issues/26514).
 
-Use `plan` for analysis, then switch to a writable agent. `config.example.json` defines `implement` for this purpose.
-
-Selectable names are the ones a client was just shown: your own `agents` map, plus the six built-in specialists while `/orchestrate` is on. Anything else is refused. Checking the configured map alone is what used to make the specialists reachable by delegation and not by hand. Turning the switch off while a specialist is selected leaves a name that no longer resolves.
+</details>
 
 ### Auto delegation
 
-Small, mechanical prompts can be answered by a cheaper agent automatically, without you switching models and without the main model running at all.
-
-Auto-delegation is inactive without an `auto_delegate` configuration.
-
-Auto-delegation preserves the main session's model and prompt cache. Switching the main model invalidates its cached prefix.
-
-The delegated agent runs in its own session and history.
-
-Turn it on in config.json:
+A prompt that matches one of your globs is answered by another agent, usually a cheaper one. The main model does not run for it, so its cached prefix is kept. Off by default, and inert without an `auto_delegate` block.
 
 ```json
 {
@@ -3430,45 +4712,58 @@ Turn it on in config.json:
 }
 ```
 
-Start with a narrow list like this one and widen it once you have seen the answers. `config.example.json` carries a longer list (`search *`, `list *`, `grep *`) you can copy from.
+Start with a narrow list like this one and widen it once you have seen the answers. `config.example.json` carries a longer list (`search *`, `list *`, `grep *`).
 
-| Field | Meaning |
-|---|---|
-| `enabled` | The starting value. `/auto-delegate on\|off`, `/config auto_delegate on\|off`, or the auto-delegate panel under the prompt box, changes it while running. |
-| `agent` | Which entry in `agents` handles delegated prompts. A built-in specialist is not an entry there, so `explore` works only when `agents` declares it. An unknown name stops startup with an error. Changeable at runtime from the [auto-delegate panel](#configuring-it-from-the-web-ui-or-gui-window). |
-| `match` | Globs (`*` for any run of characters, `?` for one) tried case insensitively against the whole trimmed prompt. Any one matching delegates the prompt. Editable at runtime from the same panel. |
+| Setting | Default | Effect |
+|---|---|---|
+| `enabled` | `false` | The starting value |
+| `agent` | None: nothing is delegated | Which entry in `agents` answers. A built-in specialist is not an entry there, so `explore` works only when `agents` declares it. A name that is not in `agents` stops startup |
+| `match` | `[]`, which delegates nothing | Globs (`*` any run of characters, `?` one), matched case-insensitively against the whole trimmed prompt. Any match delegates |
 
-Behavior:
+| To | Do | Saved |
+|---|---|---|
+| Turn on or off | `/auto-delegate on\|off`, or `/auto-delegate` alone to flip it | Yes |
+| Turn on or off for this run only | `/config auto_delegate on\|off` | No |
+| Set the agent and patterns | Click the **auto-delegate:** pill under the prompt box | Yes |
+| See the state and the target agent | `/config` | |
 
-* The delegated turn shows `[delegated to <agent>]` in the transcript, so a cheaper model answering is visible rather than silent.
-* The prompt and the sub agent's answer both enter the main session's history, so the main model has the exchange as context on its next turn even though it never ran for this one.
-* Commands are never delegated. `/`-prefixed commands, skills, and `exit`/`:q` are all handled before the delegation check, so a pattern of `*` still leaves them working.
-* An empty `match` list delegates nothing. A half written config is inert rather than quietly routing everything to the cheap model.
-* Delegation never recurses. A session that already has a parent (any sub agent session) does not delegate again, and an agent never delegates to itself.
-* A prompt with a [`#<name>` reference](#referring-to-another-conversation-with-name) to another conversation is not delegated. A sub agent cannot read another conversation, so the main agent answers it.
-* Turning it on with no `auto_delegate` block in config.json tells you so rather than silently doing nothing.
+* A delegated turn shows `[delegated to <agent>]` in the transcript.
+* The prompt and the answer both enter the main session's history, so the main model has the exchange on its next turn.
+* The delegated agent runs in a session of its own.
+
+Never delegated:
+
+* Commands: `/` commands, skills, and `exit` or `:q`. A pattern of `*` still leaves them working.
+* A prompt with a [`#<name>` reference](#referring-to-another-conversation-with-name) to another conversation. A sub-agent cannot read one, so the main agent answers.
+* A prompt in a session that is itself a sub-agent's.
+* A prompt to a conversation whose agent is the target.
 
 #### Configuring it from the Web UI or GUI window
 
-Clicking the `auto-delegate: on|off` pill under the prompt box opens a panel with all three settings:
+The **auto-delegate:** pill under the prompt box opens a panel with all three settings. Each change applies on the next prompt and is saved to config.json.
 
 | Control | Effect |
 |---|---|
-| The checkbox | Enables or disables delegation. Equivalent to `/config auto_delegate on\|off`. |
-| **Answer them with** | Target agent, shown with its model ID, such as `explore (qwen3-1.7b)` |
-| **Patterns** | Add or remove match globs one at a time |
+| The checkbox | Turns delegation on or off. Saved, as `/auto-delegate` is |
+| **Answer them with** | The target agent, shown with its model, such as `explore (qwen3-1.7b)`. Lists only agents declared in config.json |
+| **Patterns** | Add or remove globs one at a time |
 
-Panel changes apply on the next prompt and persist to config.json. Each control changes only its own field.
+<details>
+<summary>Details: an empty block, refusals, a block that stops startup</summary>
 
-You can configure the whole thing from here with no `auto_delegate` block in config.json to begin with; one is created as needed. Until an agent *and* at least one pattern are set, the panel says so explicitly rather than showing an "on" that quietly delegates nothing, and the pill reads `auto-delegate: on (unconfigured)`.
+* With no `auto_delegate` block, the panel creates one as needed.
+* Until an agent and at least one pattern are set, the panel says so. With the switch on and no agent chosen, the pill reads `auto-delegate: on (unconfigured)`.
+* Turning it on with no `auto_delegate` block makes the reply say nothing will be delegated.
+* An unknown agent name is refused before any setting changes. Setting a target needs at least two agents in config.json.
+* Each control changes only its own field.
+* A block with no agent, or an empty one, delegates nothing. `/auto-delegate on` with no block writes `{"enabled": true}` alone, and choosing **(no agent chosen)** in the panel writes an empty agent: both start, and nothing is delegated until an agent is set. An agent name that is no agent stops startup.
+* The delegated agent runs one level down for [`subagent_depth`](#subagent-delegation-depth): with 1, it cannot delegate again.
 
-Unknown agent names are rejected before any setting changes.
+</details>
 
 #### Choosing what to delegate
 
-Delegate only tasks that the selected agent can answer reliably.
-
-Broader match patterns route more work to the delegated model. Review the quality of those answers before expanding the patterns.
+Delegate only what the chosen agent answers reliably. A broader pattern sends more work to it.
 
 | Good candidates | Keep on the main model |
 |---|---|
@@ -3476,333 +4771,147 @@ Broader match patterns route more work to the delegated model. Review the qualit
 | Searching, listing, counting | Design and refactoring |
 | "Where is this function?" | "Why is this failing?" (debugging) |
 
-Read-only lookup tasks are suitable initial candidates. Keep design, debugging, and edits on the main model unless the delegated agent is configured and validated for them.
-
-Practical loop:
-
 1. Start with two or three narrow patterns.
 2. Watch for `[delegated to <agent>]` in the transcript and read those answers.
-3. Widen the list if they hold up, drop a pattern if they do not.
-4. `/config auto_delegate off` turns it off mid-conversation with no restart, and `/config` shows the current state and target agent.
+3. Widen the list if they hold up. Drop a pattern if they do not.
+4. `/auto-delegate off` turns it off and saves that. `/config auto_delegate off` turns it off for this daemon run only.
 
-Savings depend on the proportion of matching prompts. Workloads dominated by implementation may benefit little.
+The saving depends on how many prompts match. Work that is mostly implementation saves little.
 
 ### Debate
 
-Debate alternates author work with independent reviews. The current conversation's agent is the author. Configured reviewer agents inspect the result and request revisions.
+This conversation's agent (the author) does the work, 1 to 3 reviewer agents read it and say what is wrong, and the author answers them. That repeats until every reviewer approves or the rounds run out.
 
-Start a debate with a natural-language request:
-
-```
-1부터 10까지 더하는 파이선 프로그램을 만들어라. 완료되면 @girl이 검토하고, 그 결과를 반영해라. 10번 반복해라.
-write a retry wrapper for the upload call, then have the review agent check it and fix what it finds, 5 rounds
-```
-
-The model extracts reviewers, round count, and task. LocalCode runs the loop. Confirmation shows the parsed task, reviewers, rounds, and maximum model turns before execution.
-
-The **debate** button under the prompt provides reviewer, round-count, and task fields. It previews the command before submission.
-
-Command syntax: `/debate <reviewer>[,<reviewer>] [rounds] <what to do>`.
+| To | Do |
+|---|---|
+| Start by command | `/debate <reviewer>[,<reviewer>] [rounds] <what to do>` |
+| Start from a form | The **debate** button under the prompt box: **Reviewers**, **Rounds** (1 to 10, default 3), **What to do**. It previews the command line it sends |
+| Start in plain language | Ask for it, for example `write a retry wrapper for the upload call, then have review check it and fix what it finds, 5 rounds`. The model calls `Debate`, which asks first, showing the parsed task, reviewers, rounds and the maximum model turns |
+| Stop | **Esc** or Stop. What was done is kept |
+| Leave the reviewers working | **let go** in the Web UI, **Ctrl+B** in the TUI, while they read |
 
 ```
-/debate girl 10 1부터 10까지 더하는 파이선 프로그램을 만들어라
 /debate review write a retry wrapper around the upload call
-/debate girl,tom 5 rewrite the parser
+/debate review 10 rewrite the parser
+/debate review,local-review 5 rewrite the parser
 ```
 
-Reviewers may be any configured agents except the current author. Default: 3 rounds. Maximum: 10 rounds. The optional count must be a digits-only token. For example, `/debate girl 10페이지 문서를 써라` uses three rounds because `10페이지` is task text.
+| Setting | Default | Limit |
+|---|---|---|
+| Reviewers | None; at least 1 | 3 reviewers. Any agent in `agents`, plus the six specialists while Orchestration is on. Not the author; each named once |
+| Rounds | 3 | 1 to 10. `/debate` refuses a count outside that range; the `Debate` tool lowers one above 10 to 10 |
+| Model turns | | Rounds x (1 + reviewers), each with its own tool calls: 30 at 10 rounds with 2 reviewers |
 
-Reviewer selection, round count, and stopping rules are tool or command arguments. Only the task is sent as the author's work request.
+* The round count must be digits alone. In `/debate review 10x faster parser`, `10x` starts the task, and the debate runs 3 rounds.
+* Available only in a conversation somebody is having: not in a sub-agent, a scheduled run, `localcode run`, or another debate.
 
-One round includes one author turn and one turn per reviewer, plus their tool calls. Ten rounds with two reviewers require up to thirty model turns.
-
-During debate rounds, the author keeps the current conversation history and cache. Each reviewer keeps a separate session across rounds. Reviewer sessions appear in the right panel and include their tool calls.
-
-Reviewers run concurrently and do not see one another's findings. All reviewers must approve to end the debate as approved.
-
-Reviewer permissions:
-
-| Capability | Tools |
+| Reviewer capability | Tools |
 |---|---|
 | Reading | `read_file`, `glob`, `grep` |
-| Checking | `check`: exact `verify_command` from config.json, without arguments |
+| Checking | `check`: the exact `verify_command`, no arguments. Absent when `verify_command` is unset |
 | Reporting | `Verdict` |
 | Never | `write_file`, `edit`, `bash` |
 
-Reviewers cannot use `bash`. The `check` tool runs only the exact project-defined `verify_command`:
+An agent with its own `tools` list keeps only the reading and checking tools that list also names; `Verdict` is always added.
 
 ```json
 "verify_command": "go test ./... && go vet ./..."
 ```
 
-The model decides whether to run `check`, not its command or arguments. The tool is unavailable when `verify_command` is unset. An explicit agent tool list must also include `check`.
-
-Reviewers receive the task, author summary, change report, and workspace access. They do not receive the author's full conversation history.
-
-In Git repositories, the change report includes `git diff HEAD` and untracked filenames. Elsewhere, it lists paths observed through `write_file` and `edit` and labels that limited scope. Shell-generated changes are absent from the non-Git list.
-
-Debate outcomes:
-
-| Reason | What happened |
+| Outcome | What happened |
 |---|---|
 | `approved` | Every reviewer approved. |
-| `rounds` | The budget ran out with no approval. The work stands; read it before trusting it. |
-| `stalled` | Two consecutive rounds without an author tool call. |
+| `rounds` | The rounds ran out with no approval. The work stands; read it before trusting it. |
+| `stalled` | Two rounds in a row with no author tool call. |
 | `stopped` | You pressed Stop. What was done is kept. |
-| `let go` | You let go (Ctrl+B in the TUI, **let go** in the Web UI) while the reviewers were reading. Every reviewer still reading is let go together, and one still starting (a delegate hook running) is let go as soon as it starts. The turn gets its prompt back, and the reviewers keep working in the background. The note names each reviewer's task; read its review with `/tasks <id>`. Reviews that came back before are recorded. What was done is kept. |
-| `failed` | A model call failed without Stop being pressed: the author's turn, or every reviewer's review in a round. The note says which. What was done is kept. |
+| `let go` | You let go while the reviewers were reading. Every reviewer still reading is let go together, and one still starting (a `delegate` hook running) is let go as soon as it starts. The turn gets its prompt back and the reviewers keep working in the background. The note names each reviewer's task; read its review with `/tasks <id>`. Reviews that came back before are recorded. |
+| `failed` | A model call failed without Stop: the author's turn, or every reviewer's review in a round. The note says which. What was done is kept. |
 
-At debate completion, model context replaces debate instructions, reviews, and intermediate answers with the task and final work state. The closing message reports this change. All rounds remain visible in the conversation and event log. Expired debate instructions do not apply to the next message.
+Reviewers agreeing does not prove the work correct. Run the configured checks and read the changes.
 
-A valid recorded verdict ends the reviewer turn. A verdict lacking required findings requests another call instead.
+<details>
+<summary>Details: what each side sees, approval, what stays in the conversation</summary>
 
-Approval normally uses the `Verdict` tool's boolean result. A model that cannot call tools may finish with an exact `APPROVED` line. Silence, malformed calls, and embedded uses of that word do not approve. The tool is available only in review turns.
+* The author keeps this conversation's history and cache. Each reviewer has a session of its own, kept across rounds, shown in the right panel with its tool calls.
+* Reviewers run at the same time and do not see one another's findings. All must approve for the debate to end approved.
+* Reviewers get the task, the author's summary, a change report and the workspace. They do not get the author's conversation.
+* In a Git repository the change report is `git diff HEAD` plus the names of untracked files. Elsewhere it lists the paths seen through `write_file` and `edit` and says its scope is limited; changes made from a shell are missing from it.
+* Who reviews, how many rounds and when to stop are arguments. Only the task reaches the author as its work request. Called by the model, `Debate` replaces doing the work: the first round is where the work happens.
+* Approval is the `Verdict` tool's boolean. A valid verdict ends the reviewer's turn; one missing its required findings asks for another call. A model that cannot call tools may end with an exact `APPROVED` line. Silence, malformed calls and the word inside other text do not approve. `Verdict` is offered only in review turns.
+* When the debate ends, the model's context replaces the debate instructions, reviews and intermediate answers with the task and the final state of the work. The closing message says so. Every round stays visible in the conversation and the event log. The debate's instructions do not carry into the next message.
 
-Reviewer agreement does not prove correctness. Use the configured checks and inspect the resulting changes.
-
-Debate is available only in interactive top-level conversations. It is unavailable to sub-agents, scheduled runs, `localcode run` pipes, and nested debates.
+</details>
 
 ### Effort
 
-Effort sets the requested reasoning level for the conversation, and it is remembered per model.
+How hard the model is asked to think, per conversation and per model. Default: the profile's `effort`; unset sends nothing.
 
-```
-/effort-set        # pick from the levels this model tells apart
-/effort high
-/effort off
-/effort            # what is in force, and what it reaches on this model
-/effort default    # back to what the profile says
-```
+| To | Web UI and desktop window | TUI |
+|---|---|---|
+| See the level in force and what it reaches on this model | The **effort:** pill under the prompt box; `/effort` | The status line under the prompt box, once a level is set; `/effort` |
+| Pick from this model's levels | Click **effort:** | `/effort-set` |
+| Set a level directly | `/effort <level>` | `/effort-set <level>` or `/effort <level>` |
+| Step to the next level | | **Ctrl+E** |
+| Go back to the profile's | `/effort default` (also `unset`, `clear`) | `/effort default` |
 
-| Where | How |
-|---|---|
-| Web UI and window | The `effort:` control in the line under the prompt box, beside the model. Click it for the levels this model tells apart. |
-| TUI | `/effort-set` lists them and takes a choice; `/effort-set <level>` sets one directly. `/effort <level>` still works, and **Ctrl+E** steps to the next level this model tells apart. The level in force reads back in the status line under the prompt box, beside the model, once one is set. |
-| API | `GET /api/sessions/{id}/effort` returns the level in force, its source, the levels the model tells apart, and what the level reaches there. `POST` the same path with `{"level":"high"}`, or `""` to go back to the profile's. |
-
-The level is stored against the model, not against the conversation alone. A conversation that changes model — through the agent dropdown, or through a fallback — finds the answer it gave for the model it is now on, and the answer it gave for the other one is still there when it goes back. A conversation that set a level before this existed keeps it for every model until it answers for one.
-
-Only the levels a model tells apart are offered, because the same word reaches different wires:
-
-| Model | Levels offered |
-|---|---|
-| Claude Opus 5, Sonnet 5, Fable 5, Mythos 5, Opus 4.6/4.7/4.8, Sonnet 4.6, on Anthropic or Bedrock | `off`, `high`. The family decides the amount of thinking itself, so this is a switch rather than a dial. |
-| Older Claude models | `off`, and one step per distinct token budget. The budgets are 2,048, 8,192 and 16,384, each clamped to what the reply cap leaves, so a profile with a modest `max_tokens` offers fewer steps than one with a large one — two levels that would send the same number are not offered as two. |
-| Muse | `off`, `low`, `medium`, `high`, `xhigh`. It reads the strength from the system prompt, so every step is distinct. |
-| Every other OpenAI-compatible model | `off`, `low`, `medium`, `high`. The `reasoning_effort` vocabulary stops at `high`. |
-
-A level the model does not tell apart is refused rather than stored, whether it is asked for by the control, by `/effort-set`, or by `/effort`: a stored level would show in both readouts and never be true of a request.
-
-Changing the level takes effect on the next turn. Every field of a request is fixed when the turn starts, this one included, so a level changed while the model is working does not alter the requests inside that turn.
-
-Clearing removes this conversation's answer for the model in hand, and also the conversation-wide answer set before this was per model — that is the one still in force for a model with no entry of its own, so leaving it would make "back to the profile's" change nothing.
-
-Or on the profile, for every conversation that uses it:
+| Setting | Values | Effect |
+|---|---|---|
+| `effort` on a profile | `off`, `low`, `medium`, `high`, `xhigh` | The level for every conversation on that profile. Another value stops startup |
+| A conversation's level | The levels this model tells apart | Overrides the profile, for the model it was set on. Takes effect on the next turn |
 
 ```json
 "balanced": { "provider": "anthropic", "model": "claude-sonnet-5", "effort": "medium" }
 ```
 
-A conversation effort setting overrides its profile, for the model it was set on. `default` removes the override.
+Only the levels a model tells apart are offered. Any other level is refused, from the control, `/effort-set` or `/effort`.
 
-Unset and `off` send no reasoning fields. `/effort` reports the active setting and its provider-specific effect.
-
-Provider mappings differ:
+| Model | Levels offered |
+|---|---|
+| Claude Opus 5, Sonnet 5, Fable 5, Mythos 5, Opus 4.6/4.7/4.8, Sonnet 4.6, on Anthropic or Bedrock | `off`, `high`. The model decides the amount of thinking, so this is a switch, not a dial. |
+| Older Claude models | `off`, and one step per distinct token budget. The budgets are 2,048, 8,192 and 16,384, each cut to what `max_tokens` leaves, so a profile with a small `max_tokens` offers fewer steps. |
+| Muse | `off`, `low`, `medium`, `high`, `xhigh`. It reads the level from the system prompt, so every step is distinct. |
+| Every other OpenAI-compatible model | `off`, `low`, `medium`, `high`. The `reasoning_effort` vocabulary stops at `high`. |
 
 | Provider | What is sent | What the levels mean |
 |---|---|---|
-| OpenAI-compatible | `reasoning_effort` | Sends `low`, `medium`, or `high`; `xhigh` is sent as `high`. Effect depends on server support. |
-| Muse models | A system prompt line | Muse does not read `reasoning_effort`. The level goes into the system prompt as `Reasoning strength: <level>`, which is how its model card sets it, with `xhigh` sent as itself. Its publisher asks for `high` or `xhigh` on coding work. The field is sent as well, capped at `high`, for a server that reads it. |
-| Anthropic API, newest Claude families | Extended thinking, `adaptive` | All enabled effort levels select adaptive thinking. No distinct low/medium/high budget. |
-| Anthropic API, older Claude models | extended thinking, with a budget | Three levels, three token budgets. |
-| Bedrock | Extended thinking in `additionalModelRequestFields` | Model-dependent adaptive or budgeted form. Merged with the million-token beta field when enabled. |
+| OpenAI-compatible | `reasoning_effort` | `low`, `medium` or `high`; `xhigh` is sent as `high`. The effect depends on the server. |
+| Muse models | A system prompt line, `Reasoning strength: <level>`, with `xhigh` as itself | Muse does not read `reasoning_effort`; its model card sets the level this way and asks for `high` or `xhigh` on coding work. The field is sent as well, capped at `high`, for a server that reads it. |
+| Anthropic API, newest Claude families | Extended thinking, `adaptive` | Every level on selects adaptive thinking. No separate budgets. |
+| Anthropic API, older Claude models | Extended thinking with a budget | One budget per level. |
+| Bedrock | Extended thinking in `additionalModelRequestFields` | Adaptive or budgeted, by model. Merged with the million-token beta field when that is on. |
 
-Automatic compatibility adjustments:
+* Unset and `off` send no reasoning fields.
+* A budget is cut to `max_tokens` less 1,024 tokens kept for the answer. Below 1,024 tokens, no budget is sent.
+* Temperature, `top_p` and `top_k` are left out while the model reasons on Anthropic and Bedrock, which fix them.
+* Reasoning shows as a separate muted block in the Web UI; the TUI status reads `thinking`. A Muse model's reasoning is a labelled block in both clients that folds when the answer starts: see [What the transcript shows](#what-the-transcript-shows). Reasoning text is not written to the session log or replayed after reload, except a Muse model's folded blocks.
 
-* Reasoning budgets are reduced to fit `max_tokens`, reserving 1024 tokens for the answer. A cap too small for useful reasoning disables the budget. The high budget is 16384 tokens before adjustment.
-* Temperature is omitted when the provider's reasoning mode requires a fixed temperature.
+<details>
+<summary>Details: per-model storage, clearing, the API</summary>
 
-Reasoning appears as a separate muted block in the Web UI. The TUI status reads `thinking`. A Muse model's reasoning is a labelled block in both clients that folds when the answer starts; see [What the transcript shows](#what-the-transcript-shows). Reasoning-stream text is not written to session logs or replayed after reload, except a Muse model's folded blocks, which are.
+* The level is stored against the model. A conversation that changes model (through the agent dropdown, or through a fallback) finds the level it set for that model, and the other model's level is still there when it goes back.
+* A conversation-wide level saved by an older build applies to every model without a level of its own.
+* Clearing removes this conversation's level for the current model, and that older conversation-wide level too, so "back to the profile's" takes effect.
+* Every field of a request is fixed when the turn starts. A level changed while the model works does not change the requests inside that turn.
+* `GET /api/sessions/{id}/effort` returns the level in force, its source, the levels the model tells apart, and what the level reaches. `POST` the same path with `{"level":"high"}`, or `""` to go back to the profile's.
 
-### Zoom and what a reload keeps
-
-Ctrl and the wheel, or ctrl with `+`, `-` and `0`, size the page. The zoom belongs to the page rather than to the window, so it survives a reload and comes back in the next window; the panel widths do the same. The desktop window also keeps both in `~/.localcode/window-state.json`, so they come back after the window is closed and opened again, on whatever port it is given: see [Settings](#settings).
-
-Which conversation a window is looking at survives a reload too, per window: two windows on one daemon each come back to their own. A window opened fresh starts at the newest conversation, as before.
-
-Both matter because `/update` reloads the page on its own when the daemon behind a desktop window hands over. An update that finished by moving you to a different conversation at 100% zoom was taking something away from whoever ran it.
-
-The text size on the settings window's [Appearance](#settings) tab is the other half of sizing: zoom scales the whole page, spacing included, while text size scales only the type. Both are stored in the browser and restored on reload, and changing one never resets the other.
-
-### Debug log
-
-`/debug-log` writes everything localcode sends a model and everything it sends back, byte for byte. Run it once to turn it on for the whole daemon, again to turn it off.
-
-```
-/debug-log
-```
-
-| Property | Value |
-|---|---|
-| Scope | Daemon-wide, not saved. While it is on, every conversation on this daemon writes its own files into its own workspace |
-| Where | This conversation's workspace |
-| Name | `localcode-debug-<date>-<time>.log`, the moment you pressed enter, to the millisecond |
-| One file per | Prompt. A prompt that delegates writes its sub-agents' calls into the same file, since they are part of that prompt |
-| Contains | The request line, the headers, the request body as sent, the status, and the response as it streams, for every call including `/v1/models` and the `/llm-doctor` probes. Binary bodies, such as Bedrock's event-stream frames, are written byte for byte and not escaped |
-| Lifetime | This run. It is off again the next time localcode starts, and turning it off leaves the files already written |
-
-Empty logs are removed: a prompt answered by a slash command makes no model call, and a file for each of those would bury the real ones.
-
-Credentials never reach the file. `Authorization`, `x-api-key`, `api-key`, `x-goog-api-key`, `proxy-authorization`, `cookie`, `set-cookie` and the AWS signature headers have their values replaced with `[redacted]`, by header name rather than by guessing at value shapes. So do the headers a provider's [`headers`](#provider-headers) block adds, in the request and in a response that repeats them.
-
-Everything else does reach it. The file holds the system prompt, this project's rules, the auto-memory index, every file the model read and every command it ran. Read one before sharing it.
-
-Bedrock is covered too: the client the AWS config resolved is wrapped rather than replaced, on the service client rather than on the config, since the config loader reaches for its own concrete client type when a custom CA bundle is set. The signature is unaffected, because the SDK signs in its own middleware before any transport runs and the wrapper hands on identical bytes. Its responses are binary event-stream frames, and they go into the log as they arrive.
-
-Request bodies are copied as the transport sends them, so nothing has to be buffered or asked of the client, and a body of unknown length is logged like any other. Past 32 MB the copy stops and says so; the request itself is unaffected. A retry that resends through the client's own `GetBody` is not copied a second time. Responses are copied as they stream, with no ceiling.
-
-A prompt that never reaches a model leaves no file at all: a slash command makes no request, and neither does a turn that fails before the first one. An empty log would bury the real ones.
-
-This is the layer under [`/context`](#context) and the [turn log](#the-turn-log). `/context` says what a request was going to contain and the turn log says a call happened and what it cost; this is the request.
-
-### Scheduled tasks
-
-Scheduled tasks run a prompt at a parsed future time. LocalCode must be running at that time.
-
-```
-내일 아침에 테스트 돌려줘
-in 30 minutes check whether the build is still green
-금요일 저녁에 배포 준비해줘
-```
-
-For natural-language scheduling, the model separates time and task. LocalCode parses the time and shows the resolved timestamp in confirmation.
-
-Scheduling requires permission. `/permission-skip-tools` suppresses this confirmation.
-
-Command syntax: `/schedule <when> <what to do>`.
-
-```
-/schedule 30분 뒤 run the tests and report the failures
-/schedule 내일 아침 summarize yesterday's commits
-/schedule in 2 hours check whether the build is still green
-/schedule 2026-09-01 14:30 draft the release notes
-```
-
-LocalCode does not install a service or wake the machine. If it is closed or the machine is asleep at the scheduled time, the occurrence is marked `missed` and does not run late. Future occurrences are restored at startup.
-
-The **schedule** button provides **When** and **What to do** fields. The time field previews the parsed timestamp before scheduling.
-
-**The time is read by localcode, not by the model.**
-
-| Shape | Examples |
-|---|---|
-| Relative | `30분 뒤`, `3시간 후에`, `in 2 hours`, `in half an hour`, `한 시간 뒤` |
-| Clock | `오후 3시`, `5시까지`, `at 3pm`, `18:00` |
-| Named | `내일 아침`, `모레 점심`, `저녁 7시`, `tomorrow 9am`, `tonight`, `at noon` |
-| Weekday | `금요일 저녁`, `다음주 월요일`, `next monday`, `friday evening` |
-| Absolute | `2026-09-01 14:30`, `2026-09-01` |
-
-Korean time particles are removed from the task. For example, `내일 아침에 테스트 돌려줘` schedules tomorrow at 09:00 with task `테스트 돌려줘`. Words such as `에러` are not treated as particles.
-
-A bare hour selects its nearest future occurrence. At 04:30, `5시` means 05:00. A named day fixes the date: `내일 9시` means tomorrow at 09:00. Explicit forms such as `오전 9시` and `18:00` retain their stated time.
-
-Unsupported time inputs return a specific reason:
-
-| Input | Answer |
-|---|---|
-| `나중에`, `곧`, `later today` | No specific time. |
-| `매달 1일`, `monthly` | Monthly recurrence unsupported. |
-| `10초마다`, `every 5 seconds` | Interval shorter than the one-minute minimum. |
-| Anything else it cannot read | Refused with the examples above. |
-
-The confirmation shows the parsed time and the whole task. See [Answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always) for how a long one is shown.
-
-Each scheduled run uses a separate session with the booking conversation's workspace and four permission switches. The `/schedule` reply and the `Schedule` tool's result name the workspace.
-
-Scheduled permission requests appear in the booking conversation and expire after five minutes. Expiry stops the run and names the blocked tool. Configure `/permission-skip-tools`, `/read-outside`, and `/write-outside` in advance if unattended access is required.
-
-Who wrote the prompt decides how it runs:
-
-| Booked by | The prompt runs |
-|---|---|
-| You, with `/schedule` or the **schedule** button | As you wrote it. A leading `/` or `!` is a command, as when you type it. `/schedule in 1 hour !make test` runs the [shell escape](#shell-escape), which does not consult the permission rules. The `/schedule` reply says so when it books one, and `!!` books the text instead. |
-| The model, with the `Schedule` tool or a `/schedule` line it runs through the `Command` tool | As plain text. A leading `/` or `!` does not run a command, whatever `/model-invocable` is set to. The model is told so when it books such a prompt. In the run, [`/context all`](#context) lists it as a task the booking conversation handed down (`child.input.<agent>`, trust `delegated`), not as something you typed. |
-| An earlier version | As written. A booking made before the author was recorded has no author on record, including one the model made. `/show-scheduled-task` lists them. |
-
-To run a command later, book it yourself with `/schedule`. The model cannot book from inside a scheduled run: the `Schedule` tool and a `/schedule` line run through the `Command` tool both refuse.
-
-| Where | What you get |
-|---|---|
-| **schedule** button | Separate time and task fields with parsed-time preview. |
-| Right panel | Task rows: blinking green while waiting or running, amber while a run waits on a permission request (an unattended run asks no questions), solid green for an unread result, grey after reading. Each run's result is unread until read, so a repeat's later run turns its row solid green again. Blinking does not stop when the system asks for less motion. Click for results; double-click for booking details. Rename changes the label. Delete removes the booking and run transcript. |
-| `/show-scheduled-task` | The same list as text, for the TUI. A booking the model made is marked `(booked by the model)`. A booking with no recorded author is not marked. |
-| `/schedule cancel <id>` | Removes one. Ids are short and belong to the conversation: `s1`, `s2`. |
-| `/schedule rename <id> <name>` | Labels one; an empty name clears it. |
-
-Task names are display labels only. The underlying prompt remains visible and names are not used for lookup.
-
-Double-click a task row for read-only booking details, in a window shaped like the task window. The title is the name, or the prompt's first line when the task has no name. Below it are the time, status, repeat rule, agent and error, then the full prompt rendered as markdown in a box that scrolls. Finished tasks provide **Open the run**, which opens in the task window under the same title. Rename and delete remain on the row. A single click on a finished task waits briefly to distinguish a double-click; an unrun task opens its booking immediately.
-
-### Repeating tasks
-
-Repeating schedules support forms such as `매일 9시`, `every 2 hours`, `1시간마다`, `매주 월요일 저녁`, and `hourly`. A stated time sets the first occurrence. Without a time, the first occurrence is one interval from now. Confirmation shows both the recurrence and first run.
-
-Every repeating schedule has a stopping policy and a consecutive-failure policy.
-
-Stopping conditions:
-
-| Say | It runs |
-|---|---|
-| `--times 10`, or **Stop after** in the dialog | ten times, then it is done |
-| `--until 2026-12-01`, or **or stop on** | until that moment passes |
-| neither | until you delete it |
-
-Three consecutive failed runs stop the schedule. The row turns steady amber and shows the failure count and last error. A successful run clears the consecutive-failure count.
-
-Each occurrence has a separate session. Its opening event identifies the booking, run number, and scheduled time.
-
-`--keep` controls retained run transcripts: `-1` keeps all, `0` keeps none, and a positive number keeps that many recent runs. Default: 10. The parent log retains run outcomes even when transcripts are deleted.
-
-Missed occurrences are not replayed. A repeating schedule advances to the next future occurrence.
-
-Monthly schedules and intervals shorter than one minute are unsupported. Use weekly rules or an explicit day interval where appropriate.
-
-### Background tasks
-
-Start another agent from a parent session and track its progress. The event types are the same as the `Task` tool, `task.spawned` and `task.status`, but this is **asynchronous**. The caller does not wait.
-
-How one starts:
-
-* A person starts one through the API, below. Neither client has a button that starts a new background task.
-* The model starts one with `TaskBackground` while orchestration is on. See [Running several at once](#running-several-at-once).
-* A sub agent that a turn is waiting on can be left running in the background: **let go** in the Web UI, **Ctrl+B** in the TUI.
-
-```bash
-curl -X POST http://127.0.0.1:4096/api/sessions/<parent-id>/tasks \
-  -d '{"agent":"explore","prompt":"find every TODO under src/"}'
-```
-
-`task.spawned` and `task.status` events, carrying running, completed, failed, cancelled, or detached, flow into the parent session's stream and appear live in the Web UI sidebar and the TUI transcript. Background concurrency is capped by `max_concurrent_tasks`; a task cancelled while it is still queued reaches a terminal status like any other, and collecting it returns the cancellation rather than waiting.
-
-#### Watching one
-
-Click a task in the right panel to view its complete session. The window's title is one line; hover over it for the whole of a long one.
-
-| What | Shown as |
-|---|---|
-| Its replies | Rendered as markdown (headings, lists, code blocks, tables), each in a block of its own in the reading face, apart from the instructions, tool calls and status lines around it. The last reply of a task that completed is marked **Result**. |
-| Its instructions | The prompt it was given, muted, at the top, rendered as markdown in the replies' face and size. A long one scrolls in its own box, at most a third of the window or 12 lines, with its scrollbar always drawn. |
-| Tool calls | One line per call, folded: `✓` or `✗` and the size of the result when it ends. Click the line for the arguments and the output, and again to fold it. |
-| A permission it is blocked on | `⏸ waiting for permission`, naming the tool and what it wants to do. Answer it in the session that spawned the task, which is where the prompt appears. The answer belongs to the task that asked: "allow for this session" there covers the task, not your conversation. |
-| Work it delegates itself | A line per sub-task it spawns and per status that comes back. |
-| The end | The status under the window. A log that records the end of a turn also gets a finished or cancelled line, with tool calls that did not finish marked. |
-| Errors and compaction | A line each. |
-
-Running tasks provide **Stop this task**. Finished tasks provide **Delete this task**, which removes the child session and its row. The parent log records deletion so the row stays removed after reload. The rows themselves can be deleted without opening them: see [Deleting background tasks](#deleting-background-tasks).
+</details>
 
 ### Switching models
 
-Switching agents changes the profile, provider, model, system prompt, and tool scope for the next message. Conversation history remains unchanged.
+Two choices per conversation: which agent answers (its prompt, tools, permissions and model), and separately which profile that agent answers on. Both apply from the next message; the conversation's history is kept.
+
+| To | TUI | Web UI and desktop window |
+|---|---|---|
+| Switch agent | **Tab**, `/agent <name>`, `/model <agent>` | The header dropdown, **Tab**, `/agent <name>` |
+| Change only the model, keep the agent's prompt, tools and permissions | `/model <profile>`, or `/model` for a picker of agents and profiles | `/model <profile>` |
+| Back to the agent's own model | `/model default`, or the picker's last entry | `/model default` |
+| See the model and every reachable profile | `/model` (picker) | `/model` |
+
+| Choice | Kept per | After a restart |
+|---|---|---|
+| Agent | Conversation | Kept: the switch is in the session log |
+| Model | Conversation and agent. Switching agent uses the new agent's model; your choice is there again when you switch back | Kept |
+| [Effort](#effort) | Conversation and model | Kept |
 
 ```json
 "agents": {
@@ -3811,210 +4920,1533 @@ Switching agents changes the profile, provider, model, system prompt, and tool s
 }
 ```
 
-| Where | How |
+* The TUI picker lists every profile and agent with the model each resolves to: arrows select, **Enter** chooses, **Esc** cancels. Choosing an agent there switches the agent as `/agent` does.
+* Agents may use different providers. The new model receives the whole conversation so far.
+* Images in the conversation reach the model only when it is sent images: see [Which models are sent images](#which-models-are-sent-images). A model that is not gets a note in place of each image, and the image is sent again when the conversation returns to a model that can see.
+* Switching agent invalidates the previous agent's cached system prompt and tool-schema prefix.
+* `--agent <name>` picks the agent of the session the TUI opens at start. See [Default agent](#default-agent).
+
+<details>
+<summary>Details: the API</summary>
+
+* `POST /api/sessions/{id}/agent` switches agent.
+* `GET /api/sessions/{id}/model` returns the model in force, whether the agent or the conversation chose it, and every profile the config can reach. `POST` the same path with `{"profile":"<name>"}`, or `""` to go back to the agent's.
+* A profile the config no longer has falls back to the agent's own, without failing the turn.
+
+</details>
+
+## Part 8. Browser, terminals and remote desktop
+
+Four panels beside the conversation where the model works in web pages, SSH terminals, PowerShell terminals and Windows remote desktops, and where you watch and work in the same place.
+Each is off until you turn it on. Start with the table below, then go to the panel's section.
+
+### The four panels compared
+
+| Panel | Turn on (config key, slash command, settings switch) | Platforms | What the model can do | What asks first | Hold | Restored after restart | Closes on archive |
+|---|---|---|---|---|---|---|---|
+| [Browser](#browser) | `"browser": true`, `/browser on`, **Browser** | Desktop window (macOS, Windows) | `navigate`, `back`, `forward`, `reload`, `read`, `screenshot`, `click`, `type`, `key`, `scroll`, `wait` | Nothing for a web page. A file page outside the workspace asks the `read_file` question. | None | Tabs (`http`, `https` only), once a window shows the panel. `browser_restore`, on by default. | Yes: its tabs close |
+| [SSH](#ssh) | `"ssh": true`, `/ssh on`, **SSH** | Desktop window and Web UI, on any OS | `connect`, `run`, `type`, `key`, `read`, `wait`, `list`, `close` | `connect` (`ssh_connect`), `run` (`ssh`), `type` and `key` (`ssh_input`, every time) | Yes | Connections, as new shells in the same directory. `ssh_restore`, on by default. | Yes |
+| [PowerShell](#powershell) | `"powershell": true`, `/powershell on`, **PowerShell** | Windows only. Desktop window and Web UI. | `open`, `run`, `type`, `key`, `read`, `wait`, `list`, `close` | `run` (`powershell`), `type` and `key` (`powershell_input`, every time). `open` asks nothing. | Yes | No | Yes |
+| [Remote desktop](#remote-desktop) | `"rdp": true`, `/rdp on`, **Remote desktop** | Desktop window on Windows only | `connect`, `list`, `screenshot`, `click`, `drag`, `move`, `scroll`, `type`, `key`, `wait`, `close` | `connect` (`rdp_connect`); `click`, `drag`, `move`, `scroll`, `type`, `key` (`rdp_input`) | Yes, screenshots included | No. Kept across `/update` while the window stays open. | Yes |
+
+Shared by all four:
+
+* The switches are on the settings window's **Tools** tab, under **Panels beside the conversation**.
+* A slash command with no argument flips the setting. `on`, `true`, `yes` turn it on; `off`, `false`, `no` turn it off. The command and the switch both save the setting to config.json (the `--config` file, or `~/.localcode/config.json`).
+* Turning a setting off closes everything of that kind at once. For the browser, the browser quits.
+* The panels are columns of their own, in this order: conversation, browser, SSH, PowerShell, remote desktop, right panel. Each has a header button that shows or hides it, and a left edge you drag: see [Resizing and hiding the side panels](#resizing-and-hiding-the-side-panels).
+* A scheduled run's turn has none of the four tools. A `localcode run` that builds its own turn has none of them either.
+* Archiving or deleting a conversation closes its tabs, terminals and connections, and those of the conversations under it. Retrieving an archived one brings none of them back.
+
+### Browser
+
+The model works web pages in Chrome or Edge, shown in the desktop window's browser panel. You watch, and you can click and type in the same page at any point.
+
+| To | Do |
 |---|---|
-| TUI | `Tab` cycles, `/agent <name>` switches the agent, `/model <profile>` changes only the model and keeps the agent's prompt, tools and permissions, `/model <agent>` switches the agent, `/model` on its own opens a picker of agents and profiles whose last entry returns to the agent's model |
-| Web UI | The selector in the header, or `/agent <name>` |
-| Either | The switch is appended to the session log, so it survives a restart |
+| Turn it on | The **Browser** switch on the settings window's **Tools** tab, `/browser on`, or `"browser": true` |
+| Open a page yourself | Type an address in the panel's address bar, then **Enter**. This starts the browser if it is not running. |
+| Open, show or close a tab | `+` (puts the cursor in the address bar), a click on the tab, the tab's `×` |
+| Go back, forward, reload | The buttons left of the address bar |
+| Keep a site out of reach | A `deny` rule for `browser`: `{"browser": [{"match": "*bank*", "decision": "deny"}]}` |
+| Sign in to sites you signed in to since the first use | **copy Chrome profile again** on the settings window's **Browser** row. It closes every tab. |
+| Keep tabs across a restart | On by default. `"browser_restore": false`, `/browser restore off`, or the **Restore tabs after a restart** switch turns it off. |
 
-Agents may use different providers. The selected model receives the preceding conversation, including earlier questions and answers.
+| Setting | Default | Effect |
+|---|---|---|
+| `browser` | off | Offers the `browser` tool in a conversation a desktop window shows |
+| `browser_restore` | on | Opens each conversation's tabs again after a restart: see [Restoring after a restart](#restoring-after-a-restart) |
+| `browser_path` | unset: Google Chrome, or Microsoft Edge when Chrome is not installed | The browser to run instead |
+| `snapshot_max_age_days` | 30 | Days a browser or remote desktop snapshot is kept: see [Snapshots](#snapshots) |
 
-Images in that conversation reach the model only when it is sent images. See [Which models are sent images](#which-models-are-sent-images). A model that is not gets a note in place of each image. The image is sent again when the conversation returns to a model that can see.
+Everything the copied profile is signed in to is reachable by the model. Turn the browser on where that is acceptable, and deny the sites it must not touch.
 
-Switching agents invalidates the previous agent's cached system prompt and tool-schema prefix.
+#### Where it works
 
-`--agent <name>` still picks the agent a **new** session starts on.
+* The desktop window only. A Web UI in another browser, the TUI and `localcode run` never have the browser.
+* The model is offered the `browser` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run.
+* The browser runs with no window of its own. The panel is its window.
+* One browser serves the daemon. Every conversation shares the copied sign-ins.
+* A second localcode on the same machine cannot use the browser while the first one runs it. The tool says which process holds it.
+
+#### Profile and sign-ins
+
+| Item | Behavior |
+|---|---|
+| Copied at first use | Your last used Chrome (or Edge) profile, to `~/.localcode/browser` (mode 0700): cookies, saved passwords, site storage, preferences |
+| Not copied | History, extensions, caches, autofill data (addresses and payment cards) |
+| **copy Chrome profile again** | Copies it again, replacing the earlier copy, and closes every tab |
+| A file your running browser holds locked | Skipped, and named in the settings window. Close that browser and copy again for it. On Windows a file the running Edge or Chrome holds open cannot be copied. |
+| No profile to copy | The browser starts on an empty profile, which keeps its passwords in the profile rather than in the system keychain |
+| Page zoom | Not kept. The copy's default zoom and each site's zoom are removed at every start: every page is at 100%. |
+| Sync | Off. The model's browsing is not synced to a browser account the copy is signed in to. |
+
+#### Tabs and conversations
+
+* Each conversation has its own tabs for as long as it exists, one of them active. The panel shows the active tab of the conversation on screen.
+* Opening another conversation shows that conversation's page, or no page if it has none. Nothing of the conversation before stays in the panel: its last frame, its address, an error from its address bar.
+* A link that opens a new tab adds it and makes it the active one.
+* A link opened behind the page (**Ctrl**, **Cmd** or the wheel) adds its tab and leaves the active one as it was.
+* A page opened from a popup window (one a script opened with a size, such as a sign-in window) gets a window of its own, and covers no other conversation's page.
+* Closing the active tab makes its opener active while the opener is open, and otherwise the tab before it in the strip.
+* A tab that closes, such as when the browser restarts, leaves "No page yet" rather than its last frame.
+* Deleting or archiving the conversation closes its tabs. Retrieving an archived one does not bring them back.
+
+#### Deny rules and what the browser checks
+
+The model opens pages, clicks and types, passwords included, without asking. A `deny` rule for `browser` is how a site is kept out of reach.
+
+| Item | Behavior |
+|---|---|
+| What a deny rule matches | The URL. The browser sends no HTTP request to a matching URL, whatever leads there: a `navigate`, a redirect, a click, a frame, back and forward, a tab a link opened, a service worker, an image or script on an allowed page, the panel's address bar. |
+| A `navigate` to a denied URL | Refused before it is sent |
+| An action that leads to a denied URL | Refused, naming only the site |
+| A rule added while the browser runs | Applies to the next request: the rules are read on every request. A page already open when its rule was added stays on screen, and every model action on it is refused. |
+| Agents' rules | The browser refuses what any rule denies: the top-level `permission` block, or an agent's own rules for `browser`. An agent's `allow` does not lift a top-level `deny`. An agent's catch-all (`"*"`) rule applies to that agent only. |
+| Not checked | A WebSocket an allowed page opens (the DevTools interception the check is built on does not see WebSockets). A request the browser starts on its own that is not named in the next row. |
+| Requests the browser makes itself | Turned off, because the deny rules cannot see them. Preloading is off in the profile, so a page cannot have another page fetched ahead of a click (link prefetch, speculation rules, prerender). Background Fetch is off. A page's requests skip its service worker, so a worker cannot answer a navigation from navigation preload or from its cache. |
+| localcode itself | Every request the browser sends carries `LocalcodeBrowser` in its User-Agent, and the daemon refuses every request that does. A page the model opens cannot reach localcode's API on any port a daemon listens on. |
+
+#### Addresses and file pages
+
+| Item | Behavior |
+|---|---|
+| Addresses opened | `http`, `https`, `file`, `about:blank`. A bare host gets `https://`. A full path (`/Users/me/report.html`, `C:\Users\me\report.html`) opens as its `file://` address. |
+| Refused | A `file://` address on another computer (a host other than `localhost`, or a Windows share), a `javascript:` address, a `data:` address |
+| The model's `navigate` to a file | Asks what `read_file` would ask for that path: nothing for a file in the workspace, a question for one outside it (unless its folder was allowed for reading: see [Leaving the project](#leaving-the-project)), a refusal for one a `read_file` deny rule covers |
+| The model's other actions on a file page it did not open in that tab | Ask the same question first, since what they return is the file. This covers a file you opened, one a link led to, and the same file in a tab opened later. |
+| A file you open in the address bar | Asks you nothing |
+
+<details>
+<summary>Details: which files a conversation's pages may load</summary>
+
+* Any file in the conversation's workspace.
+* A file opened for the conversation (one you opened in the address bar, or one the model was allowed to open), as a page's own document.
+* From the page that shows such a file: what is in that file's folder and below (its images, styles, scripts and frames, and a link it follows).
+* The folder belongs to that page, and to a page it opens (a link with `target=_blank`). Another page of the conversation, such as one the model wrote in the workspace, cannot load from it.
+* The page gets the folder when it shows the opened file, not when it asks for it, and loses it as soon as it asks for a file outside the folder, the workspace's included.
+* A web page or `about:blank` in between does not take it away: such a page cannot load a file, and going back to the file beside the opened one works.
+* Every other file request fails. Where a path leads decides, links followed.
+* An opened file stays opened for as long as the conversation's tabs are open.
+* A file a `deny` rule for `read_file` covers is never loaded.
+
+</details>
+
+#### The panel
+
+Above the address bar is the conversation's tab strip. The panel shows the page from a stream of frames. A stream that breaks, such as on a daemon restart, opens again.
+
+| Input on the page | Effect |
+|---|---|
+| A click, a drag, the wheel, keys, a paste | Go to the page |
+| **Cmd** (macOS) or **Ctrl** (elsewhere) with **A**, **C**, **X**, **V**, **Z** | Act on the page. Copy and paste use the system clipboard. |
+| The same with **Shift** held | Only **Z** (redo) and **V** (paste) act |
+| **Ctrl** or **Cmd** with plus, minus, **0**, or the wheel | Zooms the window. Not sent to the page. |
+| A link with the wheel, or with **Ctrl** or **Cmd** held | Opens in a tab behind the one shown |
+| A link with **Shift** held (alone, or with **Ctrl** or **Cmd**) | Opens in a tab that becomes the one shown |
+| **Enter** on a focused link with one of those keys held | As a click with that key |
+| A key the page does not use | Nothing more. The browser's own shortcuts (a new tab, closing the tab, its help, its zoom) do not run. |
+| A character typed with **Option** or **AltGr** | Types that character |
+| Right click | No menu |
+
+#### Page size
+
+* 1280 pixels wide at any panel size, so a page is laid out the same and a point read off a screenshot is where it was.
+* As tall as fills the panel below its address bar: from 320 to 2,560 pixels. Past those limits the picture keeps the page's proportions inside the panel. 800 pixels until a panel says.
+* The panel sends the room it has when it shows a conversation and whenever that changes (the window, the panel's width, the panels beside it). The conversation's tabs, and the tabs it opens after, take that height.
+* A screenshot says its size.
+* Two desktop windows showing one conversation share its pages' height: the one resized last sets it, and the other shows the page at its proportions inside its own panel.
+
+#### The `browser` tool
+
+| Action | Input | What it does |
+|---|---|---|
+| `navigate` | `url` | Opens the URL. A bare host gets `https://`. A full path or a `file://` address opens a file on this computer, as [Addresses and file pages](#addresses-and-file-pages) says. |
+| `back`, `forward`, `reload` | | History and reload |
+| `read` | | The URL, the title, the text (up to 15,000 characters), and every visible element that can be clicked or typed into, numbered `[n]` (up to 250). A password field reads as `(filled)`, never its value. |
+| `screenshot` | optional `full_page`, `ref` | The visible page, the whole page (`full_page`), or element `[ref]` from the last `read`, up to 16,384 pixels tall. Saved as a PNG (see [Snapshots](#snapshots)) and shown under the call in the conversation. |
+| `click` | `ref`, or `x` and `y` | Clicks element `[ref]` from the last `read`, scrolled into view, or a point |
+| `type` | `text`, optional `ref` | Types where the focus is, or into element `[ref]` after clicking it |
+| `key` | `keys` | A key or combination: `Enter`, `Tab`, `Escape`, `ctrl+a`, `shift+Tab`. The plus key is `ctrl++` or `ctrl+plus`. |
+| `scroll` | `direction`, optional `amount`, `ref` | Scrolls up, down, left or right by `amount` steps (default 3) |
+| `wait` | `seconds` | Waits up to 10 seconds (1 when not given) |
+
+<details>
+<summary>Details: keys, images sent to the model, dialogs</summary>
+
+* `key`: with **Ctrl**, **Cmd** or **Alt** held, a key is a key press and types nothing. A key the page does not use does nothing more: the browser's own shortcuts do not run. **Enter** on a focused link with **Ctrl** (**Cmd** on macOS) held opens the link in a tab behind the active one; with **Shift**, in a tab that becomes the active one.
+* A model that is sent images gets the screenshot, unless it is over 3,750,000 bytes or 8,000 pixels on a side. Any other model, and any larger snapshot, gets the file's path and size.
+* A request carries the newest images of the conversation within the limits in [Pasting an image](#pasting-an-image), snapshots and pasted images alike, and a note in place of each older one.
+* A JavaScript dialog (`alert`, `confirm`, `prompt`) is answered OK at once, and the next result names it. A dialog a page opens before it is one of the conversation's tabs is answered OK and not named.
+
+</details>
+
+#### Snapshots
+
+The browser's and the remote desktop's screenshots are saved as PNG files.
+
+| Item | Behavior |
+|---|---|
+| Where | `.localcode/snapshots/` under the conversation's working directory, or under the home directory for a conversation with none |
+| git | The directory gets a `.gitignore` that keeps its files out of git |
+| Kept | `snapshot_max_age_days` days, 30 when unset. Zero or below means that default: the age cannot be turned off, as with `trace_max_age_days`. |
+| Swept | A minute after the daemon starts, then once a day |
+| Folders swept | The snapshot folder of every conversation's working directory (archived and background conversations included) and of the home directory. A folder no conversation works in any more, such as one whose only conversation was deleted, is not swept. |
+| What goes | Only snapshot files, by the time in their name. The `.gitignore` and anything else in the folder stay. |
+| After removal | A conversation shown later says so where each snapshot was |
+
+#### Starting and stopping
+
+| Item | Behavior |
+|---|---|
+| Start | At the first use: the model's first action, or an address typed in the panel |
+| First start on a machine | Can take over a minute. A request that stops waiting first (the panel waits 45 seconds, the `browser` tool 60) is told the browser is still starting, and the start goes on for the next request. |
+| Not listening within 3 minutes | The browser is stopped, and the request says so |
+| A browser a crashed run left on the profile | Closed by the next start |
+| Quits | When the setting is turned off, when the window closes, or when localcode exits |
+| After a restart | With `browser_restore` on, each conversation's tabs open again: see [Restoring after a restart](#restoring-after-a-restart) |
+
+**Limits**
+
+* Every page renders at 100% zoom. A click is sent as a point in the picture, so a zoomed page would not be where its picture shows it.
+* A link to `about:blank` opened in a tab or a window of its own is not added to the conversation's tabs.
+* Once a conversation has had a page in a popup window, the browser keeps one blank window of its own for what such a page opens. It is made again after each tab or window that is opened.
+* Downloads and file pickers are not handled.
+* Some sites refuse a browser with no window.
+
+### SSH
+
+The model opens SSH connections and works in them, in terminals shown in the SSH panel of the desktop window and the Web UI. You type in the same terminals. A terminal stays connected for as long as its conversation exists in the running localcode, between turns and while the panel is hidden, so a shell keeps its directory, its variables and the programs running in it.
+
+| To | Do |
+|---|---|
+| Turn it on | The **SSH** switch on the settings window's **Tools** tab, `/ssh on`, or `"ssh": true`. Turning it off closes every connection. |
+| Open a connection yourself | `+` in the panel's tab strip, then `user@host:port` or a `Host` from `~/.ssh/config`, then **Connect** or **Enter** |
+| Answer a host key, password, passphrase or one-time code | The box localcode draws above the terminal in the panel |
+| Type in a terminal | Click it |
+| Keep the model out of a terminal | **Hold**. **Let go** gives it back. |
+| Open an ended terminal again | **Reconnect**, in the ended terminal's tab |
+| Close a terminal | Its tab's `×`, or **Close** beside it in the settings window's **SSH** row |
+| See every open connection | The settings window's **SSH** row lists each as `target (tN) in <conversation>`, with **Close** |
+| Keep connections across a restart | On by default. `"ssh_restore": false`, `/ssh restore off`, or the **Restore SSH after a restart** switch turns it off. |
+
+| Setting | Default | Effect |
+|---|---|---|
+| `ssh` | off | Offers the `ssh` tool and shows the SSH panel |
+| `ssh_restore` | on | Opens each conversation's connections again after a restart: see [Restoring after a restart](#restoring-after-a-restart) |
+
+| Limit | Value |
+|---|---|
+| Open connections | 8 per conversation, 32 in all |
+| Ended terminals kept in the panel | 8 per conversation, the oldest removed first. Each keeps its last screen until it is closed. |
+| Connect timeout | 15 seconds, or `ConnectTimeout` from `~/.ssh/config` |
+| Keepalive | The connection ends after 3 missed keepalives, 30 seconds apart, or `ServerAliveCountMax` and `ServerAliveInterval` |
+| A question in the panel | Waits 5 minutes |
+| Scrollback | 5,000 lines |
+| Terminal size | 40 to 300 columns, 10 to 120 rows. 100 by 30 until a panel says. |
+| Idle timeout | None |
+
+#### Where it works and how long a connection lasts
+
+* The panel is in the desktop window and in the Web UI.
+* The model is offered the `ssh` tool while the setting is on, in any turn but a scheduled run (nobody would answer a host key or a password) and a delegated sub-agent's (its terminals would be in a session no panel shows).
+* The panel need not be on screen. A turn started from the TUI has the tool; its questions are answered in the panel of a desktop window or Web UI.
+
+A connection ends when:
+
+* you close it, or the model closes one it opened;
+* the remote shell exits;
+* the server misses the keepalives above;
+* the conversation is archived or deleted;
+* the setting is turned off;
+* localcode stops (closing the desktop window stops localcode);
+* the remote sends output the terminal cannot draw. That ends that terminal, with the reason, and nothing else.
+
+`/update` and the settings window's Install button, with connections open, name them and update only when asked again within two minutes: see [Checking for updates](#checking-for-updates). Work that must outlive localcode belongs in `tmux` or `screen` on the remote.
+
+#### Connecting
+
+| Item | Behavior |
+|---|---|
+| Target | `user@host:port`, `host`, or a `Host` alias. Port 22 and your local user name when not given. A host name is printable ASCII: write an international name in its `xn--` form. |
+| `~/.ssh/config` | Read on every connect, then `ssh_config` in the system SSH directory (`/etc/ssh`, or `%ProgramData%\ssh` on Windows) |
+| Keywords used | `Host`, `Match`, `Include`, `HostName`, `User`, `Port`, `IdentityFile`, `IdentitiesOnly`, `IdentityAgent`, `CertificateFile`, `ProxyJump`, `UserKnownHostsFile`, `GlobalKnownHostsFile`, `HostKeyAlias`, `ServerAliveInterval`, `ServerAliveCountMax`, `ConnectTimeout` |
+| `Match` | Criteria `all`, `host`, `originalhost`, `user` and `localuser`. A `Match` with any other criterion never matches. `Match exec` is never run. |
+| Authentication | In OpenSSH's order: the keys in your SSH agent (`SSH_AUTH_SOCK`, or the OpenSSH agent on Windows), your key files, keyboard-interactive, then a password |
+| Encrypted key file | Asks for its passphrase only when the server accepts its public key |
+| Locale | `LANG` and every `LC_*` of localcode's environment are sent, as OpenSSH sends them by default. A server that accepts them (`AcceptEnv`) runs the shell in your locale, which is what lets it read Korean typed into it. |
+| Not supported | `ProxyCommand` (it runs a local command; use `ProxyJump`), agent forwarding, X11, port forwarding, keys held by a security key unless your SSH agent holds them |
+| `network.egress` | With `"enforced": true`, the first host localcode dials must be on the allow list, or the connect fails with `network.egress does not allow <host>`. The hosts after a jump host are dialed by that host. See [Where localcode may connect](#where-localcode-may-connect). |
+
+| Host key | What happens |
+|---|---|
+| On record and matching | Connects |
+| Differs from the one on record | The connection ends, naming both fingerprints. Fix the file yourself. |
+| No key on record | A question in the panel showing the fingerprint, with **Accept** and **Reject**. An accepted key is written to `~/.localcode/ssh/known_hosts`. |
+| Files read | `ssh_known_hosts` and `ssh_known_hosts2` in the system SSH directory (or `GlobalKnownHostsFile`), `~/.ssh/known_hosts` and `~/.ssh/known_hosts2` (or `UserKnownHostsFile`), then `~/.localcode/ssh/known_hosts`. Hashed names, `@cert-authority` and `@revoked` lines are read. |
+| Files written | `~/.localcode/ssh/known_hosts` only. `~/.ssh` is never written. |
+
+**Questions only you answer.** A host key, a password, a passphrase and a server's own prompts (a one-time code) are asked in the panel, in a box localcode draws above the terminal, never in the conversation.
+
+* No action of the `ssh` tool answers them.
+* An answer goes from the panel to the connection and nowhere else: not into the conversation, an event, a log or a file.
+* A question shows a hidden panel, switches it to the terminal that asks, and marks the conversation as asking in the session list.
+* It waits 5 minutes. A server gives up sooner if its own login time runs out (OpenSSH's `LoginGraceTime` is 2 minutes); connect again.
+
+#### What asks first
+
+The `ssh` tool asks inside the tool, before each action, as `bash` does. It asks under three rule keys. `ssh_connect` and `ssh_input` are rule-only keys: they name no tool of their own.
+
+| Action | Rule key | Default | Matched against | "For this session" and "always" |
+|---|---|---|---|---|
+| `connect` | `ssh_connect` | Asks | The alias as written when it is not the host itself, the target as `user@host:port`, and each jump host: `prod-db deploy@10.0.0.5:22 via me@bastion:22`. Host names are lower case, as OpenSSH lowers them: write these rules in lower case. | Cover that subject exactly |
+| `run` | `ssh` | Asks | The command, decided as a `bash` line is: each command of the line on its own | Generalise to the program (`systemctl *`). The question names the host; a grant covers every host. |
+| `type`, `key` | `ssh_input` | Asks every time | `type <text>` or `key <keys>` | Not offered. A rule still answers it. |
+| `read`, `wait`, `list`, `close` | none | Never asks | | |
+
+* The connection is made only to the route approved. When `~/.ssh/config` changes between the question and the dial, it is refused.
+* An allow decided by splitting the line holds only when the terminal's shell is bash or zsh with localcode's integration (see [How `run` works](#how-run-works)). Otherwise it asks, and "for this session" covers another line only when it is made of letters, digits, spaces and ``-_./\:=,+~"'*?@``.
+* Each line `type` sends with Enter (in a nested shell or a program) is also checked against the deny rules for `ssh`.
+* A deny rule for `ssh_connect` also keeps the model off a terminal you opened to that host: every action on it is refused.
+* A deny rule for `ssh` matching `*` refuses every call of the tool.
+* `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as they do for `bash`. A remote host is not a path, so the workspace boundary does not apply. A deny still denies.
+
+```json
+"permission": {
+  "ssh_connect": [{ "match": "*prod*", "decision": "deny" }],
+  "ssh": [{ "match": "git *", "decision": "allow" }, { "match": "rm *", "decision": "deny" }]
+}
+```
+
+#### The panel
+
+| Control | What it does |
+|---|---|
+| Tab strip | One tab per terminal, labelled with what was asked for (an alias, or `user@host:port`). The tooltip gives the id, the target and the state. |
+| `+` | Opens the connect form: `user@host:port, or a Host from ~/.ssh/config` |
+| `×` | Closes a live connection. On an ended terminal, removes it. |
+| Status line | Where the terminal is connected, the shell, and what is going on: see below |
+| **Hold** / **Let go** | Keeps the model out of this terminal, its screen included, until you let go: see [Taking over and Hold](#taking-over-and-hold) |
+| **Reconnect** | Shown on an ended terminal. Opens a new connection in its tab. |
+| **Paste** | Pastes the clipboard into the terminal |
+| "Copied" | Shown beside the status for 1.5 seconds after a copy |
+
+| Tab dot | State |
+|---|---|
+| Green disc | Connected |
+| Grey ring | Connecting |
+| Amber ring | Asking you something (a host key, a password) |
+| Amber square | Held |
+| Flat grey line | Ended |
+
+| Status line | Meaning |
+|---|---|
+| `<host>: waiting for you` | A question is open in the box above the terminal |
+| `connecting to <host>` | Connecting |
+| `<host> · <shell>` | Connected: where, and the shell |
+| `· a command is running` | Added while a command runs |
+| `· held: the model can neither see nor type here` | Added while you hold it |
+| `· some input was dropped: the shell was not reading` | Added when more than 1 MiB of input waited for a shell that was not reading |
+| `· reconnected after a restart` | Added on a terminal a restart opened again. `; could not go back to <dir>` or `; not back in <dir>` follows when the directory did not come back. |
+| `ended: <reason>` | Ended. `ended: closed` when there is no reason. |
+
+| Do | In the terminal |
+|---|---|
+| Click | Puts the keyboard in the terminal |
+| Drag, double click (a word), triple click (a line) | Selects text and copies it at once, as a terminal does |
+| Middle click | Pastes |
+| Right click | A menu: **Copy** (while text is selected), **Paste**, and **Translate** (while text is selected; into the language set under [Translate](#translate)). **Escape**, a click elsewhere, or the window losing focus closes it. |
+| Typing, **Enter**, **Tab**, **Escape**, arrows, **Ctrl**+letter | Go to the shell. While the terminal has the keys, **Escape** does not stop the turn, **Tab** does not change the agent, and **Ctrl+F** does not open find. |
+| Korean and other input methods | The composed text is sent when the input method finishes it |
+| Copy keys | **Cmd+C** on macOS; **Ctrl+C**, **Ctrl+Shift+C** or **Ctrl+Insert** elsewhere; each with text selected. Without a selection, **Ctrl+C** is the interrupt. |
+| Paste keys | **Cmd+V** on macOS; **Ctrl+Shift+V** or **Shift+Insert** elsewhere. **Ctrl+V** alone goes to the shell. |
+| **Cmd** shortcuts, **Ctrl+plus**, **Ctrl+minus** | The window's |
+
+<details>
+<summary>Details: what is copied, the clipboard, the terminal's size</summary>
+
+* Copied text leaves out each row's trailing blanks and the empty rows at the end.
+* A paste is sent as a bracketed paste when the shell asked for one.
+* The copy and paste keys are read by their place on the keyboard as well as by what they type, where the key types no Latin letter (a Korean input source, for example).
+* Copy and paste use the system clipboard. In the desktop window the window reads and writes it itself, for its own pages only: a page of any other site the window came to show cannot. In a browser it is the browser's clipboard, and the browser may ask once before the page reads it (the **Paste** button, the menu, a middle click). The paste shortcut is the browser's own paste and asks nothing.
+* The terminal takes the size of the smallest panel showing it, so no window cuts off what another shows. A hidden panel does not count. Output already on the screen is not reflowed when the size changes.
+* What remote output can do is limited to the screen. A remote program's title is shown as text. It cannot write to your clipboard (OSC 52 is ignored) or have its title typed back into the shell.
+* Text on the screen is data to the model, as `bash` output is: a file that tells the model to do something is still only a file.
+
+</details>
+
+#### Taking over and Hold
+
+The terminal is shared: what you type goes to the shell at once. The model's `run`, `type` and `key` wait for you as follows.
+
+| Situation | The model's `run`, `type` and `key` |
+|---|---|
+| You typed in this terminal in the last 10 seconds | Refused, in every shell |
+| bash or zsh, and a command line you typed is unsent | Refused until your **Enter**, the prompt your **Ctrl+C** brings, or the line is back as the prompt left it |
+| Any other shell | Only the 10 seconds apply |
+| You hold the terminal | Refused. `read` and `wait` are refused too, and a `run` already waiting ends refused, with nothing of what came after. |
+
+| Item | Behavior |
+|---|---|
+| **Hold** | Beside the status line. Keeps the model out of the terminal until you press **Let go**. |
+| **Let go** | Gives the model the screen and the scrollback again, what you did included. To keep it from the model, run `clear` before letting go. `clear` clears the scrollback too, and so does any program that sends the same sequence. |
+| `close` | The model cannot close a terminal you opened, or one you hold |
+| A `run` result | Says when you typed during the command |
+
+<details>
+<summary>Details: what counts as your unsent command line (bash and zsh)</summary>
+
+**At the prompt**
+
+* The line is yours from your first key until your **Enter** (**Ctrl+M** and **Ctrl+J** count as Enter, without **Alt**), until the prompt your **Ctrl+C** brings, or until the line is as the prompt left it again. The last is read wherever the prompt is drawn, so **Ctrl+L** is fine.
+* Where the cursor is does not matter. After **Ctrl+A** the text is right of the cursor and still counts, and so does the line after a **Ctrl+U** at its start.
+* What you type after a **Ctrl+C**, yours or the model's, counts as typed at the prompt it brings.
+* A **Ctrl+C** that brings no prompt (a shell with `stty intr undef` reads it as a character) clears nothing, and counts as a key of yours on the line until your Enter.
+* Keys that leave something on the screen the terminal cannot tell from typing (a long recalled line, a completion list) keep the model out until your Enter or Ctrl+C.
+
+Three things make the line count as typed on until your Enter, or until the prompt your Ctrl+C brings, whatever the screen shows after them:
+
+* A line break in the line: a bracketed paste with a line end, or **Alt+Enter**, which zsh takes as one.
+* **Ctrl+O**. It sends the line and recalls the next one from history. zsh recalls it after a Ctrl+C to the command too, bash 3.2 does not; the line counts either way.
+* A terminal made smaller while your text is on the line, when the new size cuts text off or leaves the cursor outside it.
+
+On a new size:
+
+* A new size does not make a line that reads as empty count as typed on.
+* A line you typed on and erased reads as empty again once the shell has drawn its prompt again as it was.
+* A prompt drawn differently at the new width (a right prompt in zsh, a prompt wider than the terminal) does not read as empty again: the line counts as typed on until your Enter or Ctrl+C.
+
+**Pastes**
+
+* A paste with a line end in it sends the line in a shell that reads a paste as typing (bash 3.2). At a prompt, what follows the line end counts as typed on the next line.
+* In a shell with bracketed paste the whole paste stays on the line.
+
+**Typed while a command runs**
+
+* What you type and do not send waits in the terminal if the command does not read it, and the shell draws it right after its next prompt.
+* If it is text alone, the terminal reads that line when the prompt is drawn. What of the text is there counts as typed until you erase it, send it or press Ctrl+C. Text the command read (`q` to a pager) is not there, so the line is empty.
+* The line reads as empty only where the row ends as the last prompt did (its last two characters). Output drawn since the command ended (a background job's, before the prompt or after it), or a prompt whose end changed, keeps the line yours until your Enter or Ctrl+C, even once you erase the text.
+* ASCII spaces alone change nothing a command runs and do not count. A no-break or an ideographic space counts as text.
+* **Backspace** on an ASCII character counts as editing the text, unless you pasted where the shell has bracketed paste on.
+* **Ctrl+U** in a remote shell counts as clearing the line, after a paste too.
+* **Enter** (or **Ctrl+M**, **Ctrl+J**, without Alt) while the command runs leaves nothing waiting.
+* **Ctrl+C** while it runs (in a remote shell **Ctrl+\\** and **Ctrl+Z** too) drops what waits: what you type after it starts on an empty line, so **Ctrl+D** then leaves a REPL. With `stty intr undef` the key drops nothing, and what you typed before it is not followed.
+* A line that is already yours stays yours past that key, until your Enter or Ctrl+C at a prompt. The terminal cannot tell text after a line you sent while the command ran (which the key dropped) from text after a line the command read (which is on the shell's line).
+* Keys other than text, typed while a full-screen program has the screen, are that program's. Text typed there is read as any other.
+
+Anything else typed while a command runs keeps the line yours until your Enter or Ctrl+C, whether the command read it or not:
+
+* A key that is not text: an arrow, **Escape**, the **Tab** key, **Ctrl+D** after text. **Ctrl+D** at the start of a line, which ends a command's input, is not one of them.
+* A character no shell draws as typed (a zero-width space, a combining accent: zsh draws `<200b>`), or one that the terminal draws in the cell before it (an emoji's skin tone).
+* A Tab or a kept line end in what you paste.
+* A bracketed paste where the shell at its prompt has bracketed paste off.
+* Text after a line you sent while the command ran.
+* A line whose prompt is slow to come, or leaves the cursor at the left edge or in the last column.
+
+</details>
+
+#### How `run` works
+
+`run` types one line and Enter, and waits for the command to end. In bash and zsh, localcode types one integration line into the shell, once, after the first prompt, so the shell reports each command's end and exit status.
+
+| Case | What `run` does |
+|---|---|
+| bash or zsh | Returns when the command ends, with its output and exit status |
+| Another shell (fish, csh, a Windows server's shell) | Returns when output has been quiet for 2 seconds, with no exit status |
+| A nested shell (`sudo -i`, `su`, `ssh`, `docker exec`) | The nested shell prints no marks, so from outside the command that started it has not ended. After 3 quiet seconds at a line that ends like a prompt, `run` returns and says so: the command may still be running (a progress line), or a nested shell is waiting. The next `run` is refused until the end is reported. In a nested shell the model works with `type` (with `enter`), `read` and `wait`. The marks come back when the nested shell exits. |
+| A full-screen program (an editor, `top`) | Returns at once and says so. The model works it with `read`, `key` and `wait`. |
+| The alternate screen left on with no command running (a full-screen program was killed) | `run` is refused until the screen is back: the terminal does not follow a command line there. `type` and `key` still reach it. |
+| A command that stops at a question | Output stopped at a line that looks like a password prompt, or for 3 seconds at a line ending in `?`, `]`, `:` or `)`. `run` returns and says the command may be waiting for input. A password is for you, in the panel. |
+| The timeout (120 seconds, at most 600) | Returns what came so far. The command goes on running. |
+| The turn stopped | **Ctrl+C** goes to the command `run` started, unless you typed in the terminal since |
+
+| What `run` accepts | Rule |
+|---|---|
+| One line | A line with a control character or a Tab is refused (the shell would complete rather than type) |
+| `!` and `^` with integration | The integration line turns history expansion off (`set +H` in bash, `setopt nobanghist` in zsh). `!` and `^` are the characters typed, and the line the shell runs is the line that was approved. `!!` and `^old^new` do not work. |
+| `!` and `^` without integration | A `!` outside single quotes, and a `^` starting the line, are refused |
+
+<details>
+<summary>Details: the integration line, where the prompt is, the model at the prompt, input while a command runs, known limits</summary>
+
+**The integration line.** ` __lc_n=...; __lc_p(){ ... }; ...`, typed where you can see it.
+
+* It has the shell print an invisible mark before each prompt carrying the exit status, and one as each command starts. Both carry a number only this terminal knows, so output that prints a mark is not taken for one.
+* It starts with a space, which keeps it out of the history where `HISTCONTROL=ignorespace` or zsh's `HIST_IGNORE_SPACE` is set.
+* It keeps `$?` for prompt commands after it.
+* It has the shell report its working directory in a third mark, before the prompt, whenever the directory changed. That is the directory a restart goes back to.
+* It is typed only when the login shell is bash or zsh and the first screen ends in a prompt.
+
+**Where the prompt is.** The mark comes before the prompt, and a shell can take a while between the two (a prompt command of yours, a status line from git on a big tree). The terminal takes the prompt as drawn when something has moved the cursor since the mark and output has then been quiet for 150 milliseconds. A new size for the terminal does not count as something drawn. `run` waits up to 3 seconds for the prompt before it types.
+
+| Case | What the terminal does |
+|---|---|
+| A prompt that leaves the cursor where the mark did (`PS1=""`, or a prompt ending in a line break on the last row) | Takes it as drawn 2 seconds after the mark. A `run` right after a command waits that long. |
+| A prompt that draws nothing for more than 2 seconds | Takes it as drawn at 2 seconds, before it is. A `run` then is typed before the prompt. |
+| A prompt drawn in parts with more than 150 milliseconds between them | Takes the first part for the prompt until the rest arrives |
+| Output from something else between the mark and the prompt (a background job) | Takes it for the prompt until the prompt arrives |
+| You type before the prompt is drawn | Cannot tell your text from the prompt. The line counts as yours until your Enter, or until the prompt your Ctrl+C brings. |
+| You type at a prompt that leaves nothing on its line (`PS1=""`, or one ending in a line break) | Does not judge the line by the screen: an empty row says nothing there. The line counts as yours until your Enter, or until the prompt your Ctrl+C brings. |
+
+**At the prompt, commands go through `run`.** In a bash or zsh shell waiting at its prompt:
+
+* `type` takes text without a line end.
+* `key` takes only single characters and line-editing keys: arrows, Home, End, Backspace, Delete, `ctrl+a`, `ctrl+e`, `ctrl+b`, `ctrl+f`, `ctrl+k`, `ctrl+u`, `ctrl+w`, `ctrl+l`, `ctrl+c`.
+* Nothing the model types there runs except through `run`, which the rules for commands see.
+* Once the model has typed on the prompt's line, `run` is refused until the next prompt: the one a `ctrl+c` from the model brings when the shell takes it as an interrupt (it discards the whole line), or the one after a command.
+* Your own **Ctrl+C** at the prompt drops the model's text as well: the key is the line's.
+* A `run` that follows a Ctrl+C waits for the prompt it brings, up to 10 seconds from the key, unless something was typed after the key: that is refused at once. When none has come after the model's `ctrl+c`, the refusal says so: the remote may be slow, or the shell did not take the key.
+* `ctrl+c` drops what was typed before it and nothing after it. Keys after `ctrl+c` in the same `key` call, and anything typed after it, are on the line of the prompt it brings and keep `run` refused, however late that prompt arrives.
+* While a Ctrl+C is unanswered, for 10 seconds at most, no prompt is recorded as where the line starts, so two presses are waited on as two.
+* What the screen shows is not taken as proof the line is empty. Text the model typed while a command ran, with nothing waiting for it, is on the next prompt's line and counts the same.
+* A key is named (`ctrl+o`, `Escape`). A control character is never a key name.
+
+**While a command runs.** A line end from `type` or `key` (Enter, `ctrl+j`, `ctrl+m`, `ctrl+o`) is sent only when something on the screen waits for input: a full-screen program, or a cursor line that ends like a prompt (a nested shell, a REPL) or a question (`?`, `]`, `:`, `)`, a password prompt). Otherwise it is refused: the terminal would keep the line, and the shell would run it as its next command once the running one ends.
+
+**Known limits**, each with a test in `internal/sshterm`:
+
+* Output drawn after what you typed while a command ran, ending as the prompt does (`$` after your text at a `$ ` prompt), is read as the prompt. A `run` is then typed onto your text and the shell runs both as one line. No lag is needed for this.
+* With `stty intr undef`, what you typed before a Ctrl+C while a command ran is not followed, and a `run` can be typed onto it.
+* A `run`, or a line of yours, sent before the prompt that answers a Ctrl+C has arrived takes that prompt for its own end. This needs a remote more than 10 seconds behind.
+* Text of yours whose echo has not arrived is not seen. The 10 seconds after your last key cover it, except after a second Ctrl+C whose prompt is more than 10 seconds late.
+
+</details>
+
+#### The `ssh` tool
+
+| Action | Input | What it does |
+|---|---|---|
+| `connect` | `host`, `user`, `port` | Opens a connection and its shell, and waits for the questions you answer in the panel. `host` may be a `~/.ssh/config` alias, and `user@host` and `host:port` are read too. Returns the terminal id (`t1`, `t2`, ...) and the first screen. |
+| `run` | `command`, `terminal`, `timeout` | Types the line and Enter and waits for it to end: see [How `run` works](#how-run-works). `timeout` is 120 seconds unless given, at most 600. |
+| `type` | `text`, `enter`, `terminal` | Types text into whatever runs in the terminal, then Enter when `enter` is true |
+| `key` | `keys`, `terminal` | Presses keys, space-separated: `ctrl+c`, `Enter`, `Escape`, `Up`, `Tab`, `F1` |
+| `read` | `terminal`, `scrollback` | The screen as text, with up to 500 earlier lines |
+| `wait` | `terminal`, `seconds`, `for` | Waits for text on the screen, or for the running command to end: 10 seconds unless given, at most 300 |
+| `list` | | The conversation's terminals and their state |
+| `close` | `terminal` | Ends a connection the model opened |
+
+`terminal` defaults to the one the model used last.
+
+#### Limits
+
+* The daemon has no authentication. A program running as you on this computer, a command the model runs through `bash` included, can call the SSH panel's routes as the window does. It could also run `ssh` itself with the same keys: the boundary is `bash`'s permission rules. The routes refuse requests from another website and from a name pointed at this computer.
+* Connections do not survive localcode stopping, an update, the computer sleeping long enough for the server to drop it, or a network change. `ssh_restore` opens them again when localcode starts, as new shells in the same directories, and nothing that ran in them comes back. Use `tmux` or `screen` on the remote for work that must.
+* A key held only by a security key (FIDO) works only through your SSH agent.
+* The model's grants for remote commands are not per host. Deny the hosts the model must not reach with `ssh_connect`.
+* `ssh_connect` sees the connections localcode makes. An `ssh` the model runs inside a terminal to reach another host is a command: deny it with an `ssh` rule (`{"match": "ssh *", "decision": "deny"}`).
+* In a nested shell or a program, a command the model puts together key by key (`type` without Enter, then `key Enter`) is seen only by the `ssh_input` question, not by the deny rules for `ssh`. With `skip_permissions` on, nothing asks it.
+* "Something waits for input" is read from the cursor's line. A running command whose output stops at a line ending like a prompt or a question takes a line from the model; if it does not read it, the shell runs it after the command ends.
+* The SSH panel answers a daemon reached by an address or `localhost`. Reached by another name (`http://devbox.local:4096`), the panel says it cannot reach its terminals; use the address.
+* The terminal is xterm-like. Mouse reporting is not supported.
+
+#### Restoring after a restart
+
+When localcode starts again, each conversation's SSH connections open again, each in the directory its shell was in. Its browser tabs open again when a desktop window shows its browser panel. PowerShell terminals and remote desktop connections are not restored.
+
+| Setting | Default | Turn off with |
+|---|---|---|
+| `ssh_restore` | on | `"ssh_restore": false`, `/ssh restore off`, or the **Restore SSH after a restart** switch on the settings window's **Tools** tab |
+| `browser_restore` | on | `"browser_restore": false`, `/browser restore off`, or the **Restore tabs after a restart** switch (desktop window only) |
+
+`/ssh restore` and `/browser restore` with no argument flip the setting.
+
+SSH:
+
+| Item | Behavior |
+|---|---|
+| What comes back | Each connection that was open or connecting, under its terminal id (`t1`, `t2`), and which one the model used last. An ended terminal is not restored. |
+| What does not | Each is a new connection and a new shell: a command that was running, the shell's variables, and a shell nested in it (`sudo -i`, `ssh`) are gone. `list` and `read` tell the model so, and the panel's status line says `reconnected after a restart`. |
+| The directory | The one the shell last reported (see the integration line under [How `run` works](#how-run-works)): bash and zsh only. The restored terminal types `builtin cd -- '<dir>'` at the end of its integration line, so only when that line is typed: bash or zsh, the first screen ending in a prompt, and nobody typing first. |
+| Directory names | A name that is not printable ASCII is typed as `$'\xHH...'`, one escape per byte. A name longer than 1024 bytes, or one holding a control character, is not reported, and the shell starts where it starts. |
+| A directory that is gone | The shell stays where it starts, with `cd`'s error on the screen. `list` and `read` say whether the shell got back there. |
+| A restored connection that fails (the network not up yet) | Goes back to the directory when you press **Reconnect** |
+| Permissions | A connection the model opened is not asked about again. It is checked as when it was made: a deny rule for `ssh_connect`, or a `~/.ssh/config` that now sends it somewhere else, refuses it, and the terminal ends with the reason. |
+| Questions | Host keys, passwords and passphrases are asked in the SSH panel as on any connect, and wait 5 minutes for you |
+
+Browser:
+
+| Item | Behavior |
+|---|---|
+| What comes back | Each tab's address, in their order, and which one was in front. Only `http` and `https` pages: a blank tab and a file page are not kept. |
+| What does not | Each page loads again from the start. What was typed into a form, and where a page was scrolled, are not kept. Sign-ins are the browser profile's, as always. |
+| When | When a desktop window shows the conversation's browser panel, not at startup: the browser is used only from a window, and starting it for every conversation that had a tab would load every page with nobody to look at them. Until then the tabs are kept as this localcode's, so a stop before then keeps them for the next start. |
+| A browser still starting | The tabs wait for it as long as the panel is shown. A first start can take over a minute. |
+| Rules | A page a deny rule for `browser` covers is not opened |
+
+Both:
+
+| Item | Behavior |
+|---|---|
+| Where it is written | One file per conversation (mode 0600) in `~/.localcode/restore/ssh` and `~/.localcode/restore/browser`, named for the localcode that wrote it |
+| When it is written | While localcode runs, within a second of a change. Kept current rather than written at the end, so a stop that runs nothing (a crash, a quit from the Dock, a terminal tab closed under the TUI) still leaves it. A clean stop writes it once more. |
+| What it holds | SSH: each terminal's target, id, opener, the subject a permission question approved, and the directory. Browser: each tab's address. Neither holds a password, a passphrase, a key or a cookie. |
+| When it is read | When localcode begins serving |
+| Dropped instead of restored | A conversation that was archived or deleted, and everything of a kind when that kind, or its restore setting, is off at that start |
+| Two localcodes at once | Each writes its own files, which name the process that wrote them, so neither writes over the other's. A start takes only files no running localcode holds, and a file one start is taking is not taken by another. |
+| `/update` | The old version keeps its connections and tabs while its turns finish, since a turn may be working in one, then hands them over: the new version opens them again. Until then the new version's panels do not show them. |
+| Turning one off | Removes what this localcode has kept of that kind. Nothing of it is opened again at the next start. |
+
+### PowerShell
+
+On Windows the model opens PowerShell terminals on this computer and works in them, in the PowerShell panel of the desktop window and the Web UI. You type in the same terminals. It is the SSH panel's terminal with a local shell in place of a connection: everything under [SSH](#ssh) about the panel, the tab dots, the status line, the keys, copy and paste, the size, taking over, Hold and `run` holds here too, except what the table below lists.
+
+| To | Do |
+|---|---|
+| Turn it on | The **PowerShell** switch on the settings window's **Tools** tab (shown on Windows only), `/powershell on`, or `"powershell": true`. Turning it off closes every PowerShell terminal. |
+| Start a terminal yourself | `+` in the panel's tab strip. It starts one at once; there is no form. |
+| Start an ended terminal again | **Start again**, in the ended terminal's tab |
+| Use PowerShell 7 | `"powershell_path": "pwsh.exe"` |
+| See every open terminal | The settings window's **PowerShell** row lists each with **Close** |
+
+| Setting | Default | Effect |
+|---|---|---|
+| `powershell` | off | Offers the `powershell` tool and shows the PowerShell panel. On macOS and Linux the switch is not shown and the setting does nothing. |
+| `powershell_path` | `powershell.exe` (Windows PowerShell 5.1) | The shell to start: `pwsh.exe` (PowerShell 7), or a full path to either |
+
+What differs from SSH:
+
+| Item | SSH | PowerShell |
+|---|---|---|
+| Platforms | Any | Windows only |
+| `+` | Opens the connect form | Starts a PowerShell at once |
+| The model opens one with | `connect` (asks `ssh_connect`) | `open` (asks nothing) |
+| Status while starting | `connecting to <host>` | `starting PowerShell` |
+| Ended tab's button | **Reconnect** | **Start again** |
+| `×` tooltip on a live tab | "close this connection" | "end this PowerShell" |
+| Questions in the panel | Host keys, passwords, passphrases, server prompts | None. A program's own question is on its screen. |
+| The shell | The remote login shell | `powershell.exe` or `powershell_path`, in the conversation's working directory, with your profile and localcode's environment, under a Windows pseudo console (ConPTY), with no window of its own |
+| How a command's end is known | An integration line typed into bash or zsh | A wrapper the shell is started with; nothing is typed |
+| Rule keys | `ssh_connect`, `ssh`, `ssh_input` | `powershell`, `powershell_input` |
+| An allow rule for a command | Runs it unasked in bash and zsh with integration | Never runs it unasked: the command still asks |
+| **Ctrl+\\** and **Ctrl+Z** | Signals in a remote shell | Keys, not signals |
+| Limits | 8 per conversation, 32 in all | 8 per conversation, 32 in all, counted apart from SSH connections |
+| After a restart | Restored with `ssh_restore` | Not restored |
+| `/update` and Install with terminals open | Named; updates when asked again within two minutes | The same |
+
+A terminal ends when you close it, when the model closes one it opened, when the shell exits (`exit`), when the conversation is archived or deleted, when the setting is turned off, or when localcode stops. An ended terminal stays in the panel with its last screen until it is closed.
+
+The model is offered the `powershell` tool while the setting is on, in any turn but a scheduled run and a delegated sub-agent's, as for `ssh`.
+
+#### How `run` reads PowerShell output
+
+localcode starts the shell with a script (`-EncodedCommand`) that wraps your `prompt` function and PSReadLine's line reader, after your profile has run. The wrapper prints an invisible mark before each prompt, carrying the exit status and the prompt's text, and one as each command starts. Both carry a number only this terminal knows. Your prompt is drawn as before.
+
+| Case | What `run` returns |
+|---|---|
+| A command that ends | Its output and its exit status: see the table below |
+| A shell that drew no mark within 20 seconds of starting (a profile that replaces `prompt` later, a program in `powershell_path` that is not PowerShell) | Returns when output has been quiet for 2 seconds, with no exit status, as for a shell other than bash or zsh over SSH |
+| The timeout (120 seconds, at most 600) | What came so far. The command goes on running. **Ctrl+C** from `key` or the panel stops it. |
+
+| Exit status reported | When |
+|---|---|
+| The program's own exit code | It set one (`$LASTEXITCODE` changed) |
+| 1 | A cmdlet or script failed (`$?` false, a new entry in `$Error`) |
+| The program's exit code again | A program that exits as the one before it did |
+| 0 | Otherwise |
+| A line of several commands | Reported by its last. When that is a program exiting as the one before it did and an earlier command in the line failed, the status is 1. |
+| `-ErrorAction Ignore` | A cmdlet failing with it adds nothing to `$Error`, and after a program that failed is reported with that program's code |
+
+<details>
+<summary>Details: how output is read off the screen, and long prompts</summary>
+
+* The output is the rows after the command line, up to the prompt. Windows Server 2022 (measured) sends the marks ahead of the text they follow, so the screen is the only reliable record. A run ends only when every row of the prompt the mark named is drawn below the command line.
+* A row filled to the last column is joined with the next, so a long line wrapped by the terminal comes back as one line. Colours are dropped.
+* Output longer than the 5,000 lines of scrollback starts with a line saying how many earlier lines were lost.
+* A command that clears the screen (`Clear-Host`, `cls`) returns what it printed after the clear. The clear is found in what the console sends (the pseudo console sends `ESC[3J`, measured). A clear of a full-screen program's alternate screen does not count.
+
+| Prompt | What the terminal does |
+|---|---|
+| Up to about 2,250 bytes of UTF-8 (3,000 characters of base64) | Carried in the mark, and looked for on the screen. Colours are ignored. |
+| Longer | Not carried. Only the cursor's row is taken for the prompt: its earlier rows come back at the end of the output. |
+| Written in part with `Write-Host` by your `prompt` function | The mark carries only what the function returns, so the prompt on the screen is not the one the mark named. Each `run` ends 2 seconds after the command does, and what the function writes comes back at the end of the output. A prompt module that returns its prompt as text (oh-my-posh, Starship, posh-git 1.x) has neither problem. |
+
+</details>
+
+#### What asks first
+
+The `powershell` tool asks inside the tool, before each action. `powershell_input` is a rule-only key: it names no tool of its own.
+
+| Action | Rule key | Default | Matched against | "For this session" and "always" |
+|---|---|---|---|---|
+| `open` | none | Never asks | | |
+| `run` | `powershell` | Asks. An allow rule does not run a command unasked: PowerShell does not split a line as bash does (as [under a shell that is not POSIX](#naming-the-shell)). | The command, in any case (`new-item` is `New-Item`), decided as a `bash` line is. A deny rule is also looked for everywhere PowerShell starts a command: see below. | "For this session" runs the answered line again unasked. It covers another line only when that line is made of letters, digits, spaces and ``-_./\:=,+~"'*?@`` and its program was granted. A dot-sourced script (`. .\helper.ps1`) is granted as written. |
+| `type`, `key` | `powershell_input` | Asks every time, as `ssh_input` does | `type <text>` or `key <keys>` | Not offered. A rule still answers it. |
+| `read`, `wait`, `list`, `close` | none | Never asks | | |
+
+* Each line `type` sends with Enter is also checked against the deny rules for `powershell`.
+* A deny rule for `powershell` with the match `*` keeps the model out of every PowerShell terminal.
+* `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as they do for `ssh`, with one exception. While any deny rule applies to `powershell` (its own, the agent's, or one for every tool), a `run` line that is more than one plain command is still asked about, every time, with no answer for the session.
+* A deny still denies.
+
+```json
+"permission": {
+  "powershell": [{ "match": "Remove-Item *", "decision": "deny" }, { "match": "Format-Volume *", "decision": "deny" }]
+}
+```
+
+<details>
+<summary>Details: how a deny rule reads a PowerShell line, and what a plain command is</summary>
+
+A deny rule that names a command (not `*` alone) also denies the line when it matches a command anywhere in it as PowerShell reads it:
+
+* The line is cut at every `;`, `|`, `&`, `(`, `)`, `{`, `}` and line end not escaped with a backtick, inside quotes too.
+* Each piece is taken without an assignment (`$x =`), a leading keyword (`return`, `throw`, `-not`), a cast (`[void]`), a `.` or a redirection.
+* Each piece is taken as written, without its quote marks, without backticks, with its escapes (`` `n ``) read, and with its program named without a module or directory.
+* The text given to `Invoke-Expression` (also piped to it), `powershell` or `pwsh` (`-Command`, `-EncodedCommand`, with `-` or `/`, a space or a `:`) and `cmd /c` is read the same way.
+
+A plain command, for the `skip_permissions` exception above:
+
+* One program by name, not a path or a script.
+* Not one that runs or defines other commands (`iex`, `powershell`, `cmd`, `Start-Process`, `Set-Alias`, `Import-Module` and their kind).
+* Only letters, digits, spaces and ``-_./\:=,+~"'*?@``, no `function:` or `alias:` path, and no splatted variable (`@args`).
+
+Why the exception: PowerShell is a language, and a command can be reached through a variable, an alias, an escape or a string handed to another interpreter. A reading of the line cannot promise to find every one; a person reading it can.
+
+What it does not cover: the exception holds the line the model sends, not what a plain command can arrange for a later one. A plain command can still write a script and put it on `PATH`, mount the Alias or Function provider as a drive of another name, add to the profile the next terminal loads, or start a program that starts another (WMI's `Invoke-WmiMethod`, `conhost`, a hook in git's configuration). With `skip_permissions` on, the deny rules check what the model writes; they are not a sandbox.
+
+</details>
+
+#### Limits
+
+* The daemon has no authentication. A program running as you on this computer can call the PowerShell panel's routes as the window does. It could also start PowerShell itself: the boundary is the same as for `bash`. The routes refuse requests from another website and from a name pointed at this computer.
+* The shell has your rights on this computer. A command the model runs there is not limited to the workspace: the workspace boundary applies to the file tools, not to commands. Deny what the model must not run.
+* Terminals do not survive localcode stopping or an update.
+* A line exactly as wide as the terminal is joined with the line after it in `run` output.
+* The console redraws its screen when the terminal is resized. On Windows Server 2022 (measured, not on 2025) a line that was exactly as wide as the old size is redrawn joined with the line after it, the prompt included. What `run` returned before the resize is not changed.
+* **Ctrl+C** reaches the command in the terminal and drops what was typed ahead of it. **Ctrl+\\** and **Ctrl+Z** are keys there, not signals (measured), and text typed ahead stays for the next prompt. A program that ignores Ctrl+C keeps running; close the terminal to end it.
+* Cutting a line inside quotes too means a deny rule can match a quoted argument that would not have run (`git commit -m "a; Remove-Item b"` under a rule `Remove-Item *`). The line is denied. That is the direction a deny rule is for.
+* A command passed to another program some other way (`Start-Process` with `-ArgumentList`, a script file, a variable) is not seen by the deny rules. Deny the program.
+* PowerShell's built-in aliases are read as the commands they name: `ni` is `New-Item`, `rm` and `del` are `Remove-Item`, `mkdir` is `New-Item -ItemType Directory`. An alias or a function defined later is not, and a script on `PATH` is not. A line that defines one is asked about under `skip_permissions` while a deny rule is set, but a plain line that calls one later is not.
+* In a nested shell or a program, a command the model puts together key by key (`type` without Enter, then `key Enter`) is seen only by the `powershell_input` question, not by the deny rules for `powershell`, as for SSH. With `skip_permissions` on, nothing asks it.
+* A program started in a window of its own (`Start-Process`) outlives the terminal.
+
+### Remote desktop
+
+On Windows, in the desktop window, the model works in other Windows computers through Windows' own Remote Desktop client, in the remote desktop panel. You work in the same desktops with your own mouse and keyboard.
+
+**Your mouse and keyboard work in the desktop, as in `mstsc.exe`.** A click in the desktop reaches the remote computer and puts the keyboard there; keys you type after it go to the remote computer. While you work, the model waits: its actions are refused for 10 seconds after your last key, click or mouse movement in that desktop. **Hold** keeps the model's input and screenshots out of that desktop until you press **Let go**. This needs v0.188.1 or later: earlier builds drew the panel black once signed in.
+
+| To | Do |
+|---|---|
+| Turn it on | The **Remote desktop** switch on the settings window's **Tools** tab, `/rdp on`, or `"rdp": true`. Turning it off closes every connection. |
+| Connect yourself | `+` in the panel's tab strip, then the computer (`computer`, `computer:port` or `[IPv6]:port`) and, optionally, the user, then **Connect**. With no user, Windows asks for one. |
+| Sign in | Windows asks for the password in its own Windows Security dialog, which can remember it in Windows Credential Manager. A server certificate Windows cannot verify is a Windows warning you answer. |
+| Work in the desktop | Click in it. The keyboard goes there. |
+| Keep the model out | **Hold** on the connection shown. **Let go** gives it back. |
+| Connect an ended connection again | **Reconnect**: connects to the same computer and user again, in its place |
+| Close a connection | Its tab's `×` |
+
+| Setting | Default | Effect |
+|---|---|---|
+| `rdp` | off | Offers the `rdp` tool and shows the remote desktop panel, in the desktop window on Windows. Anywhere else the switch, the panel and its header button are not shown, and the setting does nothing. |
+| `snapshot_max_age_days` | 30 | Days a screenshot is kept: see [Snapshots](#snapshots) |
+
+| Limit | Value |
+|---|---|
+| Open connections | 8 per conversation, 32 in all |
+| Connections kept in the panel | 8 per conversation, open and ended together. Past that the oldest ended ones go. Each ended one shows why it ended until it is closed. |
+| Default port | 3389 |
+| Sign-in wait (the model's `connect`) | 3 minutes |
+| Wait for a connection to come on screen | 5 seconds |
+| Quiet after your own input | 10 seconds |
+| Smallest view that shows a desktop | 120 pixels a side |
+| Remote desktop size | The view's size at the window's display scale, from 200 to 8,192 pixels a side |
+| `type` | 4,000 characters per action |
+| `scroll` | 1 to 20 notches, 3 unless given |
+| `wait` | Up to 10 seconds, 1 unless given |
+
+#### Where it works and how long a connection lasts
+
+* The desktop window on Windows only.
+* The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's.
+* The client is Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol.
+* localcode never sees the password. The model answers neither Windows dialog.
+* Shared with the remote desktop: the clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices.
+* Windows' own automatic reconnection of a dropped session is on.
+
+A connection belongs to the desktop window. It ends when:
+
+* you close its tab, or the model closes one;
+* the remote side ends the session;
+* the conversation is archived or deleted;
+* the setting is turned off;
+* the window closes.
+
+`/update` keeps it: the window stays, and the newer localcode behind the window reaches the same connections. A connection does not come back when the window is opened again.
+
+#### The panel
+
+| Control | What it does |
+|---|---|
+| Tab strip | One tab per connection, labelled with the computer. The tooltip gives the id and the status. |
+| `+` | Opens the connect form: computer (`computer, or computer:port`) and user (`user (Windows asks if empty)`) |
+| `×` | Ends a connection. On an ended one, removes it. |
+| **Hold** / **Let go** | Keeps the model out of the connection shown, screenshots included, until you let go |
+| **Reconnect** | Shown on an ended connection |
+
+| Tab dot | State |
+|---|---|
+| Green disc | Connected |
+| Grey ring | Connecting |
+| Flat grey line | Ended |
+
+| Status line | Meaning |
+|---|---|
+| `connecting to <computer>; Windows asks for the password` | Signing in |
+| `<computer>: Windows is asking you something` | A Windows dialog for this connection is open |
+| `<computer> · <user>` | Connected. The port is added when it is not 3389. |
+| `· held: the model can neither see nor act here` | Added while you hold it |
+| `ended: <reason>` | Ended, in Windows' words. `ended: closed` when there is none. |
+
+**Nothing of the page is drawn over a desktop.** The desktop is Windows' own window laid over the panel's view. While something of localcode would be over the panel, the desktop is taken away and a note says why. It comes back when the page is clear.
+
+| Note in the desktop's place | When |
+|---|---|
+| "Hidden while something of localcode is over this panel." | A dialog, a menu, the settings window |
+| "Hidden while the panels are resized." | While you drag a panel edge |
+| "The panel is too small to show the desktop. Widen it." | The view is less than 120 pixels a side |
+| (no note) | The panel is hidden |
+
+Hiding a connection gives the keyboard back to the desktop window, so the next key is not typed into a desktop nobody sees.
+
+#### When the model may act
+
+Only in a connection on screen in the panel: that is the one you can see, and the only one Windows draws a picture of. The model's action shows the panel if it is hidden and switches it to that connection.
+
+```mermaid
+flowchart TD
+  A[click, drag, move, scroll, type, key] --> B{"Setting on, window shows the conversation, no rdp_connect deny?"}
+  B -- no --> X[Refused]
+  B -- yes --> C{rdp_input allowed?}
+  C -- no --> X
+  C -- yes --> D[Panel brought to the connection]
+  D --> E{"On screen within 5 s, signed in, no Windows dialog, not held, no input of yours for 10 s?"}
+  E -- no --> X
+  E -- "yes, type or key" --> G[Sent to the Windows client]
+  E -- "yes, a point action" --> F{Screenshot taken at the current view size?}
+  F -- no --> X
+  F -- yes --> G
+```
+
+| Refused | Why |
+|---|---|
+| Not on screen after 5 seconds | A localcode dialog over the panel, or the window minimized. The refusal says why. |
+| Signing in | Windows may be asking you for the password |
+| A Windows dialog for it is open | Windows is asking you something |
+| Held | You hold it |
+| Within 10 seconds of your own key, click or mouse movement | Counted while the desktop window is in front and the keyboard focus is in that desktop |
+| A point before the model's first screenshot of the connection | Coordinates are in the view's pixels, as the screenshot shows them |
+| A point after the view changed size since the last screenshot | Until the model takes another |
+
+The question is asked before the panel is brought to the connection, so you answer with your own view in front of you. Whether the setting is on, whether the window shows the conversation and the deny rules are checked again after the answer.
+
+#### The `rdp` tool
+
+| Action | Input | What it does |
+|---|---|---|
+| `connect` | `host`, optional `port` and `user` | Opens a connection, shows it in the panel, and waits up to 3 minutes for the sign-in, which you complete in Windows' dialogs. `host` can carry the port (`host:port`). `user` is `DOMAIN\user` or `user@domain`. |
+| `list` | | The conversation's connections: id, computer, user, state, whether it is on screen, whether you hold it, and who opened it |
+| `screenshot` | | A PNG of the connection as the panel shows it, saved with the browser's snapshots (see [Snapshots](#snapshots)) and shown under the call. A model that is sent images gets the image, within the browser's size limits. |
+| `click` | `x`, `y`, optional `button` (`left`, `right`, `middle`) and `double` | Clicks the point. A double click is two clicks sent together. |
+| `drag` | `x`, `y`, `to_x`, `to_y`, optional `button` | Presses at one point, moves to the other in ten steps, and releases |
+| `move` | `x`, `y` | Moves the pointer without clicking |
+| `scroll` | `x`, `y`, optional `direction` and `amount` | Turns the wheel over the point, up, down, left or right, 1 to 20 notches (3 unless given) |
+| `type` | `text` | Up to 4,000 characters where the focus is. A line break is Enter and a tab is Tab. Every other character arrives as itself, whatever keyboard layout either computer has. |
+| `key` | `keys` | A key or combination: `Enter`, `Escape`, `ctrl+a`, `alt+F4`, `win+r`, `shift+Tab`. A key is sent by its place on a US keyboard, and the remote session reads it in its own layout. |
+| `wait` | `seconds` | Waits up to 10 seconds (1 unless given) |
+| `close` | | Ends the connection |
+
+Every action but `connect`, `list` and `wait` takes `connection`, an id from `list`. Without it, the action works in the connection the panel shows, or else the newest one still open. Coordinates are pixels of the view, as the screenshot shows them, from the top left.
+
+#### What asks first
+
+The `rdp` tool asks inside the tool, before each action. `rdp_connect` and `rdp_input` are rule-only keys: they name no tool of their own.
+
+| Action | Rule key | Default | Matched against | "For this session" |
+|---|---|---|---|---|
+| `connect` | `rdp_connect` | Asks | `user@computer:port`, or `computer:port` with no user named. The port is always written. | Covers that subject |
+| `click`, `drag`, `move`, `scroll`, `type`, `key` | `rdp_input` | Asks | `computer:port` | Covers every action in that desktop for the rest of the conversation |
+| `screenshot`, `list`, `wait`, `close` | none | Never asks | | |
+
+* A deny rule for `rdp_connect` also keeps the model out of a connection you opened to a computer it matches. It is checked against `user@computer:port` and against `computer:port`.
+* A deny rule for `rdp` with the match `*` keeps the model out of every remote desktop.
+* `skip_permissions` and `/permission-skip-tools` turn these questions into allows, as for the other tools. A deny still denies.
+
+```json
+"permission": {
+  "rdp_connect": [{ "match": "*prod*", "decision": "deny" }],
+  "rdp_input": [{ "match": "build-01:3389", "decision": "allow" }]
+}
+```
+
+#### Limits
+
+* The daemon has no authentication. A program running as you on this computer can call the remote desktop panel's routes as the window does. The window's own connections are reached through a loopback port with a random token, which only the localcode the window starts is given.
+* **Hold** does not stop the model's `close`, and the model can close a connection you opened. (The `ssh` and `powershell` tools refuse both.)
+* The model's input is posted to Windows' client and does not move your mouse pointer or take the keyboard focus.
+* Windows key combinations you press (**Alt+Tab**, the Windows key) act on this computer, since the panel is not full screen.
+* A server that cannot resize a session (before Windows Server 2012 R2) has its desktop scaled to the view instead. Resizing the panel resizes the remote desktop a moment later; a session that refuses a new size is asked again, and after six refusals it is scaled.
+* Characters outside the Basic Multilingual Plane (most emoji) are sent as two halves. A Windows Forms window did not receive them (measured).
+* Screenshots are refused while the desktop window is minimized: Windows draws nothing then.
+* Multiple monitors, RemoteApp and a Remote Desktop Gateway are not used.
+* `network.egress` is not applied to remote desktop connections: Windows' client dials them.
+
+### Leaving the project
+
+A file tool reaching a path outside the conversation's workspace asks a question of its own, whatever the tool's rules allow. A `deny` rule still denies.
+
+| Class | Tools | Switch that allows it without asking |
+|---|---|---|
+| Reading | `read_file`, `view_image`, `grep`, `glob`; the browser's `navigate` to a file (it asks the `read_file` question) | `read_outside` (`/read-outside`) |
+| Writing | `write_file`, `edit` | `write_outside` (`/write-outside`) |
+| Not covered | `bash`, `ssh`, `powershell` | None. Shell commands use their own permission rules. |
+
+| Answer | TUI key | Web UI button | Effect |
+|---|---|---|---|
+| Allow once | `y` | **Allow once** | This call only |
+| Deny | `n` | **Deny** | Refuses this call |
+| Allow this directory | `d` | **Allow read under &lt;dir&gt;** or **Allow write under &lt;dir&gt;** | That directory and everything under it, for the rest of this session. Nothing is written to config.json. |
+| Allow anywhere outside | `s` | **Allow read anywhere outside** or **Allow write anywhere outside** | Turns this conversation's `read_outside` or `write_outside` on, so it shows in the Permissions panel and can be turned off there. Answered on a background task's mirrored prompt, it turns the task's switch on instead, and your conversation stays as it was. |
+
+* The prompt says which project the path is outside of, and names the directory `d` would cover, before you answer.
+* The directory is the path itself when it is a directory (`grep` pointed at one), and its parent otherwise, resolved physically.
+* A boundary prompt offers no "allow for session" or "always". Upper-case `D` answers identical waiting requests: see [Answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always).
+* `permission-skip-tools` does not silence this question. Only `permission-skip-all` does. See [The four switches](#the-four-switches).
+
+| To | Do |
+|---|---|
+| Forget approved directories, keeping the switches | `/read-outside mem-clear`, `/write-outside mem-clear` |
+| Forget one directory | Its **forget** button in the Permissions panel: see [Viewing and changing permission settings](#viewing-and-changing-permission-settings-without-waiting-for-a-prompt) |
+
+<details>
+<summary>Details: tasks, restarts, how paths are compared</summary>
+
+* A background task uses the directories approved by the conversations above it.
+* Both the approvals and the forgets are in the session's log, so a restart brings back exactly what the session had: an approved directory stays approved, and a forgotten one stays forgotten.
+* The boundary compares resolved physical paths, including symlink targets.
+* A path that cannot be resolved requires confirmation.
+* A new file is judged by its closest existing ancestor.
+* A dangling symlink is evaluated at its target path.
+* The boundary does not inspect shell semantics such as `cd /etc && cat passwd`.
+* A write into `.git` is a separate question, asked even inside the project: see [Fine grained permission rules](#fine-grained-permission-rules).
+
+</details>
 
 ### Python on Windows
 
-After a failed Python command on Windows, LocalCode provides interpreter-specific diagnostics:
+On Windows, the `bash` tool answers the two common Python failures with what to do instead.
 
-| What happened | What the model is told |
-|---|---|
-| The name resolves to a Microsoft Store app-execution-alias stub, which opens the Store instead of running Python | That every spelling hits the same stub, and the `winget` line that installs a real one. The install is handed back as a command rather than run, so it goes through the ordinary permission gate. |
-| The name is not on PATH at all | That this is a common way for it to fail rather than a sign Python is missing, and where to look. |
+| What happened | When it is caught | What the model is told |
+|---|---|---|
+| `python` or `python3` resolves to a Microsoft Store app-execution-alias stub (under `\Microsoft\WindowsApps\`), which opens the Store instead of running Python | Before the command runs. The command is not run. | Python is not installed, and every spelling hits the same stub. With `winget` on the machine: the line `winget install --id Python.Python.3.14 -e --source winget --scope user --accept-package-agreements --accept-source-agreements`, to run as an ordinary command through the permission gate. Without `winget`: install through the machine's own software channel, or turn the aliases off under **Settings > Apps > Advanced app settings > App execution aliases**, and use `node` or `awk` for now. |
+| `python`, `python3`, `pip` or `pip3` is not on PATH | After the command failed | This is a common way for it to fail on Windows, not a sign that Python is missing. A `python` that is on PATH (not the stub) is named, as a machine fact and not as the project's interpreter. Otherwise, the interpreter differences below. Then a command that searches the usual install folders by absolute path (`dir /b /s ...` under `cmd.exe`, `ls -1 ...` under a POSIX shell), to run through the permission gate. |
 
-Windows interpreter differences:
+Windows interpreter facts behind these messages:
 
-* conda, miniforge and miniconda ship **no `python3.exe` at all**, only `python.exe`.
+* conda, miniforge and miniconda ship no `python3.exe` at all, only `python.exe`.
 * python.org's classic installers ship none either, and do not add themselves to PATH by default.
 * Each tool call gets a fresh shell, so `conda activate` or a venv activation does not carry over. An interpreter has to be called by absolute path.
+* The install does not reach a shell that is already running. The model is told to call `python` in a later command, not chained onto the install with `&&`.
 
-Diagnostic limits:
+| Limit | Behavior |
+|---|---|
+| Install and search commands | Suggested, never run by localcode. They go through the ordinary permission gate. |
+| Not on PATH | Checked after a failure, never as a preflight block |
+| Detection | PATH lookup, not the shell's error text, which is translated into the machine's language |
+| Only the first word of each command | The line is split at `\|`, `&&`, `\|\|`, `;` and line ends. `env python3 x.py`, `xargs python3` and `PYTHONPATH=. python3 x.py` are not covered. |
 
-* A resolved PATH interpreter is reported as a machine fact, not a verified project interpreter.
-* LocalCode suggests search or install commands but does not run them automatically.
-* Diagnostics run after failure, not as a preflight block.
-* Detection uses PATH lookup rather than localized error text.
+## Part 9. Scheduled and background work
 
-Wrapped invocations such as `env python3 x.py` and `xargs python3` are not covered.
+Prompts that run later, on a repeat, or beside the conversation without holding it.
+Scheduled and repeating tasks run only while localcode is running. Background tasks run now, each in its own session.
 
-### Attaching a local LLM
+### Scheduled tasks
 
-1. Load a model in LM Studio and start its local server, by default `http://localhost:1234/v1`.
-2. Point `providers.local.base_url` at that address.
-3. Set the profile's `model` to exactly the model name LM Studio shows.
-4. Point an `agents` entry at that profile and run with `--agent`.
-5. Images need nothing set. The model is shown a test image the first time a turn runs on it, and is sent images when it names the colour. Set `"vision": true` or `false` on the profile to overrule the test. See [Which models are sent images](#which-models-are-sent-images).
+`/schedule <when> <what to do>`, the **schedule** button, or a request to the model in your own words. localcode reads the time, echoes it back, and runs the prompt then in a new session.
 
-See [MODELS.md](MODELS.md#local-llms-over-an-openai-compatible-endpoint) for more, including remote proxies that need an API key.
+| To | Do |
+|---|---|
+| Book from the prompt box | `/schedule 30분 뒤 run the tests and report the failures` |
+| Book with separate time and task fields | **schedule** in the status strip under the prompt box (Web UI and desktop window) |
+| Ask the model to book | `내일 아침에 테스트 돌려줘`, `in 30 minutes check whether the build is still green`. The model calls the `Schedule` tool, which asks permission first |
+| See this conversation's bookings | Right panel, **Scheduled tasks**. TUI: `/show-scheduled-task` |
+| Read a run's result | Click its row |
+| Read the booking itself | Double-click its row |
+| Name a booking | **rename** on the row, or `/schedule rename <id> <name>`. An empty name clears it |
+| Remove a booking | **delete** on the row, or `/schedule cancel <id>` |
 
-LocalCode reads local-provider `reasoning_content` and `reasoning` stream fields, and reasoning a server puts at the start of the answer as `<think>…</think>`. LM Studio does the second with its "separate reasoning_content" developer setting off, and llama.cpp, older Ollama and servers without a reasoning parser do it for models whose templates use think tags. Only a block at the very start of an answer is split off; the tag written later in an answer is left as text. The split reasoning is handled like any other: shown as reasoning, never sent back to the model, and left out of compaction summaries. The TUI shows `thinking`; the Web UI displays reasoning above the answer. A Muse model's reasoning is a labelled block in both clients that folds when the answer starts (`fold_thinking`).
+![The Schedule a prompt dialog with "every day at 9am" in When, showing the Stop after, or stop on, Keep transcripts and What to do fields](img/usage-schedule.png)
 
-Separate reasoning-stream text is never returned to the model. It is not logged, and a reload removes it, except a Muse model's folded blocks, which are logged and drawn again.
+| Dialog field | Takes |
+|---|---|
+| **When** | A time phrase (table below). The line under it shows what was read, `→ 09:00 tomorrow (in 16.5 hours)`, or why it could not be read. **Enter** moves to **What to do** |
+| **Stop after**, **or stop on**, **Keep transcripts** | Shown only when **When** names a repeat. See [Repeating tasks](#repeating-tasks) |
+| **What to do** | The prompt. **Schedule it** books; the dialog closes a moment after the confirmation |
 
-A `<think>` block anywhere but the start of the answer is not separated out, and neither is a second block after the first: it arrives as content, so it is shown and kept as content. A server that sends the reasoning in its own field and leaves the block in the answer as well sends it twice; the field's copy is shown and the block is dropped.
+**Limits**
+* Runs only while localcode is running. No service is installed and the machine is not woken. A moment that passes while localcode is closed or the machine sleeps is marked `missed` and never run late.
+* 16 bookings waiting per conversation.
+* A name longer than 80 characters is cut to 80.
+* An archived conversation takes no bookings ("retrieve it first"). A booking whose moment comes while its conversation is archived is `missed`, and retrieving the conversation does not run it.
+* A scheduled run cannot book another. The `Schedule` tool and a `/schedule` line run through the `Command` tool both refuse.
+* `localcode run` has no scheduler: `/schedule` there answers `this build has no scheduler`.
+
+#### Time phrases
+
+The time is read by localcode, not by the model. Examples booked at 16:30 on Wednesday 2026-08-26:
+
+| Shape | Examples | Books |
+|---|---|---|
+| Relative | `30분 뒤`, `30분 후`, `in 45 minutes`, `in 2h`, `3일 후` | 17:00, 17:00, 17:15, 18:30 today; 16:30 Saturday |
+| Relative, in words | `in half an hour`, `in a couple of hours`, `한 시간 뒤` | 17:00, 18:30, 17:30 today |
+| Clock already past today | `오후 3시`, `at 3pm` | 15:00 tomorrow |
+| Clock still ahead today | `오후 6시 30분`, `18:00` | 18:30, 18:00 today |
+| Clock with a leading zero | `09:00`, `at 07:30`, `09시` | 09:00, 07:30, 09:00 tomorrow |
+| Bare hour (rules below) | `5시까지`, `9시에 리포트`, `9:00` | 17:00, 21:00, 21:00 today |
+| Day alone | `내일`, `tomorrow` | 09:00 tomorrow |
+| Day and part of day | `내일 아침`, `tomorrow 9am`, `내일 저녁`, `모레 점심` | 09:00, 09:00, 18:00 tomorrow; 12:00 Friday |
+| Day and bare hour | `내일 9시` | 09:00 tomorrow |
+| Part of day | `저녁`, `저녁 7시`, `tonight`, `아침`, `at noon` | 18:00, 19:00, 21:00 today; 09:00, 12:00 tomorrow |
+| Weekday | `금요일 저녁`, `friday evening` | 18:00 Friday 2026-08-28 |
+| Today's weekday | `수요일` | 09:00 Wednesday 2026-09-02 |
+| Next week | `다음주 월요일`, `next monday` | 09:00 Monday 2026-09-07 |
+| Date | `2026-09-01 14:30`, `2026-09-01` | 14:30, 09:00 on 2026-09-01 |
+| Repeat at a clock time | `every day at 09:00` | 09:00 every day, from 09:00 tomorrow |
+| Repeat at a bare hour | `매일 9시` | 21:00 every day, from 21:00 today |
+| Repeat with no time | `1시간마다` | Every hour, from 17:30 today. See [Repeating tasks](#repeating-tasks) |
+
+How a bare hour is read:
+
+| Written | Read as |
+|---|---|
+| 1 to 11 with no `오전`/`오후`, no am/pm, no part-of-day word, no leading zero and no day named: `5시`, `9시에`, `9:00` | The nearer future of the two readings. At 16:30, `5시` is 17:00 and `9시` is 21:00 today. At 04:30, `5시` is 05:00 |
+| The same with a day named: `내일 9시`, `금요일 9시` | As written: 09:00 on that day |
+| A leading zero: `09:00`, `09시`, `at 07:30` | 24-hour clock: that hour, tomorrow if it has passed today |
+| `오전`/`오후`, am/pm or a part-of-day word: `오전 9시`, `9am`, `저녁 7시` | As stated |
+| 0, 12, or 13 to 23: `12시`, `18:00` | As written, tomorrow if it has passed today |
+| A number with no `시`, colon or am/pm: `3 run the tests` | Not a time. Refused |
+
+| Part-of-day word | Hour |
+|---|---|
+| `아침`, `morning` | 09:00 |
+| `점심`, `정오`, `noon`, `lunch`, `lunchtime` | 12:00 |
+| `오후`, `afternoon` | 15:00 |
+| `저녁`, `evening` | 18:00 |
+| `밤`, `tonight`, `night` | 21:00 |
+| `새벽`, `dawn` | 05:00 |
+
+What is refused, and the answer:
+
+| Input | Answer |
+|---|---|
+| `나중에`, `이따가`, `곧`, `later`, `later today`, `soon` | `"나중에" is not a time. Say when: ...` with the examples |
+| A time with nothing after it: `30분 뒤` | `that says when but not what to do` |
+| A date already past: `2020-01-01 09:00 do it` | `2020-01-01 09:00 is in the past` |
+| `매달 1일`, `매월`, `monthly`, `each month` | Refused: repeats by the month. Suggests `매주 월요일 9시` or `every 30 days 9am` |
+| `10초마다`, `every 30 seconds` | Refused: `Use minutes or longer` |
+| Anything else, `오후 25시` included | `could not read a time from "..."` and `Try "30분 뒤", "in 2 hours", "오후 3시", "at 3pm", "내일 아침", "tomorrow 9am", or "2026-09-01 14:30".` |
+
+<details>
+<summary>Details: vocabulary, particles, confirmations</summary>
+
+* Day words: `오늘`, `today`; `내일`, `tomorrow`, `tmr`; `모레`, `내일모레`, `day after tomorrow`.
+* Next-week words before a weekday: `다음주`, `담주`, `next week`, `next`. `next` with no weekday is not a time.
+* English weekdays are read only as full names. `sun` and `mon` are ordinary words.
+* Naming today's weekday means the one a week away.
+* A day, a weekday or a date with no clock means 09:00 that day.
+* Relative units: `초`, `분`, `시간`, `일`, and `s`, `sec`, `m`, `min`, `minute`, `h`, `hr`, `hour`, `d`, `day` with plurals. `in` and `after` in front, and `뒤`, `후`, `later`, `from now` after, are optional. Seconds work for a one-off booking.
+* Counts in words: `half an hour`, `an hour`, `a couple of hours`, `half a day`, `a day`, `a week`, `반나절`, `한시간`, `한 시간`, `하루`, `이틀`, `일주일`. `a few hours` is not on the list.
+* Korean particles after the time are dropped from the prompt: `에다가`, `에다`, `쯤에`, `경에`, `까지`, `부터`, `에`, `쯤`, `경`, `께`. `내일 아침에 테스트 돌려줘` books 09:00 tomorrow with the prompt `테스트 돌려줘`. Only a whole particle counts: `내일 아침 에러 로그 확인` keeps `에러`.
+* The `/schedule` reply names the time, the prompt's first line, the id, the repeat (if any), and the workspace the run will use.
+* The model's `Schedule` tool asks permission like any tool that changes something. The prompt shows the parsed time and the whole task: see [Answering a permission prompt](#answering-a-permission-prompt-once-this-session-or-always) for how a long one is shown. `/permission-skip-tools` skips the question.
+* The dialog's preview and booking use the same parser as `/schedule`, so a phrase means the same moment in both.
+
+</details>
+
+#### What a run does
+
+| Property | Value |
+|---|---|
+| Session | A new one per run, `<conversation id>-s<N>-run<k>`. Its first line names the booking, the run number and the time |
+| Workspace | The booking conversation's, as it is when the run starts |
+| Agent | The conversation's agent at booking time |
+| Permission switches | The booking conversation's four (`/permission-skip-all`, `/permission-skip-tools`, `/read-outside`, `/write-outside`), followed live |
+| A permission request | Shown in the booking conversation; the row turns amber. Unanswered after 5 minutes, the call is refused and the model is told `no answer came within 5m0s` |
+| Activity | Counts for the booking conversation: its session light blinks while the run goes |
+
+For unattended access, set `/permission-skip-tools`, `/read-outside` and `/write-outside` in the booking conversation before the run.
+
+Who wrote the prompt decides how it runs:
+
+| Booked by | The prompt runs |
+|---|---|
+| You, with `/schedule` or the **schedule** button | As written. A leading `/` or `!` is a command, as when you type it. `/schedule in 1 hour !make test` runs the [shell escape](#shell-escape), which consults no permission rule; the `/schedule` reply says so. `!!` books the text instead |
+| The model, with the `Schedule` tool or a `/schedule` line it runs through the `Command` tool | As plain text, whatever [`/model-invocable`](#model-invocable) says. The model is told so when it books such a prompt. In the run, [`/context all`](#context) lists it as `child.input.<agent>`, trust `delegated`. `/show-scheduled-task` marks it `(booked by the model)` |
+| Nobody on record (booked before v0.175.0) | As written, a model's booking included. `/show-scheduled-task` does not mark it |
+
+To run a command later, book it yourself with `/schedule`.
+
+#### The Scheduled tasks panel
+
+Each row: the light, the time and status (`running now`, `done`, `missed`, `failed`, `suspended`), the name, the repeat line (`every day, until you delete it, 3 runs so far`), the prompt clipped to one line, the last error, and **rename** and **delete**. Waiting bookings come first, soonest first.
+
+| Light | Means |
+|---|---|
+| Blinking green | Waiting, or running |
+| Steady amber | A run waits on a permission request, or a repeat stopped itself after 3 failed runs in a row |
+| Solid green | A finished run nobody has opened: a one-off that is done, or a repeat's latest run |
+| Grey | Opened, or ended with nothing to read (`failed`, `missed`) |
+
+| Gesture | Result |
+|---|---|
+| Click a row that has run | Opens the run's transcript in the task window and marks it read. The click waits 250 ms to tell it from a double-click |
+| Click a row that has not run | Nothing opens. The tooltip says `This has not run yet.` |
+| Double-click any row | The booking details, at once. Read-only |
+| **rename** | Asks for a label. Labels are for display only; nothing looks a booking up by name |
+| **delete** | Removes the booking and its latest run's transcript |
+
+The booking details window is titled by the name, or by the prompt's first line. It lists **When**, **Status** (`(read)` once read), **Repeats** (rule, limit, runs so far, transcripts kept, and the 3-failure rule), **Agent**, the last error, and the whole prompt as markdown in a box that scrolls. **Open the run** appears once there is a run and opens it in the task window under the same title. Rename and delete stay on the row.
+
+<details>
+<summary>Details: the TUI list, cancel against delete, restarts, API routes</summary>
+
+* `/show-scheduled-task` prints one block per booking: `s1  pending  2026-09-01 09:00 (in 3.2 hours)  <name>  (booked by the model)`, then the prompt's first line, then the last error.
+* `/schedule cancel <id>` removes the booking and leaves its run transcripts. **delete** in the panel also deletes the transcript of the latest run.
+* Ids are short and belong to the conversation (`s1`, `s2`). An id is never reused, even after a cancel.
+* Bookings live on the conversation's own log, so the rows survive a reload and show in every window on the daemon. A restart rebuilds them from the log and arms the ones still in the future.
+* A run that was going when localcode stopped is marked `failed` with `localcode stopped while this was running`.
+* During an update handover the old daemon fires nothing. The new daemon rebuilds the bookings and arms them; a moment that passed in between is `missed` with `localcode was being updated at <time>`.
+* Each run's result is unread until opened, so a repeat's later run turns its row solid green again.
+* The panel's lights blink whatever the system's reduced-motion setting.
+* Archiving refuses while a booking of the conversation is running.
+* Routes: `GET` and `POST /api/sessions/{id}/schedules` (`{"when","prompt","times","until","keep"}`), `POST /api/schedules/preview` (`{"when"}`), `POST /api/sessions/{id}/schedules/{sid}/seen`, `POST /api/sessions/{id}/schedules/{sid}/rename`, `DELETE /api/sessions/{id}/schedules/{sid}`.
+* The dialog does not close on **Escape**. With a turn running, **Escape** stops that turn. Use **Cancel**.
+
+</details>
+
+### Repeating tasks
+
+Start the time with a repeat: `매일 오전 9시`, `every day at 09:00`, `1시간마다`, `매주 월요일 저녁`, `hourly`. A time in it sets the first run; without one, the first run is one step from now. The confirmation shows the rule and the first run.
+
+Examples booked at 14:00 on Tuesday 2026-09-01:
+
+| Phrase | Repeats | First run |
+|---|---|---|
+| `every day at 09:00`, `every day at 9am`, `매일 오전 9시` | every day | 09:00 tomorrow, then 09:00 every day |
+| `매일 9시` | every day | 21:00 today, then 21:00 every day (a bare hour: write `09시` or `오전 9시` for the morning) |
+| `매주 월요일 저녁` | every week | 18:00 Monday 2026-09-07 |
+| `1시간마다`, `매시간`, `hourly` | every hour | 15:00 today |
+| `30분마다` | every 30 minutes | 14:30 today |
+| `every 2 hours` | every 2 hours | 16:00 today |
+| `2일마다` | every 2 days | 14:00 Thursday 2026-09-03 |
+| `매일`, `daily`, with no time | every day | 14:00 tomorrow |
+| `매주`, `weekly`, with no time | every week | 14:00 Tuesday 2026-09-08 |
+
+| Limit | `/schedule`, at the end of the line | Schedule dialog | `Schedule` tool | Default |
+|---|---|---|---|---|
+| Number of runs | `--times 10` or `--count 10` | **Stop after** | `times` | No limit |
+| Stop date | `--until 2026-12-01` (one word: a date or a day such as `내일`, `friday`) | **or stop on** (any time phrase, `다음주 금요일`) | `until` | No limit |
+| Run transcripts kept | `--keep 10`: `-1` keeps all, `0` keeps none | **Keep transcripts** | Not settable | 10 |
+| Failed runs in a row before it stops | Fixed | Fixed | Fixed | 3 |
+
+`/schedule 매일 오전 9시 summarize yesterday's commits --times 10 --keep 3`
+
+* With both a count and a date, whichever comes first ends the series.
+* With neither, it runs until you delete it.
+* The limits on a booking that runs once are refused.
+* A stop date not after the first run is refused.
+* Units: minutes, hours, days and weeks. Seconds and months are refused.
+
+| Event | What happens |
+|---|---|
+| 3 runs in a row fail | The repeat stops as `suspended`. The row turns steady amber and says `stopped after 3 runs in a row failed. Last error: ...`. A success in between resets the count |
+| A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
+| A run falls due while localcode is closed, the conversation is archived, or an update hands over | That run is `missed`, not run late, and the repeat ends there. Book it again |
+| More runs than `--keep` | The oldest run transcripts are deleted, with any background tasks they started. The row still records each run's outcome |
+| Daylight saving | Day and week steps keep the clock time |
+
+<details>
+<summary>Details: repeat words, run sessions</summary>
+
+* Repeat words: `매분`, `매시간`, `매일`, `매주`, `날마다`, `주마다`, `hourly`, `daily`, `weekly`, `each day`, `each week`; `<n>분마다`, `<n>시간마다`, `<n>일마다`, `<n>주마다`; `every [<n>] minute|hour|day|week` (plurals, `min`, `hr`), `repeat every ...`.
+* `--keep 0` deletes the run that has just finished too. The outcome of each run stays on the booking conversation's log.
+* `--until` reads one word. Write a longer stop time in the dialog's **or stop on** field.
+* Each run is a session of its own. Its opening line names the booking, its name, the run number, the time, the rule and the total runs.
+* The model's `Schedule` tool asks the model to pass `times` or `until` when you said one, and to ask you rather than assume when you did not.
+
+</details>
+
+### Background tasks
+
+Another agent working in its own session while the conversation goes on. The model starts one with `TaskBackground` (orchestration on), you move a waiting sub-agent there with **let go**, or a program starts one through the API. Neither client has a button that starts one.
+
+| To | TUI | Web UI and desktop window |
+|---|---|---|
+| Move the sub-agent a turn waits on to the background | **Ctrl+B** | **let go** |
+| See that tasks are running | Busy line under the prompt box: `2 background tasks (/tasks to inspect)`. With one task, what it is doing: `1 background task: grep (/tasks to inspect)` | Status line `2 background tasks`, and the right panel |
+| List every task with its status | `/tasks` | Right panel, **Background tasks** |
+| Read one | `/tasks <id>` (its output so far) | Click its row (the task window, below) |
+| Stop one | `/tasks cancel <id>` | **Stop this task** in the task window |
+| Delete one | Not available | **delete** on the row, **Delete this task**, or **delete all tasks**. See [Deleting background tasks](#deleting-background-tasks) |
+
+The TUI writes no transcript line when a task starts or ends. The Web UI writes none either; the right panel and the status line carry it.
+
+| Row field | Shows |
+|---|---|
+| Agent | The agent it runs as |
+| Id | The task id, as `/tasks <id>` takes it |
+| Status | `spawned`, `running`, `detached` (a sub-agent let go), `completed`, `failed`, `cancelled` |
+| Doing | While active: the tool it is in, or `thinking`. An orchestration run let go into the background shows its stage progress: `<stage>: 2 of 4 finished` (`<stage>, round 2: ...` on a later round) |
+| **delete** | Deletes the task and its transcript. A running task is stopped first, and asks |
+
+Orchestration stage reports (`[orchestrate: <stage> running (3 agents)]`, `[orchestrate: <stage> finished (2 kept)]`) are transcript lines in both clients, not rows, and have no session to open.
+
+**Limits**
+* `max_concurrent_tasks` background tasks run at once; default 1. A provider's own `max_concurrent_tasks` is a second limit for that endpoint. The rest wait in a queue.
+* A task follows its parent's permission switches, live.
+
+<details>
+<summary>Details: API, events, the queue</summary>
+
+```bash
+curl -X POST http://127.0.0.1:4096/api/sessions/<parent-id>/tasks \
+  -d '{"agent":"explore","prompt":"find every TODO under src/"}'
+```
+
+* `agent` and `prompt` are both required. The answer is `201` with `{"task_id": "..."}`. An archived parent is refused.
+* Other routes: `GET /api/sessions/{id}/tasks`, `DELETE /api/sessions/{id}/tasks` (all), `DELETE /api/sessions/{id}/tasks/{taskId}`, `POST /api/tasks/{taskId}/cancel`, `GET /api/tasks/{taskId}/output`.
+* The parent's stream carries `task.spawned`, `task.status` and `task.progress`, the same events a synchronous `Task` call produces. The caller does not wait.
+* A task cancelled while still queued reaches a terminal status like any other. `TaskCollect` on it returns the cancellation rather than waiting.
+* `task.progress` is broadcast, not logged: a client that was not connected does not see past progress.
+* See [Running several at once](#running-several-at-once) for `TaskBackground` and `TaskCollect`.
+
+</details>
+
+#### Watching one
+
+Click a task in the right panel to read its whole session. The window's title is one line; hover over it for the whole of a long one.
+
+| What | Shown as |
+|---|---|
+| Its replies | Markdown (headings, lists, code blocks, tables), each in a block of its own in the reading face, apart from the instructions, tool calls and status lines around it. The last reply of a completed task is marked **Result** |
+| Its instructions | The prompt it was given, muted, at the top, as markdown in the replies' face and size. A long one scrolls in its own box, at most a third of the window or 12 lines, with its scrollbar always drawn |
+| Tool calls | One line per call, folded: `✓` or `✗` and the size of the result when it ends. Click the line for the arguments and the output, and again to fold it |
+| A permission it is blocked on | `⏸ waiting for permission`, naming the tool and what it wants to do. Answer it in the session that spawned the task, where the prompt appears. The answer belongs to the task: "allow for this session" there covers the task, not your conversation |
+| Work it delegates | A line per sub-task it spawns and per status that comes back |
+| The end | The status under the window. A log that records the end of a turn also gets a finished or cancelled line, with unfinished tool calls marked |
+| Errors and compaction | A line each |
+
+| Button | Shown | Does |
+|---|---|---|
+| **Stop this task** | While it runs | Cancels it |
+| **Delete this task** | Once it has finished | Removes the child session and its row. The parent log records the deletion, so the row stays gone after a reload |
+| **Close** | Always | Closes the window |
+
+## Part 10. Updates and diagnostics
+
+Keeping localcode current, and seeing exactly what it sends a model.
+Updates install at startup by default. The debug log is off until you turn it on.
+
+### Debug log
+
+`/debug-log` records every request localcode sends a model and every response, byte for byte, one file per prompt, in the conversation's workspace. Off at every start.
+
+| Property | Value |
+|---|---|
+| Turn on or off | `/debug-log` flips it. `/debug-log on` and `/debug-log off` set it. No settings control |
+| Scope | The whole daemon. While it is on, every conversation writes its own files into its own workspace |
+| Saved | No. Off again the next time localcode starts |
+| First file | The next prompt. The prompt that turned it on is not logged |
+| Where | The conversation's workspace |
+| Name | `localcode-debug-<YYYYMMDD>-<HHMMSS.mmm>.log`, the moment the prompt was sent, e.g. `localcode-debug-20261203-141502.123.log`. A second prompt in the same millisecond gets `-2` |
+| File mode | `0600` |
+| One file per | Prompt. Sub-agents the prompt delegates to write into the same file |
+| Contains | For every HTTP call a provider makes (chat, `/v1/models`, the `/llm-doctor` probes): request line, headers, the body as sent, status, and the response as it streams. Binary bodies, such as Bedrock's event-stream frames, byte for byte and not escaped |
+| Request body cap | 32 MB (33,554,432 bytes). Past it the copy stops with a note; the request itself is unaffected |
+| Response cap | None |
+| Removed | Never, by localcode. Turning it off leaves the files. A prompt that made no model call (a slash command, a turn that failed before the first request) leaves no file |
+
+Credentials are replaced with `[redacted]`, by header name: `Authorization`, `x-api-key`, `api-key`, `x-goog-api-key`, `proxy-authorization`, `cookie`, `set-cookie`, `x-amz-security-token`, `x-amz-content-sha256`, and every header a provider's [`headers`](#provider-headers) block adds, in the request and in a response that repeats them.
+
+Everything else is in the file: the system prompt, this project's rules, the auto-memory index, every file the model read and every command it ran. Read one before sharing it.
+
+This is the layer under [`/context`](#context) and the [turn log](#the-turn-log). `/context` says what a request was going to contain; the turn log says a call happened and what it cost; this is the request.
+
+<details>
+<summary>Details: file layout, Bedrock, request bodies</summary>
+
+* Calls are numbered within the file. `==== 1 >>> POST <url>  <time>` opens a request, `==== 1 <<< 200 OK  after 1.2s` its response headers, and `==== 1 end, 3.4s` the end of its body. A failed call ends with `==== 1 <<< failed after ...`.
+* Headers are sorted by name, so two calls of the same shape can be diffed.
+* Calls that stream at the same time (a prompt that delegates) interleave. Each change of hands is marked `==== 2 (continued)`.
+* Bedrock is covered. The AWS SDK signs the request before the logging transport runs, and the transport passes on identical bytes, so the signature is unaffected.
+* Request bodies are copied as the transport sends them, so nothing is buffered and a body of unknown length is logged like any other. A retry that resends through the client's own `GetBody` is not copied a second time.
+* A file that cannot be opened in the workspace is reported in the conversation as `debug log: could not open a file in <dir>: ...`, and the prompt runs unlogged.
+
+</details>
 
 ### Checking for updates
 
-Three ways: at startup, `/update`, and the settings window.
+localcode installs a newer release at startup by default. `/update` installs one now, and Settings > **Updates** checks or installs on a click.
+
+| Question | Answer |
+|---|---|
+| When it checks | At startup, before serving, once. On `/update`. On **Check for updates**. No timer runs, and opening the tab checks nothing |
+| Where it looks | The latest GitHub release, or [`update_url`](#updating-from-somewhere-other-than-github) |
+| Turn the startup install off | `"auto_update": false` in `~/.localcode/config.json`, or in `.localcode/config.json` of the directory localcode starts in for that checkout alone. opencode's `"autoupdate": false` or `"notify"` also turns it off; the two keys disagreeing is a load error |
+| Update by hand | `/update` in the TUI or the desktop window, **Download and install** in Settings > **Updates**, or the installer from the release page |
+| Who may install | The desktop window, and a TUI's daemon listening on loopback only. A `--headless` daemon and a daemon listening beyond loopback check only, and link to the release page |
+| Not offered | Development builds that report `dev` |
+
+What each way of updating installs:
+
+| Install | At startup | `/update` | **Download and install** |
+|---|---|---|---|
+| macOS or Linux binary in a folder you can write (tarball, `~/.local/bin`) | Writes the new binary over the running one and re-executes: same terminal, process id and arguments | Writes it over and [hands the daemon over](#handing-over) | Writes it over and restarts localcode (TUI) |
+| Linux `.deb` (the binary is `/usr/bin/localcode`) | Downloads and verifies the `.deb`, prints `sudo apt install <path>` | Same | Same |
+| macOS `LocalCode.app` | Downloads the app archive and says where | Same | Same |
+| macOS or Linux binary in a folder you cannot write | Downloads the tarball and says to unpack it over the installed copy | Same | Same |
+| Windows zip, in a folder you can write | Installs from the zip (the running `.exe` is renamed `.old`) and starts it beside the starting process | Same, as a handoff | amd64: stages the MSI. arm64: installs from the zip |
+| Windows MSI, under Program Files | Stages the new binary in `%LocalAppData%\localcode\bin` and runs from there | Same | Stages the MSI and a helper. The installer runs when localcode exits |
+| Desktop window, `localcode-gui.exe` | Stages the new binary; the window hands its daemon to it and keeps its own shell | Same | Stages the MSI. The installer runs when the window closes, and the window opens again after it |
 
 #### At startup
 
-localcode installs a newer release before it starts serving, and comes back on it. On by default; `"auto_update": false` in config.json turns it off, and a project's own config.json can turn it off for that checkout alone.
+On by default. Runs before anything is served, so no turn or task can be interrupted; it is the only time localcode replaces itself without being asked.
 
-Startup is where this belongs because of what an update costs rather than what it gains. Replacing the binary means `exec`, and `exec` ends every turn in flight and every background task with it. At startup there are none: nothing is being said to a model, no shell command is running, and the conversations it would interrupt have not been opened yet. So the update that would be rude at any other moment is free here, which is why it is the only place localcode replaces itself without being asked.
+| Property | Value |
+|---|---|
+| Time budget | 4 seconds for the whole check: Windows proxy lookup, API request and github.com fallback together. No route to GitHub costs a pause, not a hang |
+| On failure | localcode starts on the build it has. No release, no network, a refused write and a checksum mismatch all end this way. A release with no asset for this platform counts as nothing newer. |
+| Printed | `Updated to localcode <version> before starting.` on success. `update check: <reason>` for any failure other than "nothing newer" (which includes a release with no asset for this platform) |
+| Skipped | A version listed in `did-not-start` (see [When the new version does not start](#when-the-new-version-does-not-start)). It says so |
 
-It cannot fail into not starting. No release, no network, no asset for this platform, a refused write, a download that did not match its checksum: each one ends with localcode starting normally on the build it already had. The check is given four seconds, so a machine with no route to GitHub costs a pause and not a hang. A failure that is not simply "nothing to install" is printed, because somebody who turned this on is owed the reason it did nothing.
+<details>
+<summary>Details: the startup update on Windows and in the desktop window</summary>
 
-On Windows the same thing happens by a different route, because a Windows process cannot exec into a new image. The new version is installed the way a handoff installs it — from the zip, no elevation — and started beside the starting process on the listener that process already holds, before anything is served. The starting process then runs the TUI, holds the console (headless), or fronts the desktop window against it, which is exactly the state a `/update` handoff leaves things in, arrived at from the start. The daemon is the new version from the first message; what stays old is the starting process's own code — the TUI, or the window shell.
+* A Windows process cannot exec into a new image. The new version is installed from the zip, with no elevation, and started beside the starting process on the listener that process already holds, before anything is served.
+* The starting process then runs the TUI, holds the console (`--headless`), or fronts the desktop window against it: the state a `/update` handoff leaves, reached from the start. The daemon is the new version from the first message. The starting process's own code (the TUI, or the window shell) stays old until the next start.
 
 | Install | Where the new binary goes | What the next start runs |
 |---|---|---|
-| Portable (the zip, in a folder you can write) | Over the running one, which is moved aside as `.old` | The new binary directly |
-| Under Program Files (the MSI) | Staged in `%LocalAppData%\localcode\bin`, since Program Files needs elevation to write | The installed binary starts, finds the staged copy newer than itself, and hands off to it without asking the network again |
-| The desktop window (`localcode-gui.exe`), wherever it sits | Staged, whatever the folder's permissions allow | The window starts, hands the daemon behind it to the staged copy, and keeps its own shell |
+| Portable (the zip, in a folder you can write) | Over the running one, which is renamed `.old` | The new binary directly |
+| Under Program Files (the MSI) | Staged in `%LocalAppData%\localcode\bin`, since Program Files needs elevation | The installed binary finds the staged copy newer than itself and hands off to it without asking the network again |
+| Desktop window (`localcode-gui.exe`), wherever it sits | Staged, whatever the folder's permissions | The window starts, hands its daemon to the staged copy, and keeps its own shell |
 
-The window is never written over, and a folder it could write to does not change that. The zip holds the console `localcode.exe` and only ever that, so under the window's name it leaves a file that opens no window: it reports the new version correctly and starts the terminal interface instead, every time, until the MSI puts the real one back. A build named `localcode-gui` that has no window in it now says so on its first line rather than quietly becoming the terminal interface.
+* The window binary is never written over. The zip holds only the console `localcode.exe`, which under the window's name would open no window. A `localcode-gui` build with no window in it says so on its first line.
+* The copy under Program Files and the window shell are brought up to date by the settings window's install button. It downloads the MSI and stages a helper; the helper runs the installer after localcode exits. Staging asks for nothing. The UAC prompt is msiexec's, when the helper runs it. Nothing runs `msiexec` unasked.
+* The desktop window updates at startup on every platform it runs on, by the same handoff.
 
-The Program Files copy, and the window shell, are brought up to date by the settings window's install button. It downloads the MSI and stages a helper. The helper runs the installer after localcode exits. Staging asks for nothing. The UAC prompt is msiexec's, when the helper runs it. Nothing runs `msiexec` unasked.
+</details>
 
 #### `/update`
 
-The same install, on demand, from the prompt box in either client. In the terminal and in the desktop window it hands the daemon over (next section), so whatever is running finishes on the old daemon and nothing is refused. A `--headless` daemon, and any daemon that listens beyond loopback, refuses `/update` and names where to get the release. Each still installs at startup unless `auto_update` is false. See the [command table](#part-4-commands-and-screen-controls).
+Installs the newest release now, from the prompt box in the TUI or the desktop window, and [hands the daemon over](#handing-over): work in flight finishes on the old daemon, and nothing is refused for it.
+
+| Situation | `/update` |
+|---|---|
+| Already the latest | `localcode <version> is already the latest release.` |
+| TUI or desktop window on loopback | Downloads, verifies, installs, hands over. The TUI shows `[localcode <version> took over this address; the next message goes to it]` |
+| SSH connections or PowerShell terminals open | Refuses once and names them. `/update` again within two minutes proceeds. With SSH restore on, the SSH connections reopen afterwards in their directories as new shells |
+| `--headless`, or a daemon listening beyond loopback | Refused, naming where to get the release. It still installs at startup unless `auto_update` is false |
+| Windows | Installs from the zip, never the MSI |
+| Linux `.deb`, macOS `LocalCode.app` | Downloads and says the next step |
+| A download with no published checksum | Installs, and says it could not be checked |
+| An http `update_url` | Installs, and says the source was not authenticated |
+
+See the [command table](#part-4-commands-and-screen-controls).
 
 #### Handing over
 
-`/update` in the terminal replaces the daemon without replacing the process you are looking at.
+The new daemon takes the listening socket; the old one finishes its turns and tasks, then retires. The screen does not clear.
 
-The TUI is an HTTP client even when it shares a process with the daemon: it dials the loopback address like the browser does. So the daemon under it can be swapped the way a web server is upgraded without dropping connections:
+```mermaid
+flowchart TD
+  A["/update: download, verify, write new binary"] --> B["Old binary kept as .previous or .old"]
+  B --> C["Start new binary on the same socket"]
+  C --> D{"Serving within 90 s?"}
+  D -- no --> E["Put old binary back, record did-not-start"]
+  E --> F["Old daemon keeps serving, says the update was undone"]
+  D -- yes --> G["Old daemon stops accepting, sends daemon.replaced"]
+  G --> H["Old daemon finishes turns and tasks, up to 30 min"]
+  H --> I["Streams end, clients reconnect to the new daemon"]
+  I --> J["Old process stays as the TUI or window shell"]
+```
 
 | Step | What happens |
 |---|---|
-| 1 | The new binary is downloaded, verified and written over the old one. |
-| 2 | The old daemon starts the new binary as a child and hands it the listening socket. The child begins accepting on the same port. No moment passes with nobody on it. |
-| 3 | The old daemon stops accepting and finishes what it has: every turn in flight, every background task. Scheduled bookings are not fired here, including one booked while it finishes; the new daemon rebuilds them from the log and arms them itself. |
-| 4 | While that runs, the old daemon publishes which sessions it is still writing (`.handoff.json` in the sessions directory). The new daemon answers writes to those with the same 409 both clients already queue on, and reads them again from disk the moment they are released: the log, the model's history, the bookings and the session's "allow for this session" answers. A write that arrives while that read runs waits for it. Reads pass throughout. |
-| 5 | Every open stream gets `daemon.replaced`, then ends the way a lagging stream ends; the TUI and the browser reconnect from their last sequence number and land on the new daemon. The screen does not clear. |
-| 6 | The old process keeps running as the TUI alone. When you quit it, it asks the daemon it left behind to stop (`POST /api/daemon/shutdown`); if it crashes instead, the daemon notices the terminal's pipe closing and stops on its own. |
+| 1 | The new binary is downloaded, verified and written over the old one. The old one is kept until the new one serves |
+| 2 | The old daemon starts the new binary as a child and hands it the listening socket. The child accepts on the same port; no moment passes with nobody on it |
+| 3 | The old daemon waits up to 90 seconds for the child to serve. If it does not, the update is undone: see the next section |
+| 4 | The old daemon stops accepting. Scheduled bookings are not fired from here on, including one booked while it finishes; the new daemon rebuilds them from the log and arms them |
+| 5 | Every open stream gets `daemon.replaced`. The old daemon finishes every turn in flight and every background task, for up to 30 minutes. Work still running then is stopped |
+| 6 | Meanwhile the old daemon lists the sessions it still writes in `.handoff.json` in the sessions directory. The new daemon answers writes to those with the 409 both clients already queue on, and reads each session again from disk once released: the log, the model's history, the bookings and the "allow for this session" answers. A write that arrives during that read waits for it. Reads pass throughout |
+| 7 | SSH terminals and browser tabs go to the new daemon. The streams end, and the TUI and the browser reconnect from their last sequence number onto the new daemon |
+| 8 | The old process stays as the TUI alone. Quitting it sends `POST /api/daemon/shutdown` to the daemon it left behind. If it crashes, that daemon sees the terminal's pipe close and stops on its own |
 
-What stays old until you next start localcode is the TUI's own code. It is a thin client; the daemon is what the update is for.
+What stays old until the next start is the TUI's own code, a thin client.
 
-Two daemons never write one session at the same time: that is what step 4 is for, and it is why the manifest names a process id — a manifest left by a daemon that died mid-drain is ignored and removed.
+<details>
+<summary>Details: one writer per session, Windows, the desktop window</summary>
 
-On Windows too, with two differences that follow from the platform. A socket crosses to the new process as an inherited handle rather than a descriptor number, which the Go runtime has supported since its `net` package's file support became "unix or windows". And a running `.exe` cannot be written over, but it can be renamed: a portable install (the zip) moves the running binary aside and puts the new one under its name — the console one, and only over the console one, since the archive has no window build in it to put under `localcode-gui.exe`. An install under Program Files cannot be written by this user without elevation, and a handoff must not wait on a dialog, so the new binary is staged under the user's own cache directory (`%LocalAppData%\localcode\bin`) and the successor runs from there; the copy under Program Files stays as it was until the settings window's install button, which runs the MSI, brings it up to date. `/update` on Windows always installs from the zip, for this reason.
+* Two daemons never write one session at the same time. The manifest names the old daemon's process id, so a manifest left by a daemon that died mid-drain is ignored and removed.
+* The reply to `/update` counts the conversations still working: they are the last to move.
+* Windows: the socket crosses to the new process as an inherited handle rather than a descriptor number. A running `.exe` cannot be written over but can be renamed, so a portable install moves the running binary aside and puts the new console one under its name. An install under Program Files cannot be written without elevation, and a handoff must not wait on a dialog, so the new binary is staged in `%LocalAppData%\localcode\bin` and runs from there. The Program Files copy stays as it was until the settings window's install button runs the MSI.
+* Windows cannot bring a console program back into the terminal it started from after a restart. A handoff restarts nothing, so the terminal keeps running through `/update`.
+* The desktop window owns the loopback listener its page uses and never gives it up. The new version gets a listener of its own, and the window serves a proxy onto it; the two routes that open native dialogs stay in the window's process. On `/update` the new daemon comes up, the old one finishes and retires, the window switches to the proxy, and the page reloads onto the new version's interface. The window stays open throughout. The page first shows `localcode <version> took over this address; loading its interface.`
+* The daemon behind the window watches the same pipe the terminal's does, so closing the window ends it.
+* The settings window's install button is the one path that closes the window: the helper waits for localcode to exit, runs the installer, and opens LocalCode again when it has finished. In a terminal the installer starts when localcode exits, and you have to quit it.
+
+</details>
 
 #### When the new version does not start
 
-An update is undone when its new version does not start serving within 90 seconds of being started. That is checked wherever something waits for the new version: `/update` in the terminal and in the desktop window, the startup update on Windows, and the desktop window's startup update everywhere.
+An update is undone when the new version does not start serving within 90 seconds. The old version keeps running, and the next start skips that version.
 
-* The binary the update replaced is put back under its name, and checked by asking its version. A first copy staged under `%LocalAppData%\localcode\bin` is removed instead, and the installed copy runs.
-* After `/update` the old daemon goes on serving, and says the update was undone. At startup on Windows the start ends with that message, and the next start runs the old version. The desktop window comes up on the old version.
-* A version undone this way is listed in `did-not-start` in localcode's cache directory: `~/.cache/localcode` on Linux, `~/Library/Caches/localcode` on macOS, `%LocalAppData%\localcode` on Windows. The startup update passes it over and says so. `/update` installs it anyway. A newer release is installed as usual. Delete the file to have the startup update try that version again.
-* Until the new version is serving, the binary it replaced is kept: as `localcode.previous` beside it on macOS and Linux (a hard link, or a copy where the file system has none), and under its `.old` name on Windows. On macOS and Linux it goes once the new version serves. On Windows the `.old` copy goes at the next update.
+| Property | Value |
+|---|---|
+| Checked by | `/update` in the TUI and the desktop window, the startup update on Windows, and the desktop window's startup update everywhere |
+| Undo | The binary the update replaced is put back under its name and checked by running it. A first copy staged in `%LocalAppData%\localcode\bin` is removed instead, and the installed copy runs |
+| After `/update` | The old daemon goes on serving and says the update was undone |
+| At startup on Windows | The start ends with that message. The next start runs the old version |
+| Desktop window | Comes up on the old version |
+| Record | The version is added to `did-not-start` in localcode's cache directory (the last 10 are kept). The startup update passes it over and says so. `/update` installs it anyway. A newer release installs as usual. Delete the file to have the startup update try that version again |
+| The new version's output | Copied to `handoff-<pid>.log` in the cache directory, named for the process that started it. The error quotes its last 1,200 bytes |
+| Old binary kept until the new one serves | macOS and Linux: `localcode.previous` beside it (a hard link, or a copy where the file system has none), removed once the new version serves. Windows: the `.old` name (or `.old.1` to `.old.9`), removed at the next start once nothing holds it |
+
+Cache directory: `~/.cache/localcode` on Linux (`$XDG_CACHE_HOME/localcode` when set), `~/Library/Caches/localcode` on macOS, `%LocalAppData%\localcode` on Windows.
 
 Not undone:
-
 * The startup update in the terminal and headless on macOS and Linux. It execs into the new version, so nothing is left to see it fail.
-* The settings window's install button, and a `/update` that restarts rather than handing over.
+* The settings window's install button.
 * A new version that fails after it began serving.
-
-What Windows still cannot do is bring a console program back into the terminal it was started from after a restart. That is exactly why a handoff, where nothing restarts, is worth more there than anywhere: the terminal keeps running through `/update`.
-
-The desktop window hands over too, one step indirect. The window owns the loopback listener its page is connected to and never gives it up, so the new version gets a listener of its own and the window serves a proxy onto it; the two routes that open native dialogs stay in the window's process. At startup that is how a staged update runs from the first message. On `/update` the same thing happens mid-session: the new daemon comes up, the old one finishes what it has and retires, the window switches to the proxy, and the page reloads onto the new version's interface. The window stays open throughout. The daemon behind the window watches the same pipe the terminal's does, so closing the window ends it.
-
-The settings window's install button is the one path that closes the window. It stages the MSI and a helper, and the helper waits for localcode to exit before it runs the installer. The installer starts when the window closes. LocalCode opens again when the installer has finished. In a terminal the installer starts when localcode exits, and the person has to quit it. A failed install shows no message box where the window comes back: the helper relaunches the window at once, and the next localcode window or terminal to open says the failure once, at the end of the conversation it opens, with the version, the exit code and its meaning, and the log path. A message box appears only where nothing else can say it: a terminal parent, or no window binary left to come back to. A recorded install is reported on the panel with the installer exit code and the log path while its version is newer than the running version. Once the running version catches up, the record says nothing and is cleared.
 
 #### The settings window
 
 The **Updates** tab checks or installs only when a button is clicked.
 
 | Button | What it does |
-| --- | --- |
-| Check for updates | Compares the current build with the latest GitHub release or configured `update_url`. See [Custom update sources](#updating-from-somewhere-other-than-github). |
-| Download and install | Downloads, verifies, and installs a supported update. Shown only for a newer version that this daemon can install. See [Platform behavior](#what-installing-does-per-platform). |
+|---|---|
+| **Check for updates** | Compares this build with the latest GitHub release or `update_url`. Names the source when it is not the public releases page, and marks an http source unverified on every check |
+| **Download and install** | Shown only for a newer version this daemon can install. Downloads, verifies and installs: see the table under [Checking for updates](#checking-for-updates) and [What installing does, per platform](#what-installing-does-per-platform) |
 
-No update check runs on a timer, and opening the panel checks nothing. The startup check above is the one that happens without a click, and it happens once, at startup.
+* A daemon that may not install answers the check with the release page, and the button with `this localcode cannot install updates for you; download it from <source>`.
+* With SSH connections or PowerShell terminals open, the first click is refused and names them; another click (or `/update`) within two minutes proceeds.
+* A recorded MSI install is shown on the tab with the version, the installer's exit code and its meaning, and the log path, while its version is newer than the running one. Once the running version catches up, the record is cleared.
 
 #### What installing does, per platform
 
-Update behavior depends on the install format:
-
 | Install shape | What happens | Comes back on its own |
 |---|---|---|
-| A binary somewhere you can write (`~/.local/bin`, and the same on macOS and Linux tarballs) | localcode writes the new binary over the running one | Yes, in the terminal. It re-executes itself, so the same terminal, the same process id and the same arguments come back. |
-| Windows `.msi` | A helper runs the installer at basic UI after the localcode that asked exits, with a full log beside the MSI. The asking process holds nothing by then. Another localcode still open, a second window or a terminal, still holds its files, and the installer's own files-in-use dialog names what is open | The window opens again when the installer has finished. A terminal never comes back: quit localcode to run the installer, then start it again. |
-| Windows `.zip`, macOS `.app`, Linux `.deb` | Downloaded, with what to do next | No. |
+| A binary in a folder you can write (`~/.local/bin`, the macOS and Linux tarballs) | The new binary is unpacked beside the running one, checked by running it, and renamed into place | Yes, in the terminal: it re-executes, so the same terminal, process id and arguments come back. Browser clients reconnect |
+| Windows `.msi` | A helper runs `msiexec /i <msi> /qb /l*v <log>` after the localcode that asked exits | The window opens again when the installer has finished. A terminal never comes back: quit localcode to run the installer, then start it again |
+| macOS `LocalCode.app`, Linux `.deb`, or a binary or Windows `.zip` copy in a folder you cannot write | Downloaded and verified, with the next step to take | No |
 
-A Windows MSI update never brings back a terminal. Quit localcode to run the installer. Start it again after installation. The desktop window opens again on its own. A failed install shows no message box on the window path: the next window or terminal to open says it once, at the end of the conversation it opens. The box stays only for a terminal parent or a missing window binary.
+What is downloaded:
 
-An older MSI installs over a newer one. Windows Installer would otherwise refuse with "a newer version is already installed", which only ever sent people to Add/Remove Programs first — the same outcome with an extra step. The permission lives in the package being installed, so it holds for every version from 0.133.0 on: any of those can be installed over anything newer, and nothing before 0.133.0 can be.
+| Platform | Asset |
+|---|---|
+| Windows amd64 | `localcode-x.y.z-windows-amd64.msi`, which upgrades in place |
+| Windows arm64 | `localcode-x.y.z-windows-arm64.zip` (no installer; where it cannot replace itself, the panel says where the file is) |
+| macOS, from `LocalCode.app` | `LocalCode-x.y.z-darwin-universal-app.tar.gz` |
+| macOS, command line | `localcode-x.y.z-darwin-universal.tar.gz` |
+| Linux, installed from the `.deb` (`/usr/bin/localcode`) | `localcode-x.y.z-linux-<arch>.deb`, with the `sudo apt install <path>` line to run |
+| Linux, under your home directory (`~/.local/bin`, or any tarball copy) | `localcode-x.y.z-linux-<arch>.tar.gz`, installed for you. See [the Linux user install](INSTALL.md#install-on-linux) |
 
-The MSI uses basic UI with a full log beside it. The helper runs the installer after the localcode that asked exits, so that process holds nothing when it runs. Another localcode still open holds its files still, and the installer's own files-in-use dialog names what is open. Full UI requires a package-authored dialog that this package does not contain.
+* Downloads go to `updates` in localcode's cache directory (`%LocalAppData%\localcode\updates` on Windows).
+* A download is refused when its first bytes are not the container its name promises, or its checksum or expected size does not match.
+* LocalCode does not ask for a password or run a package manager.
+* A daemon reached over the network is not restarted for you.
+
+<details>
+<summary>Details: the Windows MSI</summary>
+
+* The MSI runs at basic UI with a full log beside it. Full UI needs a dialog the package does not contain.
+* The asking process holds nothing when the installer runs. Another localcode still open (a second window, or a terminal) still holds its files, and the installer's own files-in-use dialog names what is open.
+* A failed install shows no message box where the window comes back: the helper relaunches the window at once. The next localcode window or terminal to open says the failure once, at the end of the conversation it opens, with the version, the exit code and its meaning, and the log path.
+* A message box appears only where nothing else can say it: a terminal parent, or no window binary left to come back to.
+* An older MSI installs over a newer one, for every package from 0.133.0 on. Windows Installer would otherwise refuse with "a newer version is already installed". Nothing before 0.133.0 can be installed over something newer.
+
+</details>
 
 #### Proxies and networks that block GitHub
 
-The update check and the download use the proxy a browser on the same Windows machine uses. When api.github.com gets no answer at all, the check reads the release from github.com instead. When both fail, the message says how the request was sent and what usually fixes it.
+The update check and download use the proxy a browser on the same Windows machine uses. When api.github.com gets no answer at all, the check reads the release from github.com instead. When both fail, the message says how the request was sent and what usually fixes it.
 
-**Which proxy.** The first source that names one decides:
+The first source that names a proxy decides:
 
 | Order | Source | How it is read |
 |---|---|---|
-| 1 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, either case | As Go reads them. A variable for the request's scheme decides that request, `NO_PROXY` included. `NO_PROXY` on its own names exceptions to nothing and does not stop the Windows settings. |
-| 2 | Windows: the proxy script in Internet Options | "Automatically detect settings" (WPAD) and "Use automatic configuration script". Windows runs the script through WinHTTP, so a script written for browsers gives the browser's answer. |
-| 3 | Windows: the fixed proxy in Internet Options | "Use a proxy server", per protocol or for all, with its exceptions and "Bypass proxy server for local addresses". Used when no script answered. |
+| 1 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, either case | As Go reads them. A variable for the request's scheme decides that request, `NO_PROXY` included. `NO_PROXY` alone names exceptions to nothing and does not stop the Windows settings |
+| 2 | Windows: the proxy script in Internet Options | "Automatically detect settings" (WPAD) and "Use automatic configuration script", run through WinHTTP, so a script written for browsers gives the browser's answer |
+| 3 | Windows: the fixed proxy in Internet Options | "Use a proxy server", per protocol or for all, with its exceptions and "Bypass proxy server for local addresses". Used when no script answered |
 | 4 | A direct connection | |
 
-* Loopback addresses never go through a proxy.
-* A Windows lookup is given 5 seconds. A request that waits longer goes direct and says so. Until that lookup answers, later requests to the same host go direct at once, and no second lookup is started. Each answer is kept for 5 minutes per host.
-* A proxy script's answer is final, as in a browser. An answer of `DIRECT`, or one that names only a SOCKS version 4 proxy, sends the request direct, and the fixed proxy is not used.
-* A bypass list entry that is an IP address matches that address in any written form. `[2001:db8::1]`, `2001:db8::1` and `2001:0db8:0:0:0:0:0:1` all match `https://[2001:db8::1]/`.
-* macOS and Linux read the environment only. The macOS system proxy settings are not read.
-* SOCKS version 4 entries are skipped, because Go supports SOCKS5 only. A script's `SOCKS5` answer is used.
-* A proxy that answers 407 is signed in to only with a user name and password in `HTTPS_PROXY`, as in `http://user:password@proxy.example.com:8080`. Windows integrated sign-in (NTLM, Kerberos) is not supported.
-* The machine's WinHTTP proxy (`netsh winhttp`) is not read. Browsers do not read it either.
-* `update_url` requests use the same rule. An internal mirror listed in the proxy exceptions, or answered `DIRECT` by the script, is reached directly.
-* With `network.egress` enforced, a proxied request is checked against its destination and against the proxy's host. Add both to `network.egress.allow`.
-* Model provider requests read the environment only.
-
-**Certificates.** A proxy that inspects TLS presents its own certificate. On Windows and macOS, localcode verifies certificates with the operating system's store, so a root certificate installed there for the browser is trusted. On Linux, Go reads the system bundle, and `SSL_CERT_FILE` or `SSL_CERT_DIR` when set.
-
-**The github.com fallback.** Tried only when the request to api.github.com gets no HTTP answer: refused, reset, no answer within 30 seconds, a name that did not resolve, a failed TLS handshake, or a proxy that did not carry it. An HTTP status, a rate limit included, is reported as it is. A request refused by `network.egress` is not retried. A check that runs out of its caller's time is reported as that, with no network advice, and github.com is not asked.
-
-| Step | Request | What is read |
-|---|---|---|
-| 1 | `GET https://github.com/<repo>/releases/latest` | The redirect's `Location`, which must be `/<repo>/releases/tag/<tag>` on github.com itself. Any other `Location` is refused. The redirect is not followed. |
-| 2 | `GET https://github.com/<repo>/releases/expanded_assets/<tag>` | Each `https://github.com/<repo>/releases/download/<tag>/<name>` link, and the `sha256:` digest printed after it and before the next link |
-
-* A download from the fallback is checked as one from the API is: the SHA-256 must match, and the first bytes must be the container the name promises. The page gives no exact size. The SHA-256 already fixes it.
-* A file the page shows no SHA-256 for is not installed. The check still reports the newer version and its release page, and says why it will not install it. At startup the same sentence is printed.
-* The API path is unchanged: a release published before GitHub recorded digests is still installed, checked by size, and reported as unverified.
-* A download stops reading one byte past the size the API gives, and is refused there. A file with no size, from the page or from `update_url`, is refused past 1 GiB. The largest release file, the Windows MSI, was 17 MB in v0.163.0.
-* Release notes are not read from the page.
-* The startup check's four seconds cover the Windows proxy lookup, the API request and the fallback together.
+| Not supported | Instead |
+|---|---|
+| macOS system proxy settings | `HTTPS_PROXY`. macOS and Linux read the environment only |
+| Windows integrated sign-in to a proxy (NTLM, Kerberos) | A user name and password in `HTTPS_PROXY`: `http://user:password@proxy.example.com:8080` |
+| SOCKS version 4 | SOCKS5. A script's `SOCKS5` answer is used |
+| The machine's WinHTTP proxy (`netsh winhttp`) | Browsers do not read it either |
 
 **When the check fails.** The message is Go's error, then `Tried ...` naming how the request was sent, then the likely cause:
 
 | The message says | Meaning | What to do |
 |---|---|---|
-| `Tried with no proxy (...)` and `did not let a direct connection to api.github.com through` | No proxy was found, and the network refused the direct connection. The parentheses say why no proxy applied. | Put the proxy the browser uses in `HTTPS_PROXY` or the Windows proxy settings, or set `update_url` |
-| `Tried through proxy proxy.example.com:8080 (from ...)` and `The proxy did not carry the connection` | A proxy was used, and it refused or dropped the connection | Check that it is the proxy the browser uses. `HTTPS_PROXY` overrides the Windows settings. |
+| `Tried with no proxy (...)` and `did not let a direct connection to api.github.com through` | No proxy was found, and the network refused the direct connection. The parentheses say why no proxy applied | Put the proxy the browser uses in `HTTPS_PROXY` or the Windows proxy settings, or set `update_url` |
+| `Tried through proxy proxy.example.com:8080 (from ...)` and `The proxy did not carry the connection` | A proxy was used, and it refused or dropped the connection | Check that it is the proxy the browser uses. `HTTPS_PROXY` overrides the Windows settings |
 | `The proxy asked for a sign-in` | The proxy answered 407 | Put a user name and password in `HTTPS_PROXY`, or set `update_url` |
 | `is not one this machine trusts` | `x509: certificate signed by unknown authority`, usually a proxy that inspects TLS | Install the proxy's root certificate in the system store |
 | `Reading the release from github.com instead failed too` | github.com could not be read either | As for the first failure |
-| `HTTPS_PROXY is not a proxy address localcode can read` | The variable is set to something that is not a URL with a host. The request is not sent, and github.com is not asked. | Write it as `http://host:port`, or unset it |
+| `HTTPS_PROXY is not a proxy address localcode can read` | The variable is not a URL with a host. Nothing is sent, and github.com is not asked | Write it as `http://host:port`, or unset it |
 
-The proxy is named by host and port only. A proxy variable is named, and its value is never printed. Credentials in a proxy URL or in a proxy script's answer are never printed.
+The proxy is named by host and port only. A proxy variable is named and its value never printed. Credentials in a proxy URL or a proxy script's answer are never printed.
+
+<details>
+<summary>Details: proxy rules, certificates, the github.com fallback</summary>
+
+**Proxy rules**
+* Loopback addresses never go through a proxy.
+* A Windows lookup is given 5 seconds. A request that waits longer goes direct and says so. Until that lookup answers, later requests to the same host go direct at once, and no second lookup starts. Each answer is kept for 5 minutes per host.
+* A proxy script's answer is final, as in a browser. `DIRECT`, or an answer naming only a SOCKS version 4 proxy, sends the request direct, and the fixed proxy is not used.
+* A bypass entry that is an IP address matches it in any written form: `[2001:db8::1]`, `2001:db8::1` and `2001:0db8:0:0:0:0:0:1` all match `https://[2001:db8::1]/`.
+* `update_url` requests follow the same rules. An internal mirror listed in the exceptions, or answered `DIRECT` by the script, is reached directly.
+* With `network.egress` enforced, a proxied request is checked against its destination and against the proxy's host. Add both to `network.egress.allow`. See [Where localcode may connect](#where-localcode-may-connect).
+* Model provider requests read the environment only.
+
+**Certificates.** On Windows and macOS, certificates are verified with the operating system's store, so a root installed there for the browser is trusted. On Linux, Go reads the system bundle, and `SSL_CERT_FILE` or `SSL_CERT_DIR` when set.
+
+**The github.com fallback.** Tried only when api.github.com gives no HTTP answer: refused, reset, nothing within 30 seconds, a name that did not resolve, a failed TLS handshake, or a proxy that did not carry it. An HTTP status, a rate limit included, is reported as it is. A request refused by `network.egress` is not retried. A check that runs out of its caller's time is reported as that, with no network advice, and github.com is not asked.
+
+| Step | Request | What is read |
+|---|---|---|
+| 1 | `GET https://github.com/<repo>/releases/latest` | The redirect's `Location`, which must be `/<repo>/releases/tag/<tag>` on github.com itself. Any other `Location` is refused. The redirect is not followed |
+| 2 | `GET https://github.com/<repo>/releases/expanded_assets/<tag>` | Each `https://github.com/<repo>/releases/download/<tag>/<name>` link, and the `sha256:` digest after it and before the next link |
+
+* A download from the fallback is checked as one from the API is: the SHA-256 must match, and the first bytes must be the container the name promises. The page gives no exact size; the SHA-256 fixes it.
+* A file the page shows no SHA-256 for is not installed. The check still reports the newer version and its release page, and says why. At startup the same sentence is printed.
+* Through the API, a release published before GitHub recorded digests is still installed, checked by size, and reported as unverified.
+* A download stops one byte past the size the API gives, and is refused there. A file with no size, from the page or from `update_url`, is refused past 1 GiB.
+* Release notes are not read from the page.
 
 **Finding the case on Windows.** In `cmd.exe`:
 
@@ -4026,24 +6458,29 @@ The proxy is named by host and port only. A proxy variable is named, and its val
 | `reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v AutoConfigURL` | The proxy script's address |
 | `netsh winhttp show proxy` | The machine's WinHTTP proxy, which localcode does not read |
 | `echo %HTTPS_PROXY%` | The environment variable |
-| `curl.exe -v https://api.github.com/` | Whether a direct connection to the API works. `curl.exe` does not read the Windows proxy settings. |
+| `curl.exe -v https://api.github.com/` | Whether a direct connection to the API works. `curl.exe` does not read the Windows proxy settings |
 | `curl.exe -v --proxy http://proxy.example.com:8080 https://api.github.com/` | Whether the API works through that proxy |
 
-Settings > Network & internet > Proxy shows "Automatically detect settings", which the registry keeps in a binary value.
+* Settings > Network & internet > Proxy shows "Automatically detect settings", which the registry keeps in a binary value.
+* Open `https://api.github.com/` in the browser that reaches github.com. JSON there means the browser's proxy carries the API, and localcode reaches it once it uses the same proxy. A failure there means the network blocks the API host for the browser too, and the github.com fallback is the path that works.
 
-Open `https://api.github.com/` in the browser that reaches github.com. JSON there means the browser's proxy carries the API, and localcode reaches it once it uses the same proxy. A failure there means the network blocks the API host for the browser too, and the github.com fallback is the path that works.
+</details>
 
 #### Updating from somewhere other than GitHub
 
-`update_url` in config.json replaces GitHub entirely: one address at which the current installers are published, side by side, named the way localcode names them. Either http or https, at any host — the address is not inspected and no name is resolved to decide it.
+`update_url` in config.json replaces GitHub: one address where the current installers are published side by side, named the way localcode names them. http or https, at any host.
 
 ```json
 { "update_url": "https://bitbucket.org/acme/localcode-builds/downloads/" }
 ```
 
-Use an internal source when GitHub is unavailable or when distributing an organization build.
-
-Versions are parsed from standard asset names, including `localcode-1.2.3-darwin-universal.tar.gz`, `localcode-1.2.3-windows-amd64.msi`, and `localcode-1.2.3-linux-amd64.deb`. Supported source formats include directory indexes, Bitbucket download listings, artifact-server JSON, and direct file URLs. When multiple versions exist, the highest version is selected.
+| Property | Value |
+|---|---|
+| Versions | Read from the asset names: `localcode-1.2.3-darwin-universal.tar.gz`, `localcode-1.2.3-windows-amd64.msi`, `localcode-1.2.3-linux-amd64.deb`. The highest version found wins |
+| Source formats | Directory indexes, Bitbucket download listings, artifact-server JSON, git's tree listing (Bitbucket Server `raw`), direct file URLs |
+| Checksum | A sibling `<filename>.sha256` in `sha256sum` format, when published. Without one, the install goes ahead with a **could not be verified** warning |
+| Source shown | The panel names the source when it is not the public releases page. The TUI's `/update` reply names it too |
+| Plain http | Allowed. Marked unverified on every check and every install offer, and in the `/update` reply |
 
 **A repository on an internal Bitbucket Server.** Point at the `raw` path of the directory holding the installers, not the `browse` path:
 
@@ -4051,62 +6488,109 @@ Versions are parsed from standard asset names, including `localcode-1.2.3-darwin
 { "update_url": "http://bitbucket.internal:7990/projects/TCAT/repos/ted-mirror/raw/LocalCode/?at=refs/heads/master" }
 ```
 
-`browse` serves the file browser, which draws its listing from JavaScript and links each name back to another page rather than to the file. Pointing `update_url` at a browse path downloads a page under an installer name, which is refused before it is renamed into place rather than handed to the installer. `raw` on a directory answers with git's own tree listing — mode, type, object id, name — which is not a page at all and is read the same way. The `at` query says which ref the directory is being read at, and it is carried onto each file, so the download asks for the same ref rather than for whatever the default branch happens to be.
+* `browse` serves a file browser drawn by JavaScript, whose links lead to other pages. A browse path downloads a page under an installer name, which is refused before it is renamed into place.
+* `raw` on a directory answers with git's own tree listing (mode, type, object id, name), which is read like an index.
+* The `at` query names the ref and is carried onto each file, so the download asks for the same ref.
 
 | Situation | What you get |
 |---|---|
-| The URL cannot be reached | `could not reach update_url <url>: ...`, naming the address |
+| The URL cannot be reached | `could not reach update_url <url>: ...` |
 | It answers 404, 403, ... | `update_url <url> answered 404 Not Found` |
 | Nothing there looks like an installer | A message saying so, with an example filename |
-| The download is a page, not an installer | Refused with the asset name, the byte count, the content type, and the first bytes, pointing at an `update_url` that names a page rather than the directory |
-| It is neither http nor https | Refused, naming the scheme |
+| The download is a page, not an installer | Refused with the asset name, the byte count, the content type and the first bytes, pointing at an `update_url` that names a page rather than the directory |
+| Neither http nor https | `update_url must be http or https (it is "<scheme>")` |
 
-Over plain http nothing authenticates the host: anyone on the path can choose which file is downloaded and run as an installer, and the `.sha256` sibling travels the same connection, so it catches a truncated or corrupted download but not a substituted one. That is stated rather than enforced — the panel marks an http source as unverified on every check and every install offer — because it is the mirror's operator who knows what their network is.
+Over plain http nothing authenticates the host. Anyone on the path can choose the file that is downloaded and run as an installer, and the `.sha256` sibling travels the same connection: it catches a truncated or corrupted download, not a substituted one. This is stated rather than enforced, because the mirror's operator knows what their network is.
 
-localcode briefly inferred this instead, accepting http only to addresses that could not be on the public internet. The inference was wrong: a closed network does not have to use the private ranges, and the deployment it was written for serves its mirror on publicly-allocated space, which no address check can tell from the internet. It refused the exact case it existed to allow.
-
-GitHub assets are checked against their published SHA-256. Other sources may provide a sibling `<filename>.sha256` in `sha256sum` format. Without a checksum, installation continues with a **could not be verified** warning.
-
-The panel names the source when it is not the public releases page, so an internal build is never reported as though it came from GitHub. An http source is additionally marked unverified on every check and every install offer, and the TUI's `/update` reply says the same where it names the source.
-
-Installation is offered for the desktop window, and for the daemon a terminal starts when it listens on loopback only. A `--headless` daemon, remote connections, and non-loopback listeners support checks only and link to the release page.
-
-**What is downloaded.** The file that matches how localcode was installed:
-
-| Platform | Asset |
-| --- | --- |
-| Windows amd64 | The `.msi`, which upgrades in place |
-| Windows arm64 | The `.zip` (no installer; the panel says where the file is) |
-| macOS, from `LocalCode.app` | `LocalCode-x.y.z-darwin-universal-app.tar.gz` |
-| macOS, command line | `localcode-x.y.z-darwin-universal.tar.gz` |
-| Linux, installed from the `.deb` (`/usr/bin/localcode`) | `localcode-x.y.z-linux-<arch>.deb`, with the `apt install` line to run |
-| Linux, installed under your home directory (`~/.local/bin`, or any tarball copy) | `localcode-x.y.z-linux-<arch>.tar.gz`, installed for you |
-
-Downloads are rejected when their first bytes are not the container the file name promises, or when their published checksum or expected size does not match. Files are stored in the user cache directory, including `%LOCALAPPDATA%\localcode\updates` on Windows.
-
-Writable standalone binaries are replaced directly. Package-managed installs require the corresponding installer or package manager.
-
-For a writable standalone binary, LocalCode unpacks the update beside the existing binary, checks its version by running it, and atomically renames it into place. This includes [the Linux user install](INSTALL.md#install-on-linux).
-
-After replacement, local Unix execution restarts through `exec`. The process ID, terminal, standard streams, and arguments are retained. Browser clients reconnect when the daemon returns.
-
-A remote daemon is not automatically restarted.
-
-Package-managed and bundle installs:
-
-* Windows MSI: stage the MSI and a helper. The helper runs `msiexec /i` with a log after localcode exits, then opens the window again. In a terminal, quit localcode to run the installer. A failed install shows no message box where the window comes back: the next window or terminal to open says it once, at the end of the conversation it opens. The box stays only for a terminal parent or a missing window binary. The panel reports a recorded install with the exit code and the log path while its version is newer than the running version, and clears it once the running version catches up.
-* Linux `.deb` or a root-owned `/usr/bin` copy: download and verify, then show `sudo apt install <path>`. LocalCode does not request a password or run the package manager.
-* macOS `LocalCode.app` and Windows ZIP: download the complete distribution and show manual instructions.
-
-The panel reports the downloaded path and required next action.
-
-Development builds reporting `dev` are not offered updates.
+GitHub assets are checked against their published SHA-256.
 
 ## Known limitations
 
-* Long sessions initially load recent events. Use **Load the whole conversation** for the full transcript.
-* If an MCP server dies, the next tool call tries once to bring it back. If that fails, later calls to that server keep failing until `/reset-mcp <server>` or `/reset-mcp`; nothing retries on its own, and the health poller does not re-dial a server it has given up on. `/reset-mcp <server>` reconnects that server alone. `/reset-mcp` reconnects every server, so it affects every conversation.
-* An MCP server's light changes when a dial ends. While a tool call reconnects a server, the light keeps its last state. During `/reset-mcp <server>` a health check can show the server disconnected until the retry's dial ends, since it has no session then.
-* There is no auth token. Anyone who can reach the `--listen` address gets the entire API, shell execution included. Expose it only over loopback plus an SSH tunnel. Requests a web page could make are refused (see [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel)), but a program on the machine is not a web page.
-* On Windows, unless [`shell`](#naming-the-shell) names a program, shell execution resolves to `sh` on PATH, then Git for Windows' `bash.exe` at its usual install paths, then `cmd /c`. Under the `cmd` fallback, bash-only syntax does not work; the bash tool tells the model so in its description. Installing Git for Windows gives the full POSIX behavior.
-* There is no desktop window on Linux. It links a native webview through CGo, which on Linux means WebKitGTK and a build per distribution; the daemon, the TUI, and the Web UI in a browser all work there. The `.deb` and the Linux tarballs carry the `localcode` binary only.
+| Limitation | Affects | Workaround |
+|---|---|---|
+| A long conversation loads its end first | Web UI, desktop window | **Load the whole conversation** at the top of the transcript |
+| A dead MCP server gets one reconnect, on the next tool call. If that fails, later calls to it keep failing; nothing retries on its own, and the health poller does not re-dial a server it has given up on | MCP tools | `/reset-mcp <server>` reconnects that server alone. `/reset-mcp` reconnects every server, for every conversation |
+| An MCP server's light changes only when a dial ends. While a tool call reconnects a server, the light keeps its last state. During `/reset-mcp <server>` a health check can show it disconnected until the dial ends | MCP panel | Wait for the dial to end |
+| No auth token. Anyone who can reach the `--listen` address gets the whole API, shell execution included. Requests a web page could make are refused, but a program on the machine is not a web page | A daemon listening beyond loopback | Listen on loopback and use an SSH tunnel: see [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel) |
+| Shell fallback on Windows. Unless [`shell`](#naming-the-shell) names a program, the bash tool uses `sh` on PATH, then Git for Windows' `bash.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LocalAppData%\Programs`, then `%ComSpec%` (`cmd` when unset) with `/c`. Under `cmd`, bash-only syntax fails; the bash tool's description tells the model so | Windows | Install Git for Windows, or set `shell` |
+| No desktop window on Linux. It would link a native webview through CGo, which on Linux means WebKitGTK and a build per distribution. The `.deb` and the Linux tarballs carry the `localcode` binary only | Linux | The Web UI in a browser, or the TUI. Both work there, as does the daemon |
+| Scheduled tasks run only while localcode runs. Nothing wakes the machine, and a missed moment is not run late | Scheduled and repeating tasks | Keep localcode running at the booked time. Book a missed repeat again |
+| No monthly repeats, and nothing more often than once a minute | Repeating tasks | A weekly rule (`매주 월요일 9시`) or a day interval (`every 30 days 9am`) |
+| A Windows MSI update never brings a terminal back | Windows, `localcode.exe` in a terminal | Quit localcode to run the installer, then start it again. `/update` hands over from the zip and keeps the terminal |
+| The update check reads no macOS system proxy, and signs in to no proxy with NTLM or Kerberos | Update check behind a proxy | `HTTPS_PROXY`, with a user name and password if the proxy asks; or `update_url` |
+| Debug log files are never removed | `/debug-log` | Delete `localcode-debug-*.log` from the workspace yourself |
+
+## Files and environment
+
+Everything localcode writes for you, and the environment variables it reads. `~` is the home directory (`%USERPROFILE%` on Windows). The cache directory is `~/Library/Caches/localcode` on macOS, `$XDG_CACHE_HOME/localcode` or `~/.cache/localcode` on Linux, and `%LOCALAPPDATA%\localcode` on Windows.
+
+### Files localcode keeps
+
+| Path | What | Kept for |
+|---|---|---|
+| `~/.localcode/config.json` | Global config. Switches and **Always allow** write to it in place, comments kept. | Until you change it |
+| `<start directory>/.localcode/config.json` | Project config, read from the directory the daemon started in | Until you change it |
+| `~/.localcode/credentials.json` | The key `localcode login anthropic` stored (mode 0600) | Until you change it |
+| `~/.localcode/sessions/<id>.jsonl`, `<id>.meta.json` | Conversations, with their schedule bookings (files 0600, directory 0700) | Until the conversation is deleted. A repeating schedule keeps its last 10 run transcripts unless told otherwise. |
+| `~/.localcode/sessions/<id>.checkpoints/` | Copies of files as they were, for `/rewind`. A file over 8 MiB is recorded, not copied. | Removed with the conversation |
+| `~/.localcode/sessions/groups.json` | Session groups and their order | Until changed |
+| `~/.localcode/uploads/<session>/<file>` | Files dropped on the prompt box (32 MB each) | Not removed, not even with the conversation. Delete by hand. |
+| `~/.localcode/memory/` | Notes about you | 60 notes of 4 KB; the archive keeps 300 copies |
+| `~/.localcode/projects/<slug>/memory/` | Notes about one project | 150 notes; a note unused for 90 days and 30 conversations moves to the archive (`memory_retire_days`) |
+| `~/.localcode/trace/localcode-YYYY-MM-DD.jsonl` | Smart Agent turn log (mode 0644) | 30 days (`trace_max_age_days`); optional size cap `trace_max_total_mb`; today's file is never removed |
+| `~/.localcode/manifests/manifests-YYYY-MM-DD.jsonl` | Prompt manifests | The same two limits, applied separately |
+| `~/.localcode/doctor/<model>.json` | `/llm-doctor` baseline and last run | One file per model |
+| `~/.localcode/mcp-pins.json` | Fingerprints of each MCP server's tools | One entry per server |
+| `~/.localcode/browser/` | The browser's profile, copied from Chrome or Edge, logins included (mode 0700) | Replaced on the next copy |
+| `~/.localcode/restore/browser/`, `restore/ssh/` | Tabs and terminals to open again after a restart | Rewritten as they change |
+| `~/.localcode/ssh/known_hosts` | Host keys accepted in the SSH panel | Until changed |
+| `~/.localcode/workflows/*.json`, `<workspace>/.localcode/workflows/` | Saved orchestration plans; the project copy wins | Until deleted |
+| `~/.localcode/window-state.json` | Desktop window: zoom, panel widths, panels per conversation, folded groups, faces and text size | Until changed |
+| `~/.localcode/window-port` | The desktop window's last port | One line |
+| `<workspace>/.localcode/snapshots/` | Browser and remote desktop snapshots (`~/.localcode/snapshots/` without a workspace) | 30 days (`snapshot_max_age_days`), swept at start and daily |
+| `<workspace>/localcode-debug-<time>.log` | `/debug-log` output | Not removed. The copy of each request body stops at 32 MB. |
+| `<workspace>/session-<last 8 characters of the id>.md` | `/export` with no path | Yours |
+| cache `updates/` | Downloaded installers, their `.sha256`, install records and MSI logs | Not pruned |
+| cache `did-not-start` | Versions that did not start here and were undone. An update at startup passes them over; `/update` still installs one. | The last 10 |
+| cache `handoff-<pid>.log` | What the new version printed while taking over from an old one | Not pruned |
+| `%LOCALAPPDATA%\localcode\gui-frame.log` | Windows desktop window diagnostics | Replaced on each launch |
+| `~/.aws/config`, `~/.aws/sso/cache/` | Written by `localcode login bedrock` | AWS's own rules |
+
+**Read, never written:** `~/.ssh/config`, `~/.ssh/known_hosts` and keys, `/etc/ssh` (`%ProgramData%\ssh` on Windows), the Chrome or Edge profile it copies from, `./.mcp.json` and `~/.claude.json` (by `localcode mcp import-claude`), skills, commands and rules (see [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from)).
+
+### Environment variables
+
+| Variable | Used for |
+|---|---|
+| Any, through `{env:NAME}` or `{env:NAME:-fallback}` in config.json | Keys, URLs, headers, model ids. `ANTHROPIC_API_KEY` is read only this way: the `anthropic` provider does not read it by itself. See [Values from the environment](#values-from-the-environment-envname). |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (either case) | Model providers, remote MCP servers and the update check. On Windows the update check also uses the system proxy. |
+| `AWS_PROFILE`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_CA_BUNDLE`, `AWS_CONFIG_FILE` | Bedrock, when the provider's `profile` or `region` is not set |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | TLS roots on Linux |
+| `XDG_CONFIG_HOME` | opencode's global directory for skills and commands; the Linux Chrome profile to copy |
+| `XDG_CACHE_HOME` | The Linux cache directory |
+| `SSH_AUTH_SOCK`, `LANG`, `LC_*`, `USER` or `USERNAME` | SSH: the agent, the locale sent to the server, the default login user |
+| `LOCALCODE_TITLEBAR=1` | Windows desktop window: the standard title bar instead of the page's own |
+| `LOCALCODE_TAKEOVER`, `LOCALCODE_MSI_HELPER`, `LOCALCODE_MSI_PARENT`, `LOCALCODE_RDP_HOST`, `LOCALCODE_DIALOG_*` | Set by localcode for its own child processes. Do not set them. |
+
+## Changes from earlier versions
+
+Behaviour that changed in a way an upgrade can notice. The full record is [CHANGELOG.md](CHANGELOG.md).
+
+| Version | Change | See |
+|---|---|---|
+| v0.189.0 | A clock with a leading zero (`09:00`, `09시`) is the 24-hour clock. Before, `every day at 09:00` booked in the afternoon ran at 21:00. | [Scheduled tasks](#scheduled-tasks) |
+| v0.189.0 | Permission keys such as `mcp__github__*` and `mcp__*` decide the MCP tools they match. Before, they were accepted and ignored. | [Fine grained permission rules](#fine-grained-permission-rules) |
+| v0.189.0 | An `auto_delegate` block with no agent starts and delegates nothing. Before, it stopped the next start. | [Auto delegation](#auto-delegation) |
+| v0.189.0 | `general-purpose` is always in the agent list, and a conversation can switch back to it. | [Switching models](#switching-models) |
+| v0.188.1 | The remote desktop panel shows the desktop in the desktop window. Before, it was black once signed in. | [Remote desktop](#remote-desktop) |
+| v0.184.0 | Find in the TUI on **Ctrl+F**. | [Finding a word in the conversation](#finding-a-word-in-the-conversation) |
+| v0.184.0 | The Web UI context bar beside the percentage. | [Context window management](#context-window-management) |
+| v0.184.0 | A `write_file` that replaced a file shows the changed lines; the session log keeps the old text for that diff. | [What the transcript shows](#what-the-transcript-shows) |
+| v0.182.0 | A change to a config.json without comments edits it in place. Before, the file was rewritten whole with its keys sorted. | [Comments: the file is JSONC](#comments-the-file-is-jsonc) |
+| v0.179.0 | A key is added to a config.json with comments. Before, the change was refused and a switch set in the settings window was off after a restart. | [Comments: the file is JSONC](#comments-the-file-is-jsonc) |
+| v0.179.0 | The desktop window keeps its settings in `~/.localcode/window-state.json`. Before, a window on a new port started at the defaults. The first start copies the old settings across. | [Settings](#settings) |
+| v0.169.3 | Rules for a subject containing `*` or `?` are written with `literal`. Older rules stay globs: review them. | [What each pattern matches](#what-each-pattern-matches) |
+| v0.169.0 | A run stopped at the 32-turn ceiling by v0.169.0 is recognised by the last line of its report. | [Resuming a run](#resuming-a-run) |
+| v0.154.0 | opencode files are read only when `include` lists them. Before, `~/.config/opencode/opencode.json`, `OPENCODE_CONFIG` and `<project>/opencode.json` were read on every start. | [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code) |
+| v0.130.0 | `update_url` accepts http at any host. Before, http only to private addresses. | [Updating from somewhere other than GitHub](#updating-from-somewhere-other-than-github) |
+| v0.117.0 | The model can change without switching agent (`/model <profile>`). | [Switching models](#switching-models) |

@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.189.0
+
+Move the translation balloon with the mouse, a user manual rewritten to be scanned, and four fixes the rewrite turned up.
+
+**Added**
+
+* Translation balloon: dragged by its title row, held inside the window, and left where it was put for that translation
+* docs/USAGE.md: a quick reference, a table of useful features, a command reference, key tables per client, annotated screenshots of the main window, the permission dialogs, the status bar, the settings tabs, the schedule dialog and the find bar, nine flow diagrams, and a table of the files and environment variables localcode uses
+
+**Changed**
+
+* docs/USAGE.md: tables and folded detail in place of prose throughout; wrong and stale statements corrected against the code
+* config.example.json: rule lists read with the last matching rule winning, `/config` switches that are not saved, the hook block contract, `xhigh`, MCP server `enabled`, `timeout` and `cwd`
+
+**Fixed**
+
+* Agent list: `general-purpose` offered, and switched back to, when config.json declares other agents and not it
+* Permission rules: an `mcp__` key with `*` or `?` decides the MCP tools it matches; it was accepted and ignored
+* Scheduling: a clock with a leading zero (`09:00`, `09시`) read as the 24-hour clock; `every day at 09:00` booked in the afternoon ran at 21:00
+* Auto delegation: a block with no agent starts and delegates nothing; "(no agent chosen)" in the panel, or `/auto-delegate on` with no block, stopped the next start
+
 ## v0.188.1
 
 The remote desktop panel shows the remote desktop. It was black in the desktop window once signed in.
