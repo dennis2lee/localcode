@@ -82,3 +82,50 @@ internal/update/msi_status.go:MSIPendingPath
 internal/update/msi_status.go:ReadMSIPending
 internal/update/msi_status.go:WriteMSIPending
 internal/update/msi_status.go:WriteMSIRecord
+
+# --- apps on this computer: pure helpers only the Windows backend calls --
+# internal/appctl/*_windows.go is the only caller. The helpers stay in
+# untagged files so their tests run on every platform; this gate builds
+# for macOS, where nothing reaches them. apps-e2e.yml and gui-windows.yml
+# run them on Windows.
+internal/appctl/keys.go:ComboRefusal
+internal/appctl/keys.go:parseCombo
+internal/appctl/keys.go:textChunks
+internal/appctl/refuse.go:AvailabilityReason
+internal/appctl/refuse.go:CleanTitle
+internal/appctl/refuse.go:HostOfURL
+internal/appctl/refuse.go:IsBrowserImage
+internal/appctl/refuse.go:IsLocalHost
+internal/appctl/refuse.go:LocalAddresses
+internal/appctl/refuse.go:RefuseReason
+internal/appctl/refuse.go:URLRefusal
+internal/appctl/refuse.go:WarnText
+internal/appctl/refuse.go:browserIP
+internal/appctl/refuse.go:ipv4Number
+internal/appctl/refuse.go:localIP
+internal/appctl/roles.go:RoleMatches
+internal/appctl/roles.go:RoleName
+internal/appctl/roles.go:collapses
+internal/appctl/roles.go:elementEntry.still
+internal/appctl/roles.go:elementIDs.clear
+internal/appctl/roles.go:elementIDs.forget
+internal/appctl/roles.go:elementIDs.get
+internal/appctl/roles.go:elementIDs.name
+internal/appctl/roles.go:newElementIDs
+internal/appctl/roles.go:repeatsParent
+internal/appctl/roles.go:runtimeKey
+internal/appctl/scale.go:Downscale
+internal/appctl/scale.go:EncodePicture
+internal/appctl/scale.go:FitPicture
+internal/appctl/scale.go:Frame.Contains
+internal/appctl/scale.go:Frame.PictureSize
+internal/appctl/scale.go:Frame.RectToPicture
+internal/appctl/scale.go:Frame.ToPicture
+internal/appctl/scale.go:Frame.ToScreen
+internal/appctl/scale.go:Frame.scale
+internal/appctl/scale.go:FrameFor
+internal/appctl/scale.go:IsBlank
+internal/appctl/token.go:ParseToken
+internal/appctl/token.go:SignToken
+internal/appctl/token.go:tokenMAC
+internal/appctl/token.go:tokenPayload
