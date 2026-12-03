@@ -945,3 +945,36 @@ func TestTheCommandToolCannotWidenWhatTheModelReaches(t *testing.T) {
 		t.Errorf("/apps off through the Command tool said %q", out)
 	}
 }
+
+// A command typed while an app action settles changes the same switches
+// the daemon's routes refuse to change then, so it is refused too; the
+// lines that take the model's reach away are not.
+func TestACommandTypedWhileAnAppActionSettlesIsRefused(t *testing.T) {
+	w := newAppsWorld(t)
+	l := w.loop
+	w.connect(t, notepadWin(1))
+	w.connect(t, notepadWin(2))
+	_, done, err := w.m.Begin(context.Background(), "s1", "a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"/permission-skip-all on", "/smart-agent", "/apps on", "!echo hi", "/apps release a2"} {
+		if out := replyTo(t, l, "s1", line); !strings.Contains(out, "answer again") {
+			t.Errorf("%s while an action is in flight said %q", line, out)
+		}
+	}
+	if l.Permissions.OnFor("s1", "skip_all") {
+		t.Error("a switch moved while an app action was in flight")
+	}
+	if out := replyTo(t, l, "s1", "/apps hold a2"); !strings.Contains(out, "held") {
+		t.Errorf("/apps hold said %q", out)
+	}
+	done()
+	if out := replyTo(t, l, "s1", "/apps list"); !strings.Contains(out, "a2") {
+		t.Errorf("/apps list said %q", out)
+	}
+	w.clk.add(appctl.ActionSettle)
+	if out := replyTo(t, l, "s1", "/permission-skip-all off"); strings.Contains(out, "answer again") {
+		t.Errorf("a command a moment later said %q", out)
+	}
+}

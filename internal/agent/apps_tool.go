@@ -117,6 +117,32 @@ func (l *Loop) AppsAvailability() (bool, string) {
 	return l.Apps.Available()
 }
 
+// appsSettlingRefusal refuses a command line, or a "!" shell line, typed
+// while an app action is in flight or within 2 seconds after it: the
+// daemon's guard against the model approving for itself (appsSettleGate)
+// covers the routes that change permissions and settings, and a command
+// in the prompt box changes the same switches. An ordinary prompt goes
+// through, and so do "/apps off", "/apps hold", "/apps disconnect" and
+// "/apps list", which take reach away. A line the Command tool runs and a
+// turn nobody is watching are not typed into a window at all.
+func (l *Loop) appsSettlingRefusal(ctx context.Context, text string) string {
+	if l.Apps == nil || inCommandRun(ctx) || Unattended(ctx) || !l.Apps.Settling() {
+		return ""
+	}
+	t := strings.TrimSpace(text)
+	if !strings.HasPrefix(t, "/") && !strings.HasPrefix(t, "!") {
+		return ""
+	}
+	if arg, ok := matchToggleCommand(t, "/apps"); ok {
+		verb, _, _ := strings.Cut(strings.ToLower(arg), " ")
+		switch verb {
+		case "off", "hold", "disconnect", "list":
+			return ""
+		}
+	}
+	return appctl.ErrSettling.Error() + ": send the command again in a moment"
+}
+
 // appsOffered reports whether this turn is offered the apps tool.
 func (l *Loop) appsOffered(ctx context.Context) bool {
 	ok, _ := l.appsOffer(ctx)

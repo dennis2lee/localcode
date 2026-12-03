@@ -134,6 +134,10 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID, agentName, text strin
 	// turn — nothing user-facing can be shadowed by a later entry. See
 	// commandRoutes.
 	if !delegated {
+		if refusal := l.appsSettlingRefusal(ctx, text); refusal != "" {
+			l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
+			return l.replyText(sessionID, refusal)
+		}
 		// An escaped message is ordinary text that happens to begin with
 		// "!"; it walks every route below as that text, so "!!/status"
 		// reaches the model rather than running anything. An unescaped

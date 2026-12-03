@@ -160,9 +160,6 @@ func (m *Manager) SetClock(now func() time.Time) {
 	m.now = now
 }
 
-// Backend is the backend the manager was made with.
-func (m *Manager) Backend() Backend { return m.backend }
-
 // SetListen records where the daemon listens: the host, and whether only
 // this computer can reach it. Apps are available only then, since any
 // other address lets another computer read the titles of this one's
