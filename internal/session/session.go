@@ -57,6 +57,18 @@ type Session struct {
 	// An archived session is never in a group; archiving clears this field.
 	Group     string    `json:"group,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// LastActiveAt is when work last happened here: a message sent, or a
+	// turn that finished or was stopped. It is the time the session
+	// list shows. The log is what says it: it is read from the log when
+	// the log is (fillLastActive) and moved by Append in memory. Append
+	// does not write the record for it: during an update two daemons
+	// write the same records, and a whole record written by the one
+	// finishing a turn put back what the other had changed since. Here
+	// on disk only as the other writes of the record leave it, which is
+	// what an archived session, whose log is read when it is opened,
+	// shows until then. Nil for a session with no work yet, which shows
+	// its CreatedAt.
+	LastActiveAt *time.Time `json:"last_active_at,omitempty"`
 	// ArchivedAt is when this conversation was put away, or nil while it
 	// is active. Archiving is not deleting: everything here is kept, the
 	// event log included, and Retrieve puts it back.
@@ -324,8 +336,42 @@ func (s *Store) loadDeferred(sessionID string) error {
 	if st, ok := s.sessions[sessionID]; ok && !st.loaded {
 		st.log, st.nextSeq = log, nextSeq
 		st.loaded = true
+		fillLastActive(st)
 	}
 	return nil
+}
+
+// LastActive is when work last happened in the session, or when it was
+// made if none has: the time a session list shows.
+func (s Session) LastActive() time.Time {
+	if s.LastActiveAt != nil {
+		return *s.LastActiveAt
+	}
+	return s.CreatedAt
+}
+
+// isWork is an event that marks work in a session: a message sent, or a
+// turn ending. What the session list's time is.
+func isWork(typ events.Type) bool {
+	switch typ {
+	case events.TypeUserMessage, events.TypeTurnDone, events.TypeTurnCancelled:
+		return true
+	}
+	return false
+}
+
+// fillLastActive sets LastActiveAt from the log, which is what says it:
+// the record's own value, if it has one, is only what some write of the
+// record happened to carry. A log with no work in it leaves the record's
+// value. Called with s.mu held, or before the session is in the store.
+func fillLastActive(st *sessionState) {
+	for i := len(st.log) - 1; i >= 0; i-- {
+		if isWork(st.log[i].Type) && !st.log[i].Timestamp.IsZero() {
+			at := st.log[i].Timestamp
+			st.meta.LastActiveAt = &at
+			return
+		}
+	}
 }
 
 // readLog reads a session's log from disk. A file that is not there is an
@@ -392,6 +438,8 @@ type Store struct {
 	groups []string
 	// warnedClosed keeps the note below to one line per store.
 	warnedClosed bool
+	// onWork is OnWork's function, nil for none.
+	onWork func(sessionID string)
 	// writeMeta persists one session's metadata, or nil for the real
 	// writeSessionMeta. Tests set it to fail on demand: making a real
 	// directory unwritable needs a non-root POSIX account and behaves
@@ -1448,6 +1496,11 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 		Data:      data,
 	}
 	st.log = append(st.log, ev)
+	work := isWork(typ)
+	if work {
+		at := ev.Timestamp
+		st.meta.LastActiveAt = &at
+	}
 
 	// Delivered while still holding the lock. The sends are
 	// non-blocking, so this cannot stall behind a slow reader, and it
@@ -1504,9 +1557,23 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 			"session %s: the log was closed while this conversation was still being written; "+
 				"events from here on are only in memory\n", sessionID)
 	}
+	onWork := s.onWork
 	s.mu.Unlock()
 
+	if work && onWork != nil {
+		onWork(sessionID)
+	}
 	return ev, nil
+}
+
+// OnWork sets what is told, after the event is in the log, when work
+// happens in a session (a message sent, a turn ended): the daemon tells
+// its clients the session's new time. Called outside the store's lock,
+// on the goroutine that appended.
+func (s *Store) OnWork(fn func(sessionID string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onWork = fn
 }
 
 // Broadcast fans an event out to a session's live subscribers without
@@ -1690,6 +1757,7 @@ func (s *Store) Reload(id string) error {
 			return err
 		}
 		fresh.loaded = true
+		fillLastActive(fresh)
 
 		s.mu.Lock()
 		if cur := s.sessions[id]; cur != before || (cur != nil && cur.nextSeq != mark) {
@@ -1906,6 +1974,7 @@ func (s *Store) readLog(st *sessionState) error {
 	if !st.loaded {
 		st.log, st.nextSeq = log, nextSeq
 		st.loaded = true
+		fillLastActive(st)
 	}
 	return nil
 }

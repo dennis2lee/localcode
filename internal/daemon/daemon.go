@@ -58,11 +58,16 @@ type Daemon struct {
 	// (restore.go). Empty keeps nothing of that kind.
 	SSHRestoreDir     string
 	BrowserRestoreDir string
-	restoreMu         sync.Mutex
-	restoreStarted    bool
-	restoreReleased   bool
-	sshKeeper         *restoreKeeper[sshterm.SavedConv]
-	browserKeeper     *restoreKeeper[browser.SavedTabs]
+	// SweepSnapshots removes the snapshots past their age (see internal/
+	// agent's snapshots.go). StartRestore runs it a minute after the
+	// daemon begins serving and once a day after. Nil runs nothing,
+	// which is every test's daemon: a sweep reads the home directory.
+	SweepSnapshots  func()
+	restoreMu       sync.Mutex
+	restoreStarted  bool
+	restoreReleased bool
+	sshKeeper       *restoreKeeper[sshterm.SavedConv]
+	browserKeeper   *restoreKeeper[browser.SavedTabs]
 	// browserPending is each conversation's tabs taken from a restart and
 	// not opened yet: they open when a window shows its browser panel.
 	browserPendingMu sync.Mutex
@@ -183,6 +188,10 @@ type Daemon struct {
 	// to cancel each one — see turns.go.
 	turns turnTracker
 
+	// workAnnounce is the announcement each session has coming for work
+	// that happened in it (workHappened), so a burst is told once.
+	workMu       sync.Mutex
+	workAnnounce map[string]bool
 	// activityMu orders session.activity announcements. See
 	// announceActivity.
 	activityMu sync.Mutex
@@ -266,6 +275,11 @@ func New(loop *agent.Loop, broker *agent.PermissionBroker, tasks *agent.TaskMana
 	if tasks != nil {
 		tasks.OnTasksChanged(d.announceActivity)
 	}
+	// And work in it, which moves the time the list shows: a message
+	// sent as well as a turn ended.
+	if loop.Store != nil {
+		loop.Store.OnWork(d.workHappened)
+	}
 	if broker != nil {
 		broker.OnAskingChanged(d.announceActivity)
 	}
@@ -342,6 +356,9 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/sessions/{id}/powershell/{term}/hold", d.on(powershellRoutes, d.handleTermHold))
 	d.mux.HandleFunc("POST /api/sessions/{id}/powershell/{term}/reconnect", d.on(powershellRoutes, d.handleTermReconnect))
 	d.mux.HandleFunc("DELETE /api/sessions/{id}/powershell/{term}", d.on(powershellRoutes, d.handleTermClose))
+	// The right-click menu's Translate, and its setting. See translate.go.
+	d.mux.HandleFunc("POST /api/translate", d.handleTranslate)
+	d.mux.HandleFunc("POST /api/settings/translate", d.handleSetTranslate)
 	// The remote desktop panel: the desktop window's connections, on
 	// Windows. See rdp.go.
 	d.mux.HandleFunc("POST /api/settings/rdp", d.handleSetRDP)
@@ -503,6 +520,8 @@ func (d *Daemon) settingsSnapshot() map[string]any {
 		"ssh_restore":          d.Loop.Config.SSHRestoreLive(),
 		"powershell":           d.Loop.Config.PowerShellLive(),
 		"rdp":                  d.Loop.Config.RDPLive(),
+		"translate_agent":      d.Loop.TranslateAgent(),
+		"translate_target":     translateTarget(d),
 		"skip_permissions":     d.Loop.Config.PermissionsSkipped(),
 		"keep_going":           d.Loop.KeepGoingEnabled(),
 		"fold_thinking":        d.Loop.FoldThinkingEnabled(),

@@ -37,6 +37,9 @@ type Options struct {
 	// request the browser makes, redirects and frames included, so a
 	// denied site is never loaded rather than refused after the fact.
 	Block func(url string) bool
+	// FileRoot is the folder a conversation works in, whose files its
+	// pages may load (see file.go). "" for none.
+	FileRoot func(conv string) string
 }
 
 // Manager owns the one browser and every conversation's tab in it.
@@ -81,6 +84,11 @@ type Manager struct {
 	// created, so a page it opens in turn finds its conversation before it
 	// is in any list. Deleting the conversation drops its claims.
 	adopting map[string]string
+	// fileOK is the files opened for each conversation (AllowFile), as
+	// physical paths, and pageDirs the folder each page whose document is
+	// one of them may load from: see file.go.
+	fileOK   map[string]map[string]bool
+	pageDirs map[string]string
 	// gone is the pages that closed while in no conversation's list, and
 	// when: a tab this manager opened can close before it is published,
 	// and is not published. Kept for goneFor, longer than any open takes.
@@ -272,6 +280,7 @@ func (m *Manager) dropAll() {
 	m.asks = nil
 	m.popups, m.landings = false, map[string]int{}
 	m.urls = map[string]string{}
+	m.fileOK, m.pageDirs = nil, nil
 }
 
 // convTabs is a conversation's pages, in the order they were opened, and
@@ -1462,6 +1471,12 @@ func (m *Manager) created(p *process, openerID, targetID string) {
 		}
 		return
 	}
+	// A page an opened file's page opens (a link to the file beside it,
+	// with target=_blank) may load from the same folder: the opener could
+	// show those files itself.
+	if dir, ok := m.pageDirs[openerID]; ok {
+		m.pageDirs[targetID] = dir
+	}
 	m.claim(p, conv, openerID, targetID)
 }
 
@@ -1679,6 +1694,8 @@ func (m *Manager) destroyed(p *process, targetID string) {
 		m.mu.Unlock()
 		return
 	}
+	// A closed page shows no file.
+	delete(m.pageDirs, targetID)
 	if _, landing := m.landings[targetID]; landing {
 		// A landing window's page, closed by something other than this
 		// manager, which takes one out of the list before it closes it.
@@ -1819,10 +1836,12 @@ func (m *Manager) dropLocked(conv string) *convTabs {
 		if owner == conv {
 			delete(m.adopting, target)
 			delete(m.born, target)
+			delete(m.pageDirs, target)
 			// A page it opens before its attach closes it is closed too.
 			m.markGone(target)
 		}
 	}
+	delete(m.fileOK, conv)
 	c := m.convs[conv]
 	if c == nil {
 		return nil
@@ -1830,6 +1849,7 @@ func (m *Manager) dropLocked(conv string) *convTabs {
 	delete(m.convs, conv)
 	for _, t := range c.tabs {
 		m.markGone(t.targetID)
+		delete(m.pageDirs, t.targetID)
 	}
 	close(c.changed)
 	return c

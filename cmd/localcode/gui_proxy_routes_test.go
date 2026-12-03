@@ -122,6 +122,10 @@ func TestEveryRouteThePageCallsWorksThroughTheWindowProxy(t *testing.T) {
 		{method: "GET", path: "/api/sessions/" + sid + "/rdp", ok: only(200)},
 		{method: "DELETE", path: "/api/sessions/" + sid + "/rdp/r-nope", body: `{}`,
 			ok: only(404), note: "no remote desktop host here"},
+		{method: "POST", path: "/api/settings/translate", body: `{"agent":"","target":"Korean"}`, ok: only(200)},
+		// A blank selection: refused by the daemon's handler, which is the
+		// pass. The stream itself is the proxy's to flush (FlushInterval).
+		{method: "POST", path: "/api/translate", body: `{"text":"  "}`, ok: only(400), note: "nothing selected"},
 		{method: "POST", path: "/api/settings/orchestrate", body: `{"enabled":false}`, ok: only(200, 204)},
 		{method: "POST", path: "/api/settings/model-invocable", body: `{"enabled":false}`, ok: only(200, 204)},
 		{method: "POST", path: "/api/settings/auto-delegate", body: `{"enabled":false}`, ok: only(200, 204)},

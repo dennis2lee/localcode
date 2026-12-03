@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"localcode/internal/browser"
+	"localcode/internal/config"
 	"localcode/internal/provider"
 	"localcode/internal/tools"
 )
@@ -43,11 +45,72 @@ func (l *Loop) browserOffered(ctx context.Context) bool {
 type BrowserTool struct {
 	loop    *Loop
 	manager *browser.Manager
+	files   *fileApprovals
 }
 
 // NewBrowserTool returns the tool, driving tabs in manager.
 func NewBrowserTool(loop *Loop, manager *browser.Manager) BrowserTool {
-	return BrowserTool{loop: loop, manager: manager}
+	return BrowserTool{loop: loop, manager: manager, files: &fileApprovals{last: map[string]fileApproval{}}}
+}
+
+// A file page is a read of the file, and is asked as read_file asks: a
+// file in the workspace is opened, one outside it is a question (or a
+// folder the person has let the conversation read), and a deny rule for
+// read_file refuses it. The question is asked when the model opens the
+// file. An action on a file page the person opened, or one a link led
+// to, asks it then, since what the action returns is the file.
+
+// fileApprovals is the file each conversation's model was last let open,
+// and the tab it was opened in, so the actions on that page that follow
+// are not asked again. Another tab, or another file, asks: a tab opened
+// after the conversation's browser was closed is not the one the answer
+// was for.
+type fileApprovals struct {
+	mu   sync.Mutex
+	last map[string]fileApproval
+}
+
+type fileApproval struct{ tab, path string }
+
+func (f *fileApprovals) set(conv, tab, path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last[conv] = fileApproval{tab, path}
+}
+
+func (f *fileApprovals) is(conv, tab, path string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, ok := f.last[conv]
+	return ok && a.tab == tab && a.path == path
+}
+
+// permitFile asks the read_file question for the file at path, shown in
+// tab. The refusal, or "" to go ahead.
+func (t BrowserTool) permitFile(ctx context.Context, conv, tab, path, describe string) string {
+	if t.loop == nil || t.loop.Tools == nil {
+		return "the browser cannot ask to open files here"
+	}
+	if ok, why := t.loop.Tools.Permit(ctx, readFileTool, path, describe); !ok {
+		return why
+	}
+	if t.files != nil {
+		t.files.set(conv, tab, path)
+	}
+	return ""
+}
+
+// readFileTool is the tool whose permission question a file page asks.
+const readFileTool = "read_file"
+
+// fileDenied reports whether a read_file deny rule, any agent's, covers
+// the file at path: as it is spelled, or the file it leads to, since the
+// browser shows the file a link leads to.
+func fileDenied(cfg *config.Config, path string) bool {
+	if cfg == nil {
+		return false
+	}
+	return cfg.DeniedAnywhere(readFileTool, path) || cfg.DeniedAnywhere(readFileTool, browser.Physical(path))
 }
 
 func (BrowserTool) Name() string { return BrowserToolName }
@@ -56,7 +119,7 @@ func (BrowserTool) Description() string {
 	return fmt.Sprintf(`Use a web browser the way a person does. It is shown to the user in a panel of the app beside the conversation, and they can click and type in it too. The page is %d pixels wide; its height is what fills the panel, from %d to %d pixels, and changes when the user resizes the panel (a screenshot says it).
 
 Actions:
-- navigate {url}: open a URL.
+- navigate {url}: open a URL: http, https, or a file on this computer (file:///full/path, or the full path itself). A file outside the workspace asks the user first, as reading it would.
 - back, forward, reload.
 - read: the page's URL, title, text, and every visible element that can be clicked or typed into, numbered [n]. Numbers change when the page does; read again after anything that changes it.
 - screenshot {full_page?, ref?}: a snapshot of the page, saved as a PNG file in the workspace and shown to the user in the conversation; the result names the file. The visible part by default, the whole page with full_page, or only element [ref]. A model that is sent images also gets the image.
@@ -164,6 +227,21 @@ func (t BrowserTool) Execute(ctx context.Context, input json.RawMessage) tools.R
 		if refusal := t.denied(ctx, tab); refusal != "" {
 			return tools.Result{Content: refusal, IsError: true, Refused: true}
 		}
+	} else if u, err := browser.NormalizeURL(in.URL); err == nil && browser.IsFileURL(u) {
+		// Before the page loads: what it shows is the file.
+		path, err := browser.FilePath(u)
+		if err != nil {
+			return browserError("navigate: %v", err)
+		}
+		if fileDenied(t.loop.Config, path) {
+			return tools.Result{Content: fmt.Sprintf("tool %q is denied by permission policy for %s", readFileTool, path), IsError: true, Refused: true}
+		}
+		if refusal := t.permitFile(ctx, sessionID, tab.TargetID(), path, "browser: open "+path); refusal != "" {
+			return tools.Result{Content: refusal, IsError: true, Refused: true}
+		}
+		// Its page, and what it loads beside it: its images, styles and
+		// scripts.
+		t.manager.AllowFile(sessionID, path)
 	}
 
 	res, err := t.act(ctx, tab, in)
@@ -196,6 +274,24 @@ func (t BrowserTool) denied(ctx context.Context, tab *browser.Tab) string {
 	loc, err := tab.Location(ctx)
 	if err != nil || loc.URL == "" {
 		return ""
+	}
+	if browser.IsFileURL(loc.URL) {
+		conv, _ := SessionIDFromContext(ctx)
+		path, err := browser.FilePath(loc.URL)
+		if err != nil {
+			return "the page is a file this browser may not open; navigate somewhere else"
+		}
+		// A rule added after the file was opened, or another agent's: as
+		// for the browser's own rules below, what any rule denies is
+		// denied, an earlier yes or not.
+		if fileDenied(t.loop.Config, path) {
+			return fmt.Sprintf("the page is a file a permission rule for %q denies; navigate somewhere else", readFileTool)
+		}
+		if t.files == nil || !t.files.is(conv, tab.TargetID(), path) {
+			if refusal := t.permitFile(ctx, conv, tab.TargetID(), path, "browser: read the page "+path); refusal != "" {
+				return refusal
+			}
+		}
 	}
 	// The browser's own rule, not the running agent's: every agent shares
 	// the browser, so what any rule denies is denied here as it is to the
@@ -371,9 +467,19 @@ func formatSnapshot(s browser.Snapshot) string {
 // own block, since every conversation and agent shares the one browser.
 // The browser asks it on every request, so a rule added while the browser
 // runs applies to the next one.
+//
+// A file is refused by a deny rule for read_file too: a page is a read
+// of what it loads.
 func BrowserBlock(l *Loop) func(url string) bool {
 	return func(url string) bool {
-		return l.Config.DeniedAnywhere(BrowserToolName, url)
+		if l.Config.DeniedAnywhere(BrowserToolName, url) {
+			return true
+		}
+		if browser.IsFileURL(url) {
+			path, err := browser.FilePath(url)
+			return err != nil || fileDenied(l.Config, path)
+		}
+		return false
 	}
 }
 

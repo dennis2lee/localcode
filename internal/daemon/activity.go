@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"time"
+
 	"localcode/internal/events"
 )
 
@@ -50,9 +52,43 @@ func (d *Daemon) announceActivity(id string) {
 	d.activityMu.Lock()
 	defer d.activityMu.Unlock()
 	a := d.activityOf(id)
+	data := map[string]any{"session": id, "busy": a.Busy, "tasks": a.Tasks, "asking": a.Asking}
+	// When work last happened, for the time the session list shows: a
+	// turn that just ended has moved it.
+	if d.Loop != nil && d.Loop.Store != nil {
+		if s, err := d.Loop.Store.Get(id); err == nil && s.LastActiveAt != nil {
+			data["last_active_at"] = s.LastActiveAt.Format(time.RFC3339Nano)
+		}
+	}
 	d.daemonEvents.send(events.Event{
 		Type: events.TypeSessionActivity,
-		Data: map[string]any{"session": id, "busy": a.Busy, "tasks": a.Tasks, "asking": a.Asking},
+		Data: data,
+	})
+}
+
+// workAnnounceAfter is how long a session's work is gathered before it is
+// announced: a fork copies a conversation's every message, and a list
+// redrawn for each would be a list redrawn a thousand times.
+const workAnnounceAfter = 200 * time.Millisecond
+
+// workHappened is the store saying work happened in id (a message sent,
+// a turn ended): its clients are told the session's new time, once for a
+// burst.
+func (d *Daemon) workHappened(id string) {
+	d.workMu.Lock()
+	defer d.workMu.Unlock()
+	if d.workAnnounce[id] {
+		return
+	}
+	if d.workAnnounce == nil {
+		d.workAnnounce = map[string]bool{}
+	}
+	d.workAnnounce[id] = true
+	time.AfterFunc(workAnnounceAfter, func() {
+		d.workMu.Lock()
+		delete(d.workAnnounce, id)
+		d.workMu.Unlock()
+		d.announceActivity(id)
 	})
 }
 

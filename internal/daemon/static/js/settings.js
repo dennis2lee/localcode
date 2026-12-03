@@ -32,6 +32,7 @@ import { inGUI, renderBrowserPanel } from './browser.js';
 import { renderSSHPanel } from './ssh.js';
 import { renderPowerShellPanel } from './powershell.js';
 import { hasRDPView, renderRDPPanel } from './rdp.js';
+import { tellWindowTranslate } from './translate.js';
 
 export const settings = new Modal(settingsModalEl);
 
@@ -98,6 +99,7 @@ function renderDaemonSettings() {
   renderSSHSetting();
   renderPowerShellSetting();
   renderRDPSetting();
+  renderTranslateSetting();
   renderOrchestrate();
   renderModelInvocable();
   renderRepeatLimit();
@@ -457,6 +459,7 @@ let sshOut = false;
 let sshRestoreOut = false;
 let powershellOut = false;
 let rdpOut = false;
+let translateOut = false;
 
 function renderSSHSetting(outcome) {
   const warning = unsavedWarning('ssh', outcome);
@@ -705,6 +708,115 @@ async function toggleRDP() {
     rdpOut = false;
     box.disabled = false;
   }
+}
+
+// Translate.
+//
+// Two picks: the agent whose model translates, from the agents a turn can
+// run as, and the language every translation is into. The languages most
+// asked for are listed; any other is named in the field "Another
+// language" opens. A change is sent at once, as a switch's is.
+
+export const TRANSLATE_LANGUAGES = [
+  'English', 'Korean', 'Japanese', 'Chinese (Simplified)', 'Chinese (Traditional)',
+  'Spanish', 'French', 'German', 'Portuguese', 'Italian', 'Russian',
+  'Vietnamese', 'Thai', 'Indonesian', 'Arabic', 'Hindi',
+];
+const OTHER_LANGUAGE = '(other)';
+
+function fillOptions(select, entries) {
+  select.innerHTML = '';
+  for (const [value, label] of entries) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    select.appendChild(opt);
+  }
+}
+
+function renderTranslateSetting(outcome) {
+  const warning = unsavedWarning('translate', outcome);
+  const agentSel = sshEl('translate-agent-select');
+  const targetSel = sshEl('translate-target-select');
+  const custom = sshEl('translate-target-custom');
+  if (!agentSel || !targetSel) return;
+  const names = (app.agents || []).map((a) => a.name).filter(Boolean);
+  if (app.translateAgent && !names.includes(app.translateAgent)) names.push(app.translateAgent);
+  fillOptions(agentSel, names.map((n) => {
+    const a = (app.agents || []).find((x) => x.name === n);
+    return [n, a && a.model ? `${n} (${a.model})` : n];
+  }));
+  agentSel.value = app.translateAgent || '';
+  const target = app.translateTarget || 'English';
+  const known = TRANSLATE_LANGUAGES.includes(target);
+  fillOptions(targetSel, [...TRANSLATE_LANGUAGES.map((l) => [l, l]), [OTHER_LANGUAGE, 'Another language…']]);
+  targetSel.value = known ? target : OTHER_LANGUAGE;
+  if (custom) {
+    custom.hidden = known;
+    if (!known) custom.value = target;
+  }
+  agentSel.disabled = translateOut;
+  targetSel.disabled = translateOut;
+  if (custom) custom.disabled = translateOut;
+  const warn = sshEl('translate-warn');
+  if (warn) {
+    warn.textContent = warning || '';
+    warn.hidden = !warning;
+  }
+}
+
+// refreshTranslateIfOpen redraws the picks when they were changed
+// elsewhere.
+export function refreshTranslateIfOpen() {
+  if (settings.isOpen) renderTranslateSetting();
+}
+
+async function sendTranslate(agent, target) {
+  const note = sshEl('translate-note');
+  if (note) note.textContent = '';
+  translateOut = true;
+  renderTranslateSetting();
+  try {
+    const res = await apiClient.setTranslate(agent, target);
+    const str = (v) => String(v || '');
+    const a = takeAnswer(res, 'translate_agent', 'translateAgent', agent, str);
+    const t = takeAnswer(res, 'translate_target', 'translateTarget', target, str);
+    translateOut = false;
+    renderTranslateSetting(a === undefined ? t : a);
+    tellWindowTranslate();
+  } catch (err) {
+    translateOut = false;
+    renderTranslateSetting();
+    if (note) note.textContent = `Not changed: ${(err && err.message) || err}`;
+  }
+}
+
+function changeTranslateAgent() {
+  const sel = sshEl('translate-agent-select');
+  if (sel) sendTranslate(sel.value, app.translateTarget || 'English');
+}
+
+function changeTranslateTarget() {
+  const sel = sshEl('translate-target-select');
+  const custom = sshEl('translate-target-custom');
+  if (!sel) return;
+  if (sel.value === OTHER_LANGUAGE) {
+    if (custom) {
+      custom.hidden = false;
+      custom.value = '';
+      if (typeof custom.focus === 'function') custom.focus();
+    }
+    return;
+  }
+  if (custom) custom.hidden = true;
+  sendTranslate(app.translateAgent || '', sel.value);
+}
+
+function changeTranslateCustom() {
+  const custom = sshEl('translate-target-custom');
+  const name = custom ? String(custom.value || '').trim() : '';
+  if (!name || name === app.translateTarget) return;
+  sendTranslate(app.translateAgent || '', name);
 }
 
 // Orchestration.
@@ -1036,6 +1148,9 @@ export function initSettings() {
   document.getElementById('browser-restore-checkbox')?.addEventListener('change', toggleBrowserRestore);
   sshEl('powershell-checkbox')?.addEventListener('change', togglePowerShell);
   sshEl('rdp-checkbox')?.addEventListener('change', toggleRDP);
+  sshEl('translate-agent-select')?.addEventListener('change', changeTranslateAgent);
+  sshEl('translate-target-select')?.addEventListener('change', changeTranslateTarget);
+  sshEl('translate-target-custom')?.addEventListener('change', changeTranslateCustom);
   orchestrateCheckbox.addEventListener('change', toggleOrchestrate);
   modelInvocableCheckbox.addEventListener('change', toggleModelInvocable);
   keepGoingCheckbox.addEventListener('change', toggleKeepGoing);

@@ -717,10 +717,23 @@ export function snapshotURL(sessionID, path) {
 // person sees what the model saw, now and when the conversation is opened
 // again. Shown, not folded into the call's detail: it is the point of the
 // call.
+//
+// A snapshot is kept for snapshot_max_age_days (30 unless set), so an old
+// conversation's are gone: the place says so rather than showing a
+// broken image.
 function appendSnapshot(row, path) {
   const img = document.createElement('img');
   img.className = 'tool-snapshot';
   img.alt = 'browser snapshot';
+  img.addEventListener('error', () => {
+    const gone = document.createElement('div');
+    gone.className = 'tool-snapshot-gone';
+    gone.textContent = 'This snapshot is no longer kept: snapshots are removed after snapshot_max_age_days (30 days unless set).';
+    const parent = img.parentNode;
+    if (!parent) return;
+    parent.insertBefore(gone, img);
+    img.remove();
+  });
   img.setAttribute('src', snapshotURL(session.sessionID, path));
   row.appendChild(img);
 }

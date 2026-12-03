@@ -1064,6 +1064,32 @@ main:has(> #ps-panel:not([hidden]):not(.collapsed)) > :is(#left-panel, #right-pa
   padding: 3px 6px; font: inherit;
 }
 .ssh-question .ssh-q-actions { display: flex; gap: 6px; justify-content: flex-end; }
+/* A translation, beside the selection it translates (js/translate.js):
+   a card over the page, not a dialog, so nothing behind it is dimmed.
+   js/translate.js places it; its width and height are capped so a long
+   translation scrolls inside it. */
+#translate-pop {
+  position: fixed; z-index: 60;
+  width: min(520px, calc(92vw / var(--zoom, 1)));
+  max-height: min(calc(60vh / var(--zoom, 1)), 520px);
+  display: flex; flex-direction: column;
+  background: var(--raised); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--r-ctl);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+#translate-pop[hidden] { display: none; }
+.translate-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 4px 12px; border-bottom: 1px solid var(--border); }
+.translate-title { flex: 1; min-width: 0; color: var(--muted); font-size: var(--t-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.translate-close { font-size: 15px; line-height: 1; padding: 0 6px; }
+.translate-body {
+  flex: 1; min-height: 1.6em; overflow-y: auto; overflow-wrap: anywhere;
+  padding: 8px 12px; font-family: var(--f-doc); font-size: var(--t-read-s); line-height: 1.6;
+}
+.translate-body > :first-child { margin-top: 0; }
+.translate-body > :last-child { margin-bottom: 0; }
+.translate-meta { margin: 0; padding: 4px 12px 8px; font-size: var(--t-fine); color: var(--muted); }
+.translate-meta.warn { color: var(--warn); }
+
 /* The remote desktop panel, after the PowerShell panel, in the desktop
    window on Windows (js/rdp.js). Its tabs, connect form and status line
    are the terminal panels'. The desktop is not drawn here: Windows'
@@ -1180,6 +1206,8 @@ main:has(> #rdp-panel:not([hidden]):not(.collapsed)) > :is(#left-panel, #right-p
   display: block; max-width: min(100%, 640px); margin: 6px 0 2px;
   border: 1px solid var(--border); border-radius: var(--r-ctl);
 }
+/* Where a capture was, once it is past snapshot_max_age_days. */
+.tool-snapshot-gone { margin: 6px 0 2px; color: var(--muted); font-size: var(--t-ui); }
 aside h2 {
   font-size: var(--t-cap);
   letter-spacing: .14em;

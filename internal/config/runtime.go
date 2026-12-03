@@ -1,6 +1,11 @@
 package config
 
-import "strings"
+import (
+	"errors"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
 
 // This file holds the mutex-guarded surface of Config that changes at
 // runtime — a daemon settings endpoint flipping skip_permissions, adding or
@@ -214,6 +219,56 @@ func (c *Config) SetSSHRestoreRuntime(v bool) {
 	c.permMu.Lock()
 	defer c.permMu.Unlock()
 	c.SSHRestore = &v
+}
+
+// TranslateLive is the translate setting right now: the agent whose
+// model translates ("" for the default agent) and the target language,
+// English when none is set.
+func (c *Config) TranslateLive() (agent, target string) {
+	c.permMu.RLock()
+	defer c.permMu.RUnlock()
+	if c.Translate != nil {
+		agent, target = c.Translate.Agent, strings.TrimSpace(c.Translate.Target)
+	}
+	// The language goes into the translation's instructions, so one the
+	// settings could not have saved (a config.json written by hand, a
+	// project's) is not used: the default is.
+	if ValidTranslateTarget(target) != nil {
+		target = DefaultTranslateTarget
+	}
+	return agent, target
+}
+
+// MaxTranslateTarget is the longest language name the translate setting
+// takes, in characters.
+const MaxTranslateTarget = 40
+
+// ValidTranslateTarget checks a language name for the translate setting:
+// not empty, at most MaxTranslateTarget characters, and one line of
+// letters, marks, digits, punctuation, symbols and spaces. It goes into
+// a model's instructions, so a line break of any kind (U+2028 and U+2029
+// included) or another invisible character is refused.
+func ValidTranslateTarget(s string) error {
+	if s == "" {
+		return errors.New("name the language to translate into")
+	}
+	if utf8.RuneCountInString(s) > MaxTranslateTarget {
+		return errors.New("a language name is at most 40 characters")
+	}
+	for _, r := range s {
+		if !unicode.IsGraphic(r) || (unicode.IsSpace(r) && r != ' ') {
+			return errors.New("a language name is one line of text")
+		}
+	}
+	return nil
+}
+
+// SetTranslateRuntime changes the live translate setting. The in-memory
+// counterpart to SetTranslateInFile.
+func (c *Config) SetTranslateRuntime(agent, target string) {
+	c.permMu.Lock()
+	defer c.permMu.Unlock()
+	c.Translate = &TranslateConfig{Agent: agent, Target: target}
 }
 
 // RDPLive reports whether the remote desktop panel is on right now.

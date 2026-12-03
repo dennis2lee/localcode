@@ -1,3 +1,4 @@
+import { tellWindowTranslate } from './translate.js';
 import { agentSelectEl, appVersionEl } from './dom.js';
 import { app, session, settingsCurrent } from './state.js';
 import * as apiClient from './api.js';
@@ -120,6 +121,9 @@ export async function loadSettings() {
     app.sshAvailable = s.ssh_available !== false;
     app.powershellAvailable = s.powershell_available === true;
     app.rdpAvailable = s.rdp_available === true;
+    if (typeof s.translate_agent === 'string') app.translateAgent = s.translate_agent;
+    if (typeof s.translate_target === 'string' && s.translate_target) app.translateTarget = s.translate_target;
+    tellWindowTranslate();
     app.modelCommands = Array.isArray(s.model_commands) ? s.model_commands : [];
     app.orchestrateRoster = s.orchestrate_roster || [];
     app.museProfiles = Array.isArray(s.muse_profiles) ? s.muse_profiles : [];

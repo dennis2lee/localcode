@@ -950,6 +950,19 @@ test('a snapshot the tool saved shows under its call, now and on replay', async 
   assert.equal(after[after.length - 1].querySelector('.tool-snapshot'), null);
 });
 
+test('a snapshot past its age says so where it was, not as a broken image', async () => {
+  const app = await load();
+  app.applyEvent({ type: 'tool.start', data: { tool_use_id: 'g1', name: 'browser', input: '{"action":"screenshot"}' } });
+  app.applyEvent({ type: 'tool.end', data: { tool_use_id: 'g1', content: 'Saved', is_error: false, snapshot: '/w/.localcode/snapshots/20250101-101500-001.png' } });
+  const rows = app.el('transcript').querySelectorAll('.msg-toolcall');
+  const row = rows[rows.length - 1];
+  row.querySelector('.tool-snapshot').fire('error');
+  assert.equal(row.querySelector('.tool-snapshot'), null, 'the broken image stayed');
+  const gone = row.querySelector('.tool-snapshot-gone');
+  assert.ok(gone, 'nothing says the snapshot is gone');
+  assert.match(gone.textContent, /no longer kept.*snapshot_max_age_days/);
+});
+
 test('snapshotURL names the file only, whatever path it was saved under', async () => {
   const app = await load({ init: false });
   const { snapshotURL } = app.internals;

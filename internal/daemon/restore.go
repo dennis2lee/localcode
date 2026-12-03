@@ -493,6 +493,17 @@ func (d *Daemon) StartRestore(predecessor int) {
 		return
 	}
 	d.restoreStarted = true
+	// The same moment starts the snapshot sweep: a daemon that has begun
+	// serving, and not one built and thrown away for an update.
+	if d.SweepSnapshots != nil {
+		go func() {
+			time.Sleep(time.Minute)
+			for {
+				d.SweepSnapshots()
+				time.Sleep(24 * time.Hour)
+			}
+		}()
+	}
 	var ssh *restoreKeeper[sshterm.SavedConv]
 	var tabs *restoreKeeper[browser.SavedTabs]
 	if d.SSH != nil && d.SSHRestoreDir != "" {

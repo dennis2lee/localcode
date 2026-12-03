@@ -197,6 +197,9 @@ var (
 	inlineScripts = regexp.MustCompile(`(?is)<script\b([^>]*)>(.*?)</script\s*>`)
 	scriptSrc     = regexp.MustCompile(`(?i)\bsrc\s*=`)
 	pageLCCall    = regexp.MustCompile(`window\.(lc[A-Z]\w*)`)
+	// A function the page defines for this package to call: the window's
+	// own right-click menu hands the page its selection this way.
+	pageLCHook = regexp.MustCompile(`window\.(lc[A-Z]\w*)\s*=[^=]`)
 )
 
 // stripJS is a script with its comments removed, reading strings as
@@ -377,6 +380,36 @@ var initAssign = regexp.MustCompile(`window\.(lc[A-Z]\w*)\s*=`)
 // the package builds its Init scripts from.
 var initDefine = regexp.MustCompile(`Object\.defineProperty\(window, "(lc[A-Z]\w*)"`)
 
+// packageStrings is every string literal in this package's own files,
+// joined: the scripts it runs in the page are among them.
+func packageStrings(t *testing.T) string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), f, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", f, err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if s, err := strconv.Unquote(lit.Value); err == nil {
+					b.WriteString(s)
+					b.WriteByte('\n')
+				}
+			}
+			return true
+		})
+	}
+	return b.String()
+}
+
 func initValues(t *testing.T) map[string]string {
 	t.Helper()
 	files, err := filepath.Glob("*.go")
@@ -465,9 +498,22 @@ func TestTheFunctionsThePageCallsAreTheOnesGoBinds(t *testing.T) {
 			t.Errorf("%s sets window.%s on every page and no page script reads it", file, name)
 		}
 	}
+	// The other direction: what the page defines for Go to call is
+	// called by some script this package runs in the page.
+	hooks := map[string]bool{}
+	goJS := packageStrings(t)
+	for _, m := range pageLCHook.FindAllStringSubmatch(js, -1) {
+		hooks[m[1]] = true
+		if !regexp.MustCompile(`window\.` + regexp.QuoteMeta(m[1]) + `\b`).MatchString(goJS) {
+			t.Errorf("the page defines window.%s for this package to call, and nothing here calls it", m[1])
+		}
+	}
 	reported := map[string]bool{}
 	for _, m := range called {
 		if _, ok := initSet[m[1]]; ok {
+			continue
+		}
+		if hooks[m[1]] {
 			continue
 		}
 		if _, ok := bound[m[1]]; !ok && !reported[m[1]] {

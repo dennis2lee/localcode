@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.187.0
+
+Translate what you select, from the right-click menu, open HTML files on your computer in the browser panel, session cards dated by their last activity, and snapshots removed after 30 days.
+
+**Added**
+
+* Translate: "Translate to *language*" in the desktop window's right-click menu on Windows, after Copy, whenever text is selected; Translate in the SSH and PowerShell panels' right-click menu
+* Translation balloon under or over the selection: drawn as the model writes, with Copy, the agent and model, and a mark for a translation cut short
+* Translate settings on the settings window's Tools tab: the agent whose model translates, and the one language every translation is into; `"translate": {"agent", "target"}` in config.json, English until set
+* `POST /api/translate` (an NDJSON stream) and `POST /api/settings/translate`; `translate_agent` and `translate_target` in `GET /api/settings`
+* File pages in the browser panel: a `file://` address or a full path, from the address bar or the model's `navigate`
+* `gui-menu-e2e` workflow: a real right-click in a WebView2 window on Windows, the Translate item chosen from the menu WebView2 draws
+* Snapshot retention: browser and remote desktop snapshots older than `snapshot_max_age_days` (30 unless set) removed at start and daily, and a note in the conversation where each one was
+* `last_active_at` on each session in `GET /api/sessions` and in `session.activity`
+
+**Changed**
+
+* Session panel: each card's time is the last activity (a message sent, a turn ended), not the creation time; the TUI's session lists likewise
+* Browser: a file page loads files only from the conversation's workspace and, for the page showing an opened file, that file's folder; every other file request is failed
+* Browser: the model's `navigate` to a file, and its actions on a file page it did not open, ask the `read_file` question for that path; a `read_file` deny rule keeps a file out of the browser
+
 ## v0.186.0
 
 Remote desktops in the desktop window on Windows: the model and you work in other Windows computers through Windows' own Remote Desktop client, in a panel of their own.

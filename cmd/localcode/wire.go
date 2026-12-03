@@ -355,6 +355,8 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 		ChromePath: cfg.BrowserPath,
 		DataDir:    filepath.Join(e.home, ".localcode", "browser"),
 		Block:      agent.BrowserBlock(loop),
+		// A file page may load the files of its conversation's workspace.
+		FileRoot: loop.SessionDir,
 	})
 	registry.Register(agent.NewBrowserTool(loop, browserManager))
 
@@ -366,6 +368,7 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	// Nothing is read or written until the daemon begins serving
 	// (StartRestore).
 	d.BrowserRestoreDir = filepath.Join(e.home, ".localcode", "restore", "browser")
+	d.SweepSnapshots = func() { loop.PruneAllSnapshots(time.Now(), e.home) }
 	loop.SetBrowserRestore = d.SetBrowserRestore
 
 	// SSH connections the model and the person work in, shown in the SSH

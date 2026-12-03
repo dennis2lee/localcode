@@ -87,6 +87,10 @@ export const app = {
   // connections (on Windows): false until the daemon says otherwise.
   rdp: false,
   rdpAvailable: false,
+  // Translate: the agent whose model translates a selection, and the
+  // language every translation is into. See translate.js.
+  translateAgent: '',
+  translateTarget: 'English',
   orchestrate: false,         // the Orchestrate tool, a separate switch
   modelInvocable: false,      // whether the model may run this session's commands
   modelCommands: [],          // which ones it may run, with their slashes

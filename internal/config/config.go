@@ -229,6 +229,11 @@ type Config struct {
 	// local.go.
 	PowerShell *bool `json:"powershell,omitempty"`
 
+	// Translate is the Translate item of the right-click menu: which
+	// agent's model translates a selection, and the language it is
+	// translated into. See TranslateLive.
+	Translate *TranslateConfig `json:"translate,omitempty"`
+
 	// RDP gives the model remote desktops to work in, shown in the
 	// remote desktop panel of the desktop window on Windows, where the
 	// person can watch and work too. Windows' own Remote Desktop client
@@ -294,6 +299,13 @@ type Config struct {
 	// grows forever is the defect the bound exists to fix.
 	TraceMaxAgeDays int `json:"trace_max_age_days,omitempty"`
 	TraceMaxTotalMB int `json:"trace_max_total_mb,omitempty"`
+
+	// SnapshotMaxAgeDays is how long the browser's and the remote
+	// desktop's snapshots (.localcode/snapshots/ under each
+	// conversation's working directory) are kept. Unset, or zero or
+	// below, is 30 days; as with TraceMaxAgeDays it cannot be turned
+	// off. See internal/agent's snapshots.go.
+	SnapshotMaxAgeDays int `json:"snapshot_max_age_days,omitempty"`
 
 	// SkipPermissions turns every "ask" decision into "allow" — the
 	// equivalent of Claude Code's --dangerously-skip-permissions. A nil
@@ -802,6 +814,19 @@ const (
 )
 
 // Profile pins a concrete provider+model combination.
+// TranslateConfig is the translate block: the agent whose model
+// translates, and the language every translation is into, whatever
+// language the selection is in. Either left empty takes its default:
+// the default agent, and English.
+type TranslateConfig struct {
+	Agent  string `json:"agent,omitempty"`
+	Target string `json:"target,omitempty"`
+}
+
+// DefaultTranslateTarget is the language a translation is into when
+// none is set.
+const DefaultTranslateTarget = "English"
+
 type Profile struct {
 	Provider    string  `json:"provider"` // key into Config.Providers
 	Model       string  `json:"model"`

@@ -45,6 +45,10 @@ const MOVED = {
   powershell_available: true,
   rdp: true,
   rdp_available: true,
+  // Another agent than the first, and a language not in the list, so the
+  // field for a named one is drawn too.
+  translate_agent: 'plan',
+  translate_target: 'Klingon',
   orchestrate: true,
   model_invocable: true,
   repeat_limit: 7,
@@ -62,6 +66,11 @@ const DAEMON_CONTROLS = [
   { id: 'ssh-restore-checkbox', read: (el) => el.checked, start: true, moved: false },
   { id: 'powershell-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'rdp-checkbox', read: (el) => el.checked, start: false, moved: true },
+  // No agent before the daemon has said which: the default agent is the
+  // daemon's to name.
+  { id: 'translate-agent-select', read: (el) => String(el.value), start: '', moved: 'plan' },
+  { id: 'translate-target-select', read: (el) => String(el.value), start: 'English', moved: '(other)' },
+  { id: 'translate-target-custom', read: (el) => (el.hidden ? '' : String(el.value)), start: '', moved: 'Klingon' },
   { id: 'orchestrate-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'model-invocable-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'repeat-limit-checkbox', read: (el) => el.checked, start: false, moved: true },
@@ -103,7 +112,7 @@ test('every control the daemon holds shows its value when the window opens on a 
 test('and shows the other value when the daemon holds that', async () => {
   // The opposite of MOVED for every one of them, so a control stuck on
   // either value fails one of the two tests.
-  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, rdp: false, orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
+  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, rdp: false, translate_agent: '', translate_target: 'English', orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
   const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': back } });
   await open(app);
   for (const c of DAEMON_CONTROLS) {

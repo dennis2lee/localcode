@@ -177,6 +177,53 @@ export const listSSH = () => api('GET', '/api/ssh');
 export const closeSSH = (session, terminal) => api('DELETE', `/api/sessions/${encodeURIComponent(session)}/ssh/${encodeURIComponent(terminal)}`, {});
 export const setPowerShell = (enabled) => api('POST', '/api/settings/powershell', { enabled });
 export const setRDP = (enabled) => api('POST', '/api/settings/rdp', { enabled });
+export const setTranslate = (agent, target) => api('POST', '/api/settings/translate', { agent, target });
+
+// translateStream posts a selection to translate and hands each line of
+// the answer to onLine as it arrives (docs/API.md, "Translate"). An engine
+// that cannot read a body as it arrives reads it whole; the lines are the
+// same, only later.
+export async function translateStream(text, onLine, signal) {
+  const path = '/api/translate';
+  refuseResolvablePath(path);
+  const resp = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+    signal,
+  });
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => '');
+    let data = null;
+    try { data = JSON.parse(body); } catch { /* plain text */ }
+    throw new ApiError(resp.status, (data && typeof data.error === 'string') ? data.error : body || `${resp.status}`, data);
+  }
+  const each = (raw) => {
+    const line = raw.trim();
+    if (!line) return;
+    let v = null;
+    try { v = JSON.parse(line); } catch { return; }
+    onLine(v);
+  };
+  const reader = resp.body && typeof resp.body.getReader === 'function' ? resp.body.getReader() : null;
+  if (!reader) {
+    for (const raw of String(await resp.text()).split('\n')) each(raw);
+    return;
+  }
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      each(buf.slice(0, i));
+      buf = buf.slice(i + 1);
+    }
+  }
+  each(buf);
+}
 export const listPowerShell = () => api('GET', '/api/powershell');
 export const closePowerShell = (session, terminal) => api('DELETE', `/api/sessions/${encodeURIComponent(session)}/powershell/${encodeURIComponent(terminal)}`, {});
 export const importBrowserProfile = () => api('POST', '/api/browser/import');

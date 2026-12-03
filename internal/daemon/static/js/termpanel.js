@@ -26,6 +26,7 @@ import { api } from './api.js';
 import { zoomKey } from './zoom.js';
 import { expandPanel } from './resize.js';
 import { clipboardRead, clipboardWrite, copiedText, nativeClipboard } from './clipboard.js';
+import { translate } from './translate.js';
 
 // clear removes a node's children, keeping keep.
 function clear(node, keep = null) {
@@ -337,6 +338,10 @@ export function createTerminalPanel(cfg) {
     };
     item('Copy', 'Copy the selected text', !!text, copy);
     item('Paste', 'Paste what is on the clipboard', true, paste);
+    // The window's own menu has Translate wherever text is selected; this
+    // menu stands in for the window's over a terminal, so it has it too.
+    item('Translate', 'Translate the selected text', !!text, () =>
+      translate(text, { left: x, top: y, right: x, bottom: y }));
     menu.style.left = `${Math.max(0, x)}px`;
     menu.style.top = `${Math.max(0, y)}px`;
     document.body.appendChild(menu);

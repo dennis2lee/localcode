@@ -395,3 +395,159 @@ func TestSnapshotNamesAreWhatTheDaemonServes(t *testing.T) {
 		t.Errorf("SnapshotDir with no working directory = %q, want under the home directory", got)
 	}
 }
+
+// A file page is a read of the file, asked as read_file asks: one in the
+// workspace opens, one outside it is a question (refused, it is not
+// opened), a read_file deny rule refuses it, and the actions on a page
+// the model was let open are not asked again. A page the person opened
+// outside the workspace asks when the model acts on it, since what the
+// action returns is the file.
+func TestTheBrowserToolOpensAFileAsReadFileWould(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a browser")
+	}
+	if _, err := browser.Find(""); err != nil {
+		t.Skip("no Chrome or Edge here")
+	}
+	base := t.TempDir()
+	work, outside := filepath.Join(base, "work"), filepath.Join(base, "outside")
+	for _, d := range []string{work, outside} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, title string) string {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("<!doctype html><title>"+title+"</title><p>"+title+" text</p>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	inside := write(filepath.Join(work, "page.html"), "Inside")
+	far := write(filepath.Join(outside, "far.html"), "Far")
+	opened := write(filepath.Join(outside, "opened.html"), "Opened")
+	secret := write(filepath.Join(work, "secret.html"), "Secret")
+
+	dir := browsertest.ProfileDir(t)
+	loop := newSmartLoop(t, "http://127.0.0.1:1")
+	asks := &askLog{}
+	reg := tools.NewRegistry(asks.handle)
+	reg.Register(tools.ReadFile{})
+	// The production pipeline: the rules, then the workspace boundary.
+	reg.Resolver = tools.ComposeResolver(func(ctx context.Context, tool, subject string, static bool) tools.Decision {
+		return tools.Decision(loop.Config.ResolvePermissionFor(ctx, tool, subject, static))
+	}, tools.Policy{
+		SkipAll:        func(context.Context) bool { return false },
+		SkipTools:      func(context.Context) bool { return false },
+		OutsideAllowed: func(context.Context, tools.OutsideClass) bool { return false },
+	})
+	loop.Tools = reg
+	loop.Config.Permissions = config.Permissions{"read_file": config.ToolPermission{Rules: []config.PermissionRule{
+		{Match: "*secret*", Decision: config.DecisionDeny},
+	}}}
+	manager := browser.NewManager(browser.Options{DataDir: dir, Block: BrowserBlock(loop), FileRoot: func(string) string { return work }})
+	defer manager.Close()
+	loop.BrowserViewing = func(string) bool { return true }
+	loop.Config.SetBrowserRuntime(true)
+	tool := NewBrowserTool(loop, manager)
+	ctx := tools.WithWorkingDir(WithSessionID(context.Background(), "s1"), work)
+	call := func(in map[string]any) tools.Result {
+		t.Helper()
+		data, _ := json.Marshal(in)
+		return tool.Execute(ctx, data)
+	}
+	asked := func() int {
+		asks.mu.Lock()
+		defer asks.mu.Unlock()
+		return len(asks.asks)
+	}
+
+	// In the workspace, by its path: opened, read, nothing asked.
+	if res := call(map[string]any{"action": "navigate", "url": inside}); res.IsError || !strings.Contains(res.Content, "(Inside)") {
+		t.Fatalf("a workspace file: %+v", res)
+	}
+	if res := call(map[string]any{"action": "read"}); res.IsError || !strings.Contains(res.Content, "Inside text") {
+		t.Fatalf("read a workspace file: %+v", res)
+	}
+	if n := asked(); n != 0 {
+		t.Fatalf("a workspace file asked %d questions", n)
+	}
+
+	// Outside, refused: asked once, as a read outside, and not opened.
+	farURL := filepath.ToSlash(far)
+	if !strings.HasPrefix(farURL, "/") {
+		farURL = "/" + farURL // C:/ on Windows
+	}
+	res := call(map[string]any{"action": "navigate", "url": "file://" + farURL})
+	if !res.Refused {
+		t.Fatalf("an outside file the person refused: %+v", res)
+	}
+	if n := asked(); n != 1 || asks.asks[0].Tool != "read_file" || asks.asks[0].Outside != tools.OutsideRead || asks.asks[0].Subject != far {
+		t.Fatalf("the question: %+v", asks.asks)
+	}
+	if loc, _ := manager.Existing("s1").Location(ctx); loc.Title != "Inside" {
+		t.Fatalf("a refused file was opened: %+v", loc)
+	}
+
+	// Allowed: opened, and the read that follows is not asked again.
+	asks.mu.Lock()
+	asks.allow = true
+	asks.mu.Unlock()
+	if res := call(map[string]any{"action": "navigate", "url": far}); res.IsError || !strings.Contains(res.Content, "(Far)") {
+		t.Fatalf("an outside file the person allowed: %+v", res)
+	}
+	if res := call(map[string]any{"action": "read"}); res.IsError || !strings.Contains(res.Content, "Far text") {
+		t.Fatalf("read the allowed file: %+v", res)
+	}
+	if n := asked(); n != 2 {
+		t.Fatalf("%d questions after the allowed file and its read, want 2", n)
+	}
+
+	// A read_file deny: refused, with no question, in the workspace too.
+	if res := call(map[string]any{"action": "navigate", "url": secret}); !res.Refused {
+		t.Fatalf("a file a read_file rule denies: %+v", res)
+	}
+	if n := asked(); n != 2 {
+		t.Fatalf("a denied file asked")
+	}
+
+	// The person opens a file outside the workspace in the panel: the
+	// model's read of it is asked, and refused, returns nothing of it.
+	tab := manager.Existing("s1")
+	manager.AllowFile("s1", opened)
+	if err := tab.Navigate(ctx, opened); err != nil {
+		t.Fatal(err)
+	}
+	asks.mu.Lock()
+	asks.allow = false
+	asks.mu.Unlock()
+	if res := call(map[string]any{"action": "read"}); !res.Refused || strings.Contains(res.Content, "Opened text") {
+		t.Fatalf("the model read a file the person opened, refused: %+v", res)
+	}
+	if n := asked(); n != 3 || asks.asks[2].Subject != opened {
+		t.Fatalf("the question for the person's file: %+v", asks.asks)
+	}
+}
+
+// A file is refused by a read_file deny rule as well as a browser one: a
+// page is a read of what it loads.
+func TestBrowserBlockRefusesAFileReadFileMayNotRead(t *testing.T) {
+	loop := newSmartLoop(t, "http://127.0.0.1:1")
+	block := BrowserBlock(loop)
+	dir := t.TempDir()
+	env, page := filepath.Join(dir, ".env"), filepath.Join(dir, "page.html")
+	envURL, _ := browser.NormalizeURL(env)
+	pageURL, _ := browser.NormalizeURL(page)
+	if block(envURL) || block(pageURL) {
+		t.Fatal("blocked with no rule")
+	}
+	loop.Config.Permissions = config.Permissions{"read_file": config.ToolPermission{Rules: []config.PermissionRule{
+		{Match: "*.env", Decision: config.DecisionDeny},
+	}}}
+	if !block(envURL) || block(pageURL) {
+		t.Errorf("a read_file deny: %v %v", block(envURL), block(pageURL))
+	}
+	if !block("file://fileserver/share/page.html") {
+		t.Error("a file on another computer is not refused")
+	}
+}

@@ -462,7 +462,7 @@ func (m Model) handleSessionsMsg(msg sessionsMsg) (tea.Model, tea.Cmd) {
 		if s.ID == m.sessionID {
 			label += "  (current)"
 		}
-		detail := s.Agent + ", " + s.CreatedAt.Local().Format("2006-01-02 15:04")
+		detail := s.Agent + ", " + s.LastActive().Local().Format("2006-01-02 15:04")
 		items = append(items, pickerItem{id: s.ID, label: label, detail: detail})
 	}
 	cmd := m.openPicker(&picker{

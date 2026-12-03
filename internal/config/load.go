@@ -500,6 +500,10 @@ func (c *Config) merge(other *Config) {
 	if other.RDP != nil {
 		c.RDP = other.RDP
 	}
+	if other.Translate != nil {
+		t := *other.Translate
+		c.Translate = &t
+	}
 	if other.PowerShellPath != "" {
 		c.PowerShellPath = other.PowerShellPath
 	}
@@ -510,6 +514,9 @@ func (c *Config) merge(other *Config) {
 	}
 	if other.TraceMaxAgeDays != 0 {
 		c.TraceMaxAgeDays = other.TraceMaxAgeDays
+	}
+	if other.SnapshotMaxAgeDays != 0 {
+		c.SnapshotMaxAgeDays = other.SnapshotMaxAgeDays
 	}
 	if other.TraceMaxTotalMB != 0 {
 		c.TraceMaxTotalMB = other.TraceMaxTotalMB

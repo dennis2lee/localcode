@@ -51,6 +51,7 @@ import { initBrowserPanel, renderBrowserPanel } from './browser.js';
 import { initSSHPanel, renderSSHPanel } from './ssh.js';
 import { initPowerShellPanel, renderPowerShellPanel } from './powershell.js';
 import { initRDPPanel, renderRDPPanel } from './rdp.js';
+import { initTranslate, translateOpen, closeTranslate } from './translate.js';
 import { wireExternalLinks } from './links.js';
 
 agentSelectEl.addEventListener('change', async () => {
@@ -137,7 +138,10 @@ inputEl.addEventListener('keydown', (e) => {
     submitPrompt();
   } else if (e.key === 'Escape') {
     e.preventDefault();
-    cancelTurn();
+    // An open translation goes first: Escape puts it away, and a second
+    // Escape stops the turn.
+    if (translateOpen()) closeTranslate();
+    else cancelTurn();
   } else if (e.key === 'ArrowUp' && !e.altKey && (atInputStart() || navigatingHistory())) {
     // Either the caret is at the very top, which starts a walk, or one is
     // already under way — in which case recall has parked the caret at the
@@ -187,6 +191,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && findIsOpen() && e.target !== inputEl) {
     e.preventDefault();
     closeFind();
+    return;
+  }
+  // A translation balloon likewise, from anywhere but the prompt box,
+  // whose own listener has already put it away.
+  if (e.key === 'Escape' && translateOpen() && e.target !== inputEl) {
+    e.preventDefault();
+    closeTranslate();
     return;
   }
   // An open window owns Escape. The permission request has always said
@@ -330,6 +341,7 @@ async function init() {
   initSSHPanel();
   initPowerShellPanel();
   initRDPPanel();
+  initTranslate();
   wireExternalLinks();
   initResizers();
   initSettings();

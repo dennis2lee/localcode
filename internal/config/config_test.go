@@ -266,9 +266,11 @@ func TestMergeFieldsGuard(t *testing.T) {
 		"PowerShell":            true,
 		"PowerShellPath":        true,
 		"RDP":                   true,
+		"Translate":             true,
 		"BrowserPath":           true,
 		"Orchestrate":           true,
 		"TraceMaxAgeDays":       true,
+		"SnapshotMaxAgeDays":    true,
 		"TraceMaxTotalMB":       true,
 		"VerifyCommand":         true,
 		// The switch and the list it gates. A project that names which

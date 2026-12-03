@@ -42,7 +42,7 @@ func pickOrCreateSessionFrom(ctx context.Context, c *client.Client, agentName st
 
 		fmt.Fprintln(out, "Pick a session to resume:")
 		for i, s := range sessions {
-			fmt.Fprintf(out, "  [%d] %s  (%s, %s)\n", i+1, s.ID, s.Agent, s.CreatedAt.Local().Format("2006-01-02 15:04"))
+			fmt.Fprintf(out, "  [%d] %s  (%s, %s)\n", i+1, s.ID, s.Agent, s.LastActive().Local().Format("2006-01-02 15:04"))
 		}
 		fmt.Fprint(out, "  [n] start a new session\n  [d<N>] delete session N (e.g. d1)\n  [da] delete ALL sessions\nChoice (number, n, d<N>, or da; default n): ")
 

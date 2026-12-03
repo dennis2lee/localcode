@@ -66,6 +66,9 @@ func Launch(title string, start func(progress func(string), setVersion func(stri
 	// A link asking for a window of its own opens in the system's default
 	// browser, not in a popup of this window's runtime. See newwindow.go.
 	routeNewWindows(w)
+	// The right-click menu's Translate item, on Windows: see
+	// translatemenu.go.
+	installTranslateMenu(w)
 	w.Navigate(dataURL(splashHTML()))
 	setWindowIcon(uintptr(w.Window()))
 	hideTitleBar(uintptr(w.Window()))

@@ -91,10 +91,21 @@ function defaultRoutes() {
 // an "error" field of their own, and a bare `error` used to be read as this
 // — so a route returning what the daemon really sends never arrived.
 function toResponse(value) {
-  const desc = value && typeof value === 'object' && !Array.isArray(value) && 'status' in value
+  const desc = value && typeof value === 'object' && !Array.isArray(value) && ('status' in value || typeof value.raw === 'string')
     ? value
     : { status: 200, body: value };
   const status = desc.status ?? 200;
+  // raw is a body sent as it is, not as JSON: the lines of a stream such
+  // as Translate's.
+  if (typeof desc.raw === 'string') {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (h) => (h.toLowerCase() === 'content-type' ? (desc.contentType || 'application/x-ndjson') : '') },
+      async text() { return desc.raw; },
+      async json() { return JSON.parse(desc.raw); },
+    };
+  }
   const hasBody = desc.body !== undefined;
   const text = hasBody ? JSON.stringify(desc.body) : '';
   return {
@@ -441,6 +452,9 @@ async function load(opts = {}) {
     // attaches there rather than to an element (global keys, and the
     // pointermove/pointerup of a panel drag).
     doc: document,
+    // window is the page's global, for what the desktop window calls on
+    // it (window.lcTranslateSelection) and the size it reports.
+    window: sandbox,
     // internals is the module namespace, for the few tests that call an
     // exported function directly rather than through the DOM.
     internals,

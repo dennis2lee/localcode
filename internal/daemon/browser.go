@@ -392,6 +392,17 @@ func (d *Daemon) handleBrowserNavigate(w http.ResponseWriter, r *http.Request) {
 			// Opening the browser with nothing in it: the tab is enough.
 			break
 		}
+		// A file the person opens may load what is beside it: its
+		// images, styles and scripts. The model reading it is asked
+		// for on its own (the browser tool's permitFile).
+		if u, nerr := browser.NormalizeURL(req.URL); nerr == nil && browser.IsFileURL(u) {
+			path, perr := browser.FilePath(u)
+			if perr != nil {
+				writeError(w, http.StatusBadRequest, perr)
+				return
+			}
+			d.Browser.AllowFile(id, path)
+		}
 		err = tab.Navigate(ctx, req.URL)
 	case "back":
 		err = tab.History(ctx, -1)

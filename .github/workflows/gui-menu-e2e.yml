@@ -1,0 +1,49 @@
+# The window's right-click menu on Windows, end to end: a real WebView2
+# window, text selected in it, a real right click, and the Translate item
+# chosen from the menu WebView2 draws (internal/gui/translatemenu.go).
+#
+# The menu's interfaces are newer than the WebView2.h the pinned
+# webview_go ships, so the slot numbers the item is added through cannot
+# be checked against a header. This run reads a real menu through them.
+name: gui-menu-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - '.github/workflows/gui-menu-e2e.yml'
+      - 'internal/gui/translatemenu*'
+      - 'internal/gui/newwindow*'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    # A first WebView2 start on a fresh runner is the slow part; the test
+    # itself waits at most about 90 seconds.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      - name: The Translate item in a real menu
+        timeout-minutes: 10
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+          LOCALCODE_MENU_E2E: '1'
+        run: go test -tags gui -count=1 -v -timeout 6m -run TestTranslateMenuEndToEnd ./internal/gui/
+
+      - name: The window's log
+        if: always()
+        timeout-minutes: 1
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA\localcode\gui-frame.log" -ErrorAction SilentlyContinue

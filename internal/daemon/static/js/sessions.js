@@ -314,9 +314,12 @@ function renderSessionCard(s, filtering) {
   workspace.title = s.workspace || 'this session predates workspace tracking';
   div.appendChild(workspace);
 
+  // When work last happened here: a message sent, or a turn ending. A
+  // conversation with none yet shows when it was made.
   const meta = document.createElement('div');
   meta.className = 'meta';
-  meta.textContent = formatTime(s.created_at);
+  meta.textContent = formatTime(s.last_active_at || s.created_at);
+  meta.title = (s.last_active_at ? `last activity ${formatTime(s.last_active_at)}\n` : 'no activity yet\n') + `created ${formatTime(s.created_at)}`;
   div.appendChild(meta);
 
   const actions = document.createElement('div');

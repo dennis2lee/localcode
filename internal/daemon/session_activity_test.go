@@ -174,3 +174,42 @@ func TestAPermissionRequestIsAnnouncedAsWaiting(t *testing.T) {
 	<-done
 	activityFor(t, announced, "s1", func(d map[string]any) bool { return d["asking"] == false })
 }
+
+// The session list shows when work last happened in a conversation, and
+// the activity event that says a turn ended carries the new time, so a
+// client moves the row's time without reading the list again.
+func TestTheActivityEventCarriesTheLastActivity(t *testing.T) {
+	d := newTestDaemon(t, "http://127.0.0.1:1")
+	srv := httptest.NewServer(d.Handler())
+	defer srv.Close()
+	if _, err := d.Loop.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
+		t.Fatal(err)
+	}
+	announced, unsub := d.daemonEvents.subscribe()
+	defer unsub()
+	done, err := d.Loop.Store.Append("s1", events.TypeTurnDone, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.announceActivity("s1")
+	ev := activityFor(t, announced, "s1", func(map[string]any) bool { return true })
+	at, _ := time.Parse(time.RFC3339Nano, ev["last_active_at"].(string))
+	if !at.Equal(done.Timestamp) {
+		t.Errorf("the event says %v, the turn ended at %v", ev["last_active_at"], done.Timestamp)
+	}
+	resp, err := http.Get(srv.URL + "/api/sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var rows []struct {
+		ID           string     `json:"id"`
+		LastActiveAt *time.Time `json:"last_active_at"`
+	}
+	json.NewDecoder(resp.Body).Decode(&rows)
+	for _, r := range rows {
+		if r.ID == "s1" && (r.LastActiveAt == nil || !r.LastActiveAt.Equal(done.Timestamp)) {
+			t.Errorf("the list says %v", r.LastActiveAt)
+		}
+	}
+}

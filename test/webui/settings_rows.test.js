@@ -113,6 +113,8 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
     'settings-panel-tools': [
       ['Panels beside the conversation', ['browser-checkbox', 'browser-restore-checkbox', 'ssh-checkbox', 'ssh-restore-checkbox', 'powershell-checkbox', 'rdp-checkbox']],
       ['Other agents and commands', ['orchestrate-checkbox', 'model-invocable-checkbox']],
+      // Two picks and no switch.
+      ['Translate', []],
     ],
     'settings-panel-behavior': [
       ['Every model', ['smart-agent-checkbox', 'repeat-limit-checkbox']],

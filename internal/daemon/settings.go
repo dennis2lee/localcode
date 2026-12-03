@@ -43,6 +43,8 @@ func (d *Daemon) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"powershell_available": d.PowerShell != nil,
 		"rdp":                  d.Loop.Config.RDPLive(),
 		"rdp_available":        d.RDP != nil,
+		"translate_agent":      d.Loop.TranslateAgent(),
+		"translate_target":     translateTarget(d),
 		"orchestrate":          d.Loop.OrchestrateEnabled(),
 		"model_invocable":      d.Loop.ModelInvocableEnabled(),
 		"model_commands":       d.Loop.ModelCommandNames(),

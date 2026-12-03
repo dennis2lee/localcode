@@ -165,12 +165,15 @@ state instead of merging events: `auto_compact_enabled`,
 `model_commands`, `orchestrate_roster`, `show_tps`, `show_thinking`,
 `show_timestamps`, `auto_delegate`, `auto_delegate_agent`,
 `auto_delegate_match`, `skip_permissions`, `permission_rules`,
-`can_edit_permissions`. `muse_profiles` lists the profiles whose model ID
+`can_edit_permissions`, `translate_agent`, `translate_target`. `muse_profiles` lists the profiles whose model ID
 contains `muse`, sorted, and is `[]` when none does. `browser_available`
 is whether a Chrome or Edge was found to run. `ssh_available` is whether
 the daemon has an SSH manager. `browser_import` is
 `{"from", "profile", "skipped"}` for the last copy of the person's
-profile, or `null` before the first. Changes are announced
+profile, or `null` before the first. `translate_agent` is the agent that
+translates: the one set, or the default agent when none is.
+`translate_target` is the language translations are into, `English`
+until set. Changes are announced
 on the broadcast as `settings.changed`; a client that was not connected
 re-reads this endpoint on load.
 
@@ -207,6 +210,25 @@ has.
 | `POST /api/settings/keep-going` | `{"enabled"}` | `200 {"keep_going", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
 | `POST /api/settings/fold-thinking` | `{"enabled"}` | `200 {"fold_thinking", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
 | `POST /api/settings/repeat-limit` | `{"limit"}`; 0 turns the guard off | `200 {"repeat_limit", "applied": true, "persisted", "error"?}` | `400` bad body, or a limit outside 0..max (text error) |
+| `POST /api/settings/translate` | `{"agent", "target"}`: both, every time. `agent` `""` is the default agent | `200 {"translate_agent", "translate_target", "applied": true, "persisted", "error"?}` | `400` an agent a turn cannot run as, a target that is empty, over 40 characters or holds a control character, or a bad body; `403` a request from another site, or not JSON |
+
+#### Translate
+
+`POST /api/translate` translates `{"text"}` into the `translate_target`
+language with the `translate_agent`'s model: one request, no tools,
+nothing of any conversation. The answer is `200 application/x-ndjson`,
+one JSON object per line, as the model writes:
+
+| `type` | Fields | When |
+|---|---|---|
+| `start` | `agent`, `model`, `target` | First, before the model is asked |
+| `delta` | `text` | Each piece of the translation |
+| `done` | `text` (the whole translation), `cut`, `agent`, `model`, `target` | Last, on success. `cut` is true when the model stopped at its output limit |
+| `error` | `error` | Last, when the model or its provider failed |
+
+Errors before the stream: `400` an empty selection, one over 20,000
+characters, or a bad body; `403` a request from another site, or not
+JSON.
 
 ### The desktop window's own settings
 
@@ -277,7 +299,7 @@ implementations.
 | Method and path | Takes | Answers | Errors |
 |---|---|---|---|
 | `POST /api/sessions` | `{"agent"?}`, default `general-purpose` | `201` the session, stamped with the live workspace | `400` bad body; `409` every session is being deleted; `500` creation failed |
-| `GET /api/sessions` | `?archived=1` for the other list | `200` visible sessions in panel order: sessions never dragged come first, newest first, then the dragged ones in their saved order. Each has `"busy"` (a turn is running here, or the daemon this one took over from is still finishing a turn or a background task in it, which is also why a write to it answers `409` until then; a `session.activity` with `"busy": false` says when it lets go), `"tasks"` (how many tasks and scheduled runs it started are still running, at any depth, background or not) and `"asking"` (it waits for a person: a permission request or a question the model asked) | none |
+| `GET /api/sessions` | `?archived=1` for the other list | `200` visible sessions in panel order: sessions never dragged come first, newest first, then the dragged ones in their saved order. Each has `"last_active_at"` (when work last happened here: a message sent, or a turn that ended or was stopped; absent for a session with none), `"busy"` (a turn is running here, or the daemon this one took over from is still finishing a turn or a background task in it, which is also why a write to it answers `409` until then; a `session.activity` with `"busy": false` says when it lets go), `"tasks"` (how many tasks and scheduled runs it started are still running, at any depth, background or not) and `"asking"` (it waits for a person: a permission request or a question the model asked) | none |
 | `GET /api/sessions/{id}` | nothing | `200` the session. No in-tree caller; both clients use the list plus the event stream | `404` unknown session |
 | `DELETE /api/sessions/{id}` | nothing | `204`. Removes the session, the background work it started, and all their logs; the parent's task row is marked deleted | `404` unknown session; `409` a turn is running |
 | `DELETE /api/sessions` | nothing | `204`. Refuses while any session has a turn in flight | `409` naming the busy sessions |
@@ -343,7 +365,7 @@ model's browser sends, so a page it opens cannot drive the API.
 | `GET /api/sessions/{id}/browser` | nothing | `200 {"has_tab", "url"?, "title"?, "tabs"?, "width", "height"}`; `url` and `title` are the active tab's; `tabs` is every tab in the order opened, each `{"id", "url", "title", "active"}`; `width` and `height` are the page size every coordinate is in: the active tab's, or the height the conversation's next tab opens at | `404` |
 | `GET /api/sessions/{id}/browser/stream` | `Sec-Fetch-Site`, or a `Referer` on the daemon's own host | `200 multipart/x-mixed-replace`, one JPEG per part, as long as the client holds it open. Waits while the conversation has no tab, and starts no browser | `404`; `409` the setting is off; `403` the request has neither header: an open stream offers the model the browser tool, and another site's `<img>` in a browser without Fetch Metadata can suppress its `Referer` |
 | `POST /api/sessions/{id}/browser/size` | `{"width", "height"}`: the room the panel has for the page, in any one unit | `200 {"width", "height"}`: the conversation's tabs, and the tabs it opens after, are 1280 wide and as tall as fills that room at that width, from 320 to 2560. Starts no browser | `400` a size that is not one (either side 0 or less); `404`; `503` a tab the browser did not answer for, which is told the height again with the next size |
-| `POST /api/sessions/{id}/browser/navigate` | `{"url"}` (`http`, `https`, or `about:blank`), or `{"action": "back"\|"forward"\|"reload"}`; starts the browser and opens the tab when there is none | `200 {"url", "title"}` | `400` the page could not load, an address of another scheme, or an unknown action; `403` a deny rule for `browser` covers the page or one a redirect led to, and it was not loaded; `409` the setting is off; `503` the browser could not start |
+| `POST /api/sessions/{id}/browser/navigate` | `{"url"}` (`http`, `https`, `file`, a full path on this computer, or `about:blank`; a file's folder is added to those the conversation's file pages may load from), or `{"action": "back"\|"forward"\|"reload"}`; starts the browser and opens the tab when there is none | `200 {"url", "title"}` | `400` the page could not load, an address of another scheme, a file on another computer, or an unknown action; `403` a deny rule for `browser` covers the page or one a redirect led to, and it was not loaded; `409` the setting is off; `503` the browser could not start |
 | `POST /api/sessions/{id}/browser/tabs` | nothing | `200 {"tabs"}`: opens an empty tab and makes it the active one, starting the browser if it is not running | `409` the setting is off; `503` the browser could not start |
 | `POST /api/sessions/{id}/browser/tabs/{tab}/activate` | nothing | `200 {"tabs"}`: the tab is the one the model's browser tool acts on and the stream shows | `404` no such tab; `409` the setting is off |
 | `DELETE /api/sessions/{id}/browser/tabs/{tab}` | nothing | `200 {"tabs"}`: the tab is closed; when it was the active one, the one before it is | `404` no such tab; `409` the setting is off |
@@ -523,7 +545,7 @@ log events carry `seq`; transient broadcast events (`task.progress`,
 | `thinking.block` | `{"text", "elapsed_ms"}`; logged. A fold block as the record keeps it: the whole reasoning and its time, written when the block ends, or when the stream stops with it open. A client folds the live block on it and takes its text as authoritative; with no live block (a replay) it draws the block folded. Only fold blocks are logged. Never rebuilt into the history the model is sent |
 | `error` | `{"error", "recovered"?, "history_replaced"?, "fallback"?}` a turn failure; distinct from `turn.cancelled`, which is a person stopping it on purpose. `recovered: true` is a notice from a turn that carries on. `fallback` names the model the turn moved to, on the notice that reports the switch. `history_replaced: true` marks the trim that dropped the oldest messages to fit the window: the context usage count went with them, as after a compaction. Also sent daemon-wide, with no `seq`, for update notices: a failed handoff, an MSI install staged from a terminal, or a failed MSI install |
 | `mcp.status` | `{"servers": [{"name", "status", "detail"}]}`; daemon-wide, complete list every time |
-| `session.activity` | `{"session", "busy", "tasks", "asking"}`, the fields as `GET /api/sessions` has them; daemon-wide. The session's whole state, sent whenever its turn, its running tasks and scheduled runs, or a question waiting for a person changes. Also sent for a task's or a scheduled run's own session, which is not in the list; the Web UI draws a scheduled run's waiting there. A daemon before v0.166.0 sends `{"session", "busy"}` alone |
+| `session.activity` | `{"session", "busy", "tasks", "asking", "last_active_at"?}`, the fields as `GET /api/sessions` has them; daemon-wide. The session's whole state, sent whenever its turn, its running tasks and scheduled runs, or a question waiting for a person changes, and within 200 ms of a message sent or a turn ended (once for a burst, such as a fork copying a conversation). Also sent for a task's or a scheduled run's own session, which is not in the list; the Web UI draws a scheduled run's waiting there. A daemon before v0.166.0 sends `{"session", "busy"}` alone |
 | `session.archived` | `{"session", "archived"}`; either direction, daemon-wide |
 | `session.deleted` | `{"session"}`; daemon-wide, since the log it would ride in is gone |
 | `session.renamed` | `{"title"}` |

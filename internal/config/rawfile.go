@@ -374,6 +374,19 @@ func SetSSHRestoreInFile(path string, enabled bool) error {
 	return setBoolInFile(path, "ssh_restore", enabled)
 }
 
+// SetTranslateInFile writes the top-level "translate" block, leaving
+// every other key untouched.
+func SetTranslateInFile(path, agent, target string) error {
+	return updateRawConfig(path, func(raw map[string]json.RawMessage) error {
+		encoded, err := json.Marshal(TranslateConfig{Agent: agent, Target: target})
+		if err != nil {
+			return fmt.Errorf("marshal translate: %w", err)
+		}
+		raw["translate"] = encoded
+		return nil
+	})
+}
+
 // SetRDPInFile writes the top-level "rdp" key, leaving every other key
 // untouched.
 func SetRDPInFile(path string, enabled bool) error {

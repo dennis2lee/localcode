@@ -856,6 +856,37 @@
           <input type="checkbox" class="setting-switch" role="switch" id="model-invocable-checkbox">
         </div>
       </div>
+
+      <!--
+        Translate: the right-click menu's item, in the desktop window on
+        Windows and in the terminal panels. Two picks, not a switch: the
+        agent whose model translates, and the one language every
+        translation is into, whatever language the selection is in.
+      -->
+      <h4 class="settings-group">Translate</h4>
+      <div class="setting-list setting-grid">
+        <div class="setting-pick">
+          <div class="setting-text">
+            <label class="setting-name" for="translate-agent-select">Agent</label>
+            <p class="setting-desc">Its model translates what you select</p>
+          </div>
+          <div class="setting-control">
+            <select id="translate-agent-select"></select>
+          </div>
+        </div>
+        <div class="setting-pick">
+          <div class="setting-text">
+            <label class="setting-name" for="translate-target-select">Into</label>
+            <p class="setting-desc">Every translation is into this language</p>
+          </div>
+          <div class="setting-control">
+            <select id="translate-target-select"></select>
+            <input type="text" id="translate-target-custom" class="typo-custom" placeholder="A language, as you would name it" spellcheck="false" autocomplete="off" maxlength="40" hidden>
+          </div>
+        </div>
+      </div>
+      <p class="note" id="translate-note"></p>
+      <p class="note warn" id="translate-warn" hidden></p>
     </section>
 
     <!--
@@ -1182,6 +1213,21 @@
     <p class="note" id="usage-note"></p>
     <div class="close-row"><button id="usage-close">Close</button></div>
   </div>
+</div>
+<!--
+  A translation: the right-click menu's Translate (js/translate.js), shown
+  beside the selection it translates and over nothing else, so the text it
+  came from stays readable. It closes with Escape, its x, or a click
+  anywhere else. The text arrives as the model writes it.
+-->
+<div id="translate-pop" role="dialog" aria-label="Translation" hidden>
+  <div class="translate-head">
+    <span class="translate-title" id="translate-title">Translation</span>
+    <button type="button" class="icon-btn" id="translate-copy" title="copy the translation">Copy</button>
+    <button type="button" class="icon-btn translate-close" id="translate-close" aria-label="Close the translation" title="close (Escape)">&times;</button>
+  </div>
+  <div class="translate-body" id="translate-body" aria-live="polite"></div>
+  <p class="note translate-meta" id="translate-meta"></p>
 </div>
 <div id="permission-modal">
   <div class="box">

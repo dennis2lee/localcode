@@ -150,7 +150,7 @@ func (m *Manager) guardTarget(p *process, params json.RawMessage, within string)
 		// Every request, not only pages: an allowed page's image, script
 		// or fetch pointed at a denied site would reach it with the
 		// profile's cookies as surely as a page load.
-		conn.On(sess, "Fetch.requestPaused", func(pp json.RawMessage) { go m.decide(p, sess, pp) })
+		conn.On(sess, "Fetch.requestPaused", func(pp json.RawMessage) { go m.decide(p, page, sess, pp) })
 		pending = append(pending, conn.Go(ctx, sess, "Fetch.enable", map[string]any{
 			"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}},
 		}))
@@ -184,6 +184,24 @@ func (m *Manager) guardTarget(p *process, params json.RawMessage, within string)
 					}()
 				})
 				pending = append(pending, conn.Go(ctx, sess, "Page.enable", nil))
+			}
+			// What the page's main frame shows, as it commits: what
+			// decides the folder its files may come from (file.go).
+			// Handled in the read loop, in order with the requests
+			// paused after it.
+			if ev.TargetInfo.Type == "page" && page != "" {
+				conn.On(sess, "Page.frameNavigated", func(pp json.RawMessage) {
+					var nav struct {
+						Frame struct {
+							ID       string `json:"id"`
+							ParentID string `json:"parentId"`
+							URL      string `json:"url"`
+						} `json:"frame"`
+					}
+					if json.Unmarshal(pp, &nav) == nil && nav.Frame.ParentID == "" && nav.Frame.ID == page {
+						m.committed(page, nav.Frame.URL)
+					}
+				})
 			}
 		}
 		// A frame from another site runs in a process of its own, as a
@@ -234,11 +252,14 @@ func forgetDetached(p *process, params json.RawMessage) {
 	}
 }
 
-// decide lets one paused request go, or fails it.
-func (m *Manager) decide(p *process, sess string, params json.RawMessage) {
+// decide lets one paused request go, or fails it. page is the page the
+// request is for, "" for a target that belongs to none.
+func (m *Manager) decide(p *process, page, sess string, params json.RawMessage) {
 	var ev struct {
-		RequestID string `json:"requestId"`
-		Request   struct {
+		RequestID    string `json:"requestId"`
+		FrameID      string `json:"frameId"`
+		ResourceType string `json:"resourceType"`
+		Request      struct {
 			URL     string            `json:"url"`
 			Headers map[string]string `json:"headers"`
 		} `json:"request"`
@@ -251,6 +272,16 @@ func (m *Manager) decide(p *process, sess string, params json.RawMessage) {
 	if m.opts.Block != nil && m.opts.Block(ev.Request.URL) {
 		_ = p.conn.Call(ctx, sess, "Fetch.failRequest", map[string]any{"requestId": ev.RequestID, "errorReason": "BlockedByClient"}, nil)
 		return
+	}
+	// A file only as file.go says: a page, a frame, an image or a script
+	// alike. The page's own document is its main frame's navigation (a
+	// page's main frame has the page's id).
+	main := ev.ResourceType == "Document" && page != "" && ev.FrameID == page
+	if IsFileURL(ev.Request.URL) {
+		if path, err := FilePath(ev.Request.URL); err != nil || !m.fileAllowed(page, path, main) {
+			_ = p.conn.Call(ctx, sess, "Fetch.failRequest", map[string]any{"requestId": ev.RequestID, "errorReason": "AccessDenied"}, nil)
+			return
+		}
 	}
 	cont := map[string]any{"requestId": ev.RequestID}
 	// A request sent before its target was attached, such as the fetch of

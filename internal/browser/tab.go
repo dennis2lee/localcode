@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/png"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -359,14 +360,19 @@ func (t *Tab) Location(ctx context.Context) (Location, error) {
 	return Location{URL: res.TargetInfo.URL, Title: res.TargetInfo.Title}, nil
 }
 
-// NormalizeURL is url as Navigate opens it: a bare host gets https://. It
-// refuses every scheme but http and https, and about:blank: a file: URL
-// would read the disk past the workspace boundary, and a javascript: one
-// runs script in whatever page is open, denied or not.
+// NormalizeURL is url as Navigate opens it: a bare host gets https://,
+// and a full path on this computer becomes its file:// address. It
+// refuses every scheme but http, https and file, and about:blank: a
+// javascript: URL runs script in whatever page is open, denied or not.
+// What a file page may load is the guard's to decide (see file.go).
 func NormalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "about:blank" {
 		return raw, nil
+	}
+	// A file named by its path, as a file manager or a terminal shows it.
+	if localAbs(raw) {
+		return fileURL(filepath.Clean(raw), "", ""), nil
 	}
 	if !strings.Contains(raw, "://") && !strings.HasPrefix(strings.ToLower(raw), "javascript:") {
 		raw = "https://" + raw
@@ -381,8 +387,14 @@ func NormalizeURL(raw string) (string, error) {
 			return "", fmt.Errorf("%q has no host", raw)
 		}
 		return u.String(), nil
+	case "file":
+		p, err := FilePath(raw)
+		if err != nil {
+			return "", err
+		}
+		return fileURL(p, u.RawQuery, u.Fragment), nil
 	}
-	return "", fmt.Errorf("only http and https pages can be opened, not %s:", u.Scheme)
+	return "", fmt.Errorf("only http, https and file pages can be opened, not %s:", u.Scheme)
 }
 
 // ErrBlocked is a load the guard failed: Options.Block said no to the

@@ -269,6 +269,57 @@ func TestThePanelCannotOpenADeniedPage(t *testing.T) {
 	}
 }
 
+// The person opens a file on this computer in the panel's address bar,
+// by its path: it opens wherever it is, with what is beside it (an
+// image here), since the person chose it. A file on another computer is
+// refused.
+func TestThePanelOpensAFileByItsPath(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a browser")
+	}
+	if _, err := browser.Find(""); err != nil {
+		t.Skip("no Chrome or Edge here")
+	}
+	_, srv, id := browserDaemon(t)
+	dir := t.TempDir() // not the conversation's workspace
+	// A 1x1 PNG.
+	pic := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82")
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), pic, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(dir, "report.html")
+	if err := os.WriteFile(page, []byte(`<!doctype html><title>loading</title><img id=i src="pic.png" onload="document.title='with picture'" onerror="document.title='no picture'">`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resp := whenStarted(t, func() *http.Response {
+		return postBrowserJSON(t, srv.URL+"/api/sessions/"+id+"/browser/navigate", map[string]string{"url": page})
+	})
+	var got struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	}
+	json.NewDecoder(resp.Body).Decode(&got)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(got.URL, "file:///") || !strings.HasSuffix(got.URL, "/report.html") {
+		t.Fatalf("open %s: %d %+v", page, resp.StatusCode, got)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for got.Title == "loading" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		resp := postBrowserJSON(t, srv.URL+"/api/sessions/"+id+"/browser/navigate", map[string]string{"action": "reload"})
+		json.NewDecoder(resp.Body).Decode(&got)
+		resp.Body.Close()
+	}
+	if got.Title != "with picture" {
+		t.Errorf("the file's own picture: title %q", got.Title)
+	}
+	resp = postBrowserJSON(t, srv.URL+"/api/sessions/"+id+"/browser/navigate", map[string]string{"url": "file://fileserver/share/report.html"})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a file on another computer = %d, want 400", resp.StatusCode)
+	}
+}
+
 // With the setting off the panel's routes refuse, so nothing opens the
 // browser and no stream makes a conversation count as watched.
 func TestThePanelRoutesRefuseWithTheSettingOff(t *testing.T) {
