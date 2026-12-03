@@ -330,13 +330,28 @@ func (e *e2e) notepad() (uintptr, *exec.Cmd) {
 // editorValue is Notepad's text as a read shows it.
 func (e *e2e) editorValue(tg *target, step string) (Node, string) {
 	e.t.Helper()
-	nodes := e.find(tg, step, "Edit", "")
-	for _, n := range nodes {
+	// Notepad's editor is an Edit in older builds and a Document named
+	// "Text Editor" in the one on Windows Server 2025 (a RichEdit).
+	nodes, err := tg.Read(context.Background(), ReadOptions{})
+	if err != nil {
+		e.fail(tg, step, "read: %v", err)
+	}
+	var first *Node
+	for i, n := range nodes {
+		if n.Role != "Edit" && n.Role != "Document" {
+			continue
+		}
 		if n.Name == "Text Editor" {
 			return n, n.Value
 		}
+		if first == nil {
+			first = &nodes[i]
+		}
 	}
-	return nodes[0], nodes[0].Value
+	if first == nil {
+		e.fail(tg, step, "no Edit or Document in Notepad")
+	}
+	return *first, first.Value
 }
 
 func crlf(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
@@ -458,7 +473,8 @@ func TestAppsUIASlots(t *testing.T) {
 				release(el)
 				return
 			}
-			if cachedInt(el, slotElemCachedControlType) == ctEdit {
+			// An Edit, or the Document a RichEdit Notepad exposes.
+			if ct := cachedInt(el, slotElemCachedControlType); ct == ctEdit || ct == ctDocument {
 				edit = el
 				return
 			}
@@ -476,7 +492,7 @@ func TestAppsUIASlots(t *testing.T) {
 		addRef(root)
 		walk(root, 0)
 		if edit == 0 {
-			return errors.New("no Edit in Notepad")
+			return errors.New("no Edit or Document in Notepad")
 		}
 		defer release(edit)
 		if hr := comCall(edit, slotElemSetFocus); failed(hr) {
@@ -1271,7 +1287,10 @@ func closeEdge(t *testing.T, profile string, cmd *exec.Cmd) {
 func TestAppsRefusedConsole(t *testing.T) {
 	e := newE2E(t)
 	ctx := context.Background()
-	e.start(createNewConsole, "cmd.exe", "/k", "title apps-e2e-console")
+	// Through conhost.exe, so the console has a window of its own
+	// (ConsoleWindowClass) whatever the default terminal is: on the
+	// runner a plain cmd.exe opens inside Windows Terminal.
+	e.start(createNewConsole, "conhost.exe", "cmd.exe", "/k", "title apps-e2e-console")
 	var w Window
 	if err := eventually(20*time.Second, func() error {
 		ws, err := e.b.Windows(ctx)
@@ -1307,7 +1326,13 @@ func TestAppsHung(t *testing.T) {
 	e := newE2E(t)
 	ctx := context.Background()
 	log := filepath.Join(t.TempDir(), "hung.log")
-	e.start(createNoWindow, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath("hung.ps1"), "-Log", log, "-HangAfterMs", "4000")
+	// A program of its own: a window hosted in powershell.exe is refused
+	// as a shell, which is right, and would never be connected.
+	exe := filepath.Join(t.TempDir(), "hungapp.exe")
+	if out, err := exec.Command("go", "build", "-o", exe, "../../test/apps-e2e/hungapp").CombinedOutput(); err != nil {
+		e.fail(nil, "build the hung app", "%v\n%s", err, out)
+	}
+	e.start(0, exe, "-log", log, "-hang-after", "4s")
 	hwnd := waitWindow(30*time.Second, func(h uintptr) bool { return windowText(h) == "apps-e2e-hung" })
 	if hwnd == 0 {
 		e.fail(nil, "the hung window", "it did not open in 30s")
