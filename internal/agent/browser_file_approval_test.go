@@ -50,6 +50,7 @@ func TestAnApprovalIsForTheTabItWasGivenIn(t *testing.T) {
 	loop.Tools = reg
 	manager := browser.NewManager(browser.Options{DataDir: dir, Block: BrowserBlock(loop), FileRoot: func(string) string { return work }})
 	defer manager.Close()
+	startBrowser(t, manager)
 	loop.BrowserViewing = func(string) bool { return true }
 	loop.Config.SetBrowserRuntime(true)
 	tool := NewBrowserTool(loop, manager)

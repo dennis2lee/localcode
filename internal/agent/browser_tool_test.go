@@ -22,6 +22,21 @@ import (
 
 // The browser is offered to a turn only with the setting on and a GUI
 // window showing the conversation, and never to an unattended one.
+// startBrowser starts m's browser before a test's first browser call, and
+// waits for it as long as a start may take. The tool waits a minute, and
+// the first start on a fresh runner took up to 73 seconds (see
+// browser.startFor): whichever test met it failed with "the browser is
+// still starting" (v0.188.1's CI, on Windows). The start opens a tab for
+// a conversation of its own, which the tests never look at.
+func startBrowser(t *testing.T, m *browser.Manager) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	if _, err := m.Tab(ctx, "start-the-browser"); err != nil {
+		t.Fatalf("the browser did not start: %v", err)
+	}
+}
+
 func TestTheBrowserIsOfferedOnlyWhereSomebodyIsWatching(t *testing.T) {
 	loop := newSmartLoop(t, "http://127.0.0.1:1")
 	ctx := WithSessionID(context.Background(), "s1")
@@ -179,6 +194,7 @@ c.putImageData(d, 0, 0);</script>`)
 	// The guard as cmd/localcode wires it.
 	manager := browser.NewManager(browser.Options{DataDir: dir, Block: BrowserBlock(loop)})
 	defer manager.Close()
+	startBrowser(t, manager)
 	watching := false
 	loop.BrowserViewing = func(string) bool { return watching }
 	loop.Config.SetBrowserRuntime(true)
@@ -447,6 +463,7 @@ func TestTheBrowserToolOpensAFileAsReadFileWould(t *testing.T) {
 	}}}
 	manager := browser.NewManager(browser.Options{DataDir: dir, Block: BrowserBlock(loop), FileRoot: func(string) string { return work }})
 	defer manager.Close()
+	startBrowser(t, manager)
 	loop.BrowserViewing = func(string) bool { return true }
 	loop.Config.SetBrowserRuntime(true)
 	tool := NewBrowserTool(loop, manager)

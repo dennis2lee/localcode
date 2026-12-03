@@ -74,6 +74,7 @@ func newReviewBrowserHarness(t *testing.T, work string, allowAsk bool) (*Loop, *
 	loop.Tools = reg
 	manager := browser.NewManager(browser.Options{DataDir: dir, Block: BrowserBlock(loop), FileRoot: func(string) string { return work }})
 	t.Cleanup(manager.Close)
+	startBrowser(t, manager)
 	loop.BrowserViewing = func(string) bool { return true }
 	loop.Config.SetBrowserRuntime(true)
 	tool := NewBrowserTool(loop, manager)

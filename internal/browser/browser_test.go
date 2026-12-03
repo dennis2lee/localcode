@@ -103,8 +103,12 @@ func testSite(t *testing.T) string {
 	return srv.URL
 }
 
+// ctxFor bounds a test's call. A minute past startFor: whichever test
+// starts the browser first on a fresh runner meets the machine's first
+// start, which took up to 73 seconds there, and a minute failed it with
+// ErrStarting (internal/browser on Windows, v0.188.1's CI).
 func ctxFor(t *testing.T) context.Context {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), startFor+time.Minute)
 	t.Cleanup(cancel)
 	return ctx
 }
