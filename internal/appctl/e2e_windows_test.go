@@ -711,7 +711,14 @@ func TestAppsInputRules(t *testing.T) {
 	if _, err := tg.Type(ctx, Keys{Text: "a"}, true); err != nil {
 		e.fail(tg, "type a", "%v", err)
 	}
+	unicode := theSink.injected.Load() - injected
+	// A key by its virtual key code as well as one by its character
+	// (VK_PACKET), in case raw input reports only the first.
+	if _, err := tg.Type(ctx, Keys{Combo: "end"}, true); err != nil {
+		e.fail(tg, "press End", "%v", err)
+	}
 	time.Sleep(300 * time.Millisecond)
+	t.Logf("the input sink saw %d injected events for a typed character, %d in all", unicode, theSink.injected.Load()-injected)
 	if theSink.injected.Load() <= injected {
 		e.fail(tg, "the input sink", "it saw none of the injected keys (injected %d before, %d after): raw input does not reach its message-only window", injected, theSink.injected.Load())
 	}
