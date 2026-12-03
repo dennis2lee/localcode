@@ -112,6 +112,9 @@ type sessionSwitchedMsg struct {
 	// nil when it could not be read. Carried here so it is in force
 	// before the new stream's first event is.
 	showThinking *bool
+	// settings is the whole read, nil when it failed: the apps setting
+	// in it decides whether this client polls the conversation's apps.
+	settings *client.Settings
 }
 
 // settingsMsg is GET /api/settings, read when the TUI starts.

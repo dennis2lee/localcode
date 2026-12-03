@@ -1,6 +1,7 @@
 import { app, session } from './state.js';
 import * as apiClient from './api.js';
 import { appendUser, appendTool, appendToolLines, appendError } from './transcript.js';
+import { appsPickerFilter, appsPickerRefusal, openAppsPicker } from './apps.js';
 
 // isPlainPrompt reports whether text is an ordinary chat message rather
 // than a "/"-prefixed command. Only plain prompts are safe to queue while
@@ -40,6 +41,8 @@ const LOCAL_HELP = [
   '  /agent              list registered agents',
   '  /agent <name>        switch to that agent (also available via the header dropdown)',
   '  /commands          list registered custom commands',
+  '  + connect app       pick a window on this computer for the model to work in;',
+  '                        /connect-app [filter] and /apps connect [filter] open the same picker',
   '  exit, :q            just show a message (close the browser tab yourself)',
 ];
 
@@ -68,6 +71,22 @@ export function helpLines() {
 // true if `text` was a local command (and thus already handled).
 export async function tryLocalCommand(text) {
   const lower = text.toLowerCase();
+
+  // The window picker: "/connect-app [filter]" and "/apps connect
+  // [filter]" open it with the filter filled in. Connecting is the
+  // person's own act, which the daemon checks, so it is this page's
+  // dialog and never a message. The rest of /apps is the daemon's.
+  const pick = appsPickerFilter(text);
+  if (pick !== null) {
+    const refusal = appsPickerRefusal();
+    if (refusal) {
+      appendUser(text);
+      appendTool(refusal);
+      return true;
+    }
+    openAppsPicker(pick);
+    return true;
+  }
 
   if (lower === 'exit' || lower === ':q') {
     appendUser(text);

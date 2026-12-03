@@ -218,6 +218,19 @@ func localCommands() []localCommand {
 			},
 		},
 		{
+			// The picker over the windows on the daemon's computer. A
+			// command of this client's, because connecting is the
+			// person's act and the daemon checks that a key came just
+			// before it. "/apps connect [filter]" is read as this (see
+			// dispatchLocalCommand); the rest of /apps is the daemon's.
+			name:     "/connect-app",
+			takesArg: true,
+			help:     "pick a window on this computer to connect to this conversation; /connect-app <filter> narrows the list, /apps connect does the same",
+			run: func(m *Model, arg string) tea.Cmd {
+				return m.fetchAppWindows(arg)
+			},
+		},
+		{
 			name: "/commands",
 			help: "list registered custom commands",
 			run: func(m *Model, _ string) tea.Cmd {
@@ -282,6 +295,11 @@ func matchLocalCommand(text string, cmd localCommand) (arg string, ok bool) {
 // whether anything matched at all — false means text should go to the
 // model (an unmatched "/"-prefixed word, a custom command, or plain chat).
 func dispatchLocalCommand(m *Model, text string) (tea.Cmd, bool) {
+	// "/apps connect [filter]" opens the window picker, as
+	// "/connect-app [filter]" does. Only that form: /apps itself, and
+	// its list, hold, release, disconnect, on and off, are the daemon's,
+	// so /apps cannot be an entry of its own in the table below.
+	text = appsConnectAsConnectApp(text)
 	for _, cmd := range localCommands() {
 		if arg, ok := matchLocalCommand(text, cmd); ok {
 			return cmd.run(m, arg), true

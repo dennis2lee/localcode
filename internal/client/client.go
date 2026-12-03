@@ -14,6 +14,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -404,6 +405,11 @@ type Settings struct {
 	// daemon older than the key answers without it, and a plain false
 	// would read that as "hide".
 	ShowThinking *bool `json:"show_thinking,omitempty"`
+	// Apps is the apps setting, and AppsAvailable whether the daemon can
+	// reach its computer's windows. A client polls a conversation's apps
+	// while both are true.
+	Apps          bool `json:"apps,omitempty"`
+	AppsAvailable bool `json:"apps_available,omitempty"`
 }
 
 // GetSettings fetches the daemon's current process-global settings — for
@@ -412,6 +418,96 @@ type Settings struct {
 func (c *Client) GetSettings(ctx context.Context) (Settings, error) {
 	var out Settings
 	err := c.doJSON(ctx, http.MethodGet, "/api/settings", nil, &out)
+	return out, err
+}
+
+// AppWindow is one top-level window on the daemon's computer, as the apps
+// picker lists it (GET /api/apps/windows). The JSON of appctl.Window.
+type AppWindow struct {
+	// Token names this exact window for ConnectApp. Signed by the
+	// daemon, and good only while the window is the same one.
+	Token  string `json:"token"`
+	Handle uint64 `json:"handle,omitempty"`
+	PID    uint32 `json:"pid,omitempty"`
+	// Exe is the image name (notepad.exe), Path the full image path.
+	Exe   string `json:"exe"`
+	Path  string `json:"path,omitempty"`
+	Title string `json:"title"`
+	Class string `json:"class,omitempty"`
+	// Minimized: the window is minimized now.
+	Minimized bool `json:"minimized,omitempty"`
+	// Refused is why the window cannot be connected; empty when it can.
+	Refused string `json:"refused,omitempty"`
+	// Warn is what the person should know before connecting it.
+	Warn    string `json:"warn,omitempty"`
+	Browser bool   `json:"browser,omitempty"`
+}
+
+// App is one window connected to a conversation: what the connect call
+// answers with, and one row of the conversation's apps.
+type App struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Exe   string `json:"exe"`
+	Path  string `json:"path,omitempty"`
+	// State is connected or ended, or a word for a state between
+	// (locked, not responding); Ended says why one ended.
+	State string `json:"state,omitempty"`
+	Ended string `json:"ended,omitempty"`
+	Held  bool   `json:"held,omitempty"`
+}
+
+// AppsState is a conversation's apps as the daemon has them now (GET
+// /api/sessions/{id}/apps). Asking is also what tells the daemon a client
+// shows the conversation, which is when the model is offered the apps
+// tool.
+type AppsState struct {
+	Available bool     `json:"available"`
+	Reason    string   `json:"reason,omitempty"`
+	Apps      []App    `json:"apps"`
+	Held      []string `json:"held,omitempty"`
+}
+
+// ListAppWindows lists the windows on the daemon's computer a person can
+// connect, the ones it refuses included, each with its reason.
+//
+// Read either as the list itself or as {"windows": [...]}, so a daemon
+// that wraps the list later is still read.
+func (c *Client) ListAppWindows(ctx context.Context) ([]AppWindow, error) {
+	var raw json.RawMessage
+	if err := c.doJSON(ctx, http.MethodGet, "/api/apps/windows", nil, &raw); err != nil {
+		return nil, err
+	}
+	var list []AppWindow
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return list, nil
+	}
+	var wrapped struct {
+		Windows []AppWindow `json:"windows"`
+	}
+	if err := json.Unmarshal(raw, &wrapped); err != nil {
+		return nil, fmt.Errorf("read the window list: %w", err)
+	}
+	return wrapped.Windows, nil
+}
+
+// ConnectApp connects the window token names to a conversation. Only the
+// person may: the daemon refuses unless a key or a click at its computer
+// came just before, so this is called from a key the person pressed.
+func (c *Client) ConnectApp(ctx context.Context, sessionID, token string) (App, error) {
+	var out App
+	err := c.doJSON(ctx, http.MethodPost, "/api/sessions/"+url.PathEscape(sessionID)+"/apps/connect",
+		map[string]string{"token": token}, &out)
+	if errors.Is(err, errEmptyBody) {
+		return out, nil
+	}
+	return out, err
+}
+
+// SessionApps reads a conversation's apps.
+func (c *Client) SessionApps(ctx context.Context, sessionID string) (AppsState, error) {
+	var out AppsState
+	err := c.doJSON(ctx, http.MethodGet, "/api/sessions/"+url.PathEscape(sessionID)+"/apps", nil, &out)
 	return out, err
 }
 

@@ -514,12 +514,23 @@ func (m *Model) applyEvent(ev events.Event) {
 		m.settleThinkingBlock(strField(ev.Data, "text"),
 			time.Duration(intField(ev.Data, "elapsed_ms"))*time.Millisecond)
 	case events.TypeSettingsChanged:
-		// The daemon-wide switches, as a snapshot. Only show_thinking is
-		// this client's to keep; the roster refetch it also brings is
-		// in handleServerEvent.
+		// The daemon-wide switches, as a snapshot. Only show_thinking and
+		// the apps switch are this client's to keep; the roster refetch
+		// it also brings is in handleServerEvent.
 		if v, ok := ev.Data["show_thinking"].(bool); ok {
 			m.hideThinking = !v
 		}
+		// The apps switch, and whether the daemon can reach its
+		// computer's windows when the snapshot says: the poll starts or
+		// ends with them (handleServerEvent, apps.go).
+		var apps, appsAvailable *bool
+		if v, ok := ev.Data["apps"].(bool); ok {
+			apps = &v
+		}
+		if v, ok := ev.Data["apps_available"].(bool); ok {
+			appsAvailable = &v
+		}
+		m.noteAppsSettings(apps, appsAvailable)
 	case events.TypeThinkingEnd:
 		m.thinking = false
 		m.skipFoldDeltas = false

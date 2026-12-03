@@ -4,6 +4,7 @@ import * as apiClient from './api.js';
 import { appendTool, appendError, appendPendingUser, dropPendingUser, noteReceipt, queueRefused, abandonQueued, resendQueued, leaveAskUnanswered, forgetAskLine } from './transcript.js';
 import { renderStatusBar } from './render.js';
 import { isPlainPrompt, tryLocalCommand } from './commands.js';
+import { appsPickerFilter } from './apps.js';
 import { resetCompletion } from './complete.js';
 
 const defaultInputPlaceholder = inputEl.placeholder;
@@ -680,6 +681,19 @@ export async function sendMessage() {
   if (!text && images.length === 0) return;
   if (!session.sessionID) {
     sendOnceOpen();
+    return;
+  }
+
+  // The window picker opens whatever the conversation is doing. It
+  // sends the daemon nothing, and the model may be waiting, mid-turn or
+  // on a question, for exactly this window to be connected: taken as
+  // the answer, or refused as a command a running turn cannot take, the
+  // person would have no way to connect one from the keyboard.
+  if (images.length === 0 && appsPickerFilter(text) !== null) {
+    rememberPrompt(text);
+    inputEl.value = '';
+    autoResizeInput();
+    await tryLocalCommand(text);
     return;
   }
 

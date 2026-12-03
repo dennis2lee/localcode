@@ -76,7 +76,7 @@ const byId = (els, id) => els.find((e) => e.attrs.id === id);
 test('every switch in the window is one row: a name, one line, and the switch on the right', () => {
   const els = elementsOf(settingsMarkup());
   const switches = els.filter((e) => e.tag === 'input' && e.attrs.type === 'checkbox');
-  assert.equal(switches.length, 12, `expected the twelve switches, found ${switches.length}`);
+  assert.equal(switches.length, 13, `expected the thirteen switches, found ${switches.length}`);
   for (const box of switches) {
     const id = box.attrs.id;
     const row = box.parent;
@@ -111,7 +111,7 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
   const els = elementsOf(settingsMarkup());
   const want = {
     'settings-panel-tools': [
-      ['Panels beside the conversation', ['browser-checkbox', 'browser-restore-checkbox', 'ssh-checkbox', 'ssh-restore-checkbox', 'powershell-checkbox', 'rdp-checkbox']],
+      ['Panels beside the conversation', ['browser-checkbox', 'browser-restore-checkbox', 'ssh-checkbox', 'ssh-restore-checkbox', 'powershell-checkbox', 'rdp-checkbox', 'apps-checkbox']],
       ['Other agents and commands', ['orchestrate-checkbox', 'model-invocable-checkbox']],
       // Two picks and no switch.
       ['Translate', []],
@@ -140,7 +140,7 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
     assert.deepEqual(got, groups, `${panelId} is not grouped as decided`);
   }
   // The rows of one group share one box.
-  for (const [a, b] of [['browser-checkbox', 'ssh-checkbox'], ['browser-checkbox', 'browser-restore-checkbox'], ['ssh-checkbox', 'ssh-restore-checkbox'], ['ssh-checkbox', 'powershell-checkbox'], ['orchestrate-checkbox', 'model-invocable-checkbox'],
+  for (const [a, b] of [['browser-checkbox', 'ssh-checkbox'], ['browser-checkbox', 'browser-restore-checkbox'], ['ssh-checkbox', 'ssh-restore-checkbox'], ['ssh-checkbox', 'powershell-checkbox'], ['rdp-checkbox', 'apps-checkbox'], ['orchestrate-checkbox', 'model-invocable-checkbox'],
     ['smart-agent-checkbox', 'repeat-limit-checkbox'], ['fold-thinking-checkbox', 'keep-going-checkbox']]) {
     const listOf = (id) => byId(els, id).ancestors.find((x) => x.classes.includes('setting-list'));
     assert.equal(listOf(a), listOf(b), `${a} and ${b} are in one group and two boxes`);
@@ -234,7 +234,7 @@ test('the switch is drawn from the checkbox with CSS only, and can be seen to ha
 });
 
 // Every note under a switch, by the setting it is under.
-const NOTES = ['smart-agent-note', 'browser-note', 'browser-restore-note', 'ssh-note', 'ssh-restore-note', 'powershell-note', 'orchestrate-note', 'model-invocable-note', 'fold-thinking-note'];
+const NOTES = ['smart-agent-note', 'browser-note', 'browser-restore-note', 'ssh-note', 'ssh-restore-note', 'powershell-note', 'orchestrate-note', 'model-invocable-note', 'fold-thinking-note', 'apps-note'];
 
 test('with every switch off, no note under one says anything', async () => {
   const off = {
@@ -493,4 +493,125 @@ test('a browser restore switch the daemon refuses goes back, and says so', async
   await app.settle();
   assert.equal(box.checked, true);
   assert.match(app.el('browser-restore-note').textContent, /^Not changed: /);
+});
+
+// Apps on this computer: the SSH row's shape, drawn where the daemon can
+// reach this computer's windows, and on Windows (the daemon has
+// PowerShell) also where it cannot just now, with the reason, since that
+// is something a person can change. Anywhere else there are no windows to
+// reach and no row.
+test('the apps row is shown where the daemon reaches windows, and on Windows says why it cannot', async () => {
+  for (const [what, extra, hidden] of [
+    ['a daemon that does not say', { apps: false }, true],
+    ['not Windows', { apps: false, apps_available: false, apps_reason: 'apps on this computer work on Windows only', powershell_available: false }, true],
+    ['Windows, unavailable with no reason given', { apps: false, apps_available: false, powershell_available: true }, true],
+    ['Windows, elevated', { apps: false, apps_available: false, apps_reason: 'localcode is running elevated', powershell_available: true }, false],
+    ['available', { apps: false, apps_available: true, powershell_available: true }, false],
+  ]) {
+    const app = await withPowerShell(extra, { 'GET /api/apps': [] });
+    app.el('settings-btn').click();
+    await app.settle();
+    assert.equal(app.el('apps-settings').hidden, hidden, what);
+  }
+
+  // Where it cannot work now: the reason in the note, the switch held
+  // off, and no "How it asks" for a feature that cannot ask anything.
+  let app = await withPowerShell({ apps: false, apps_available: false, apps_reason: 'localcode is running elevated', powershell_available: true });
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('apps-note').textContent, 'Not available now: localcode is running elevated');
+  assert.equal(app.el('apps-checkbox').disabled, true);
+  assert.equal(app.el('apps-how').hidden, true);
+
+  app = await withPowerShell({ apps: true, apps_available: true, powershell_available: true }, {
+    'GET /api/apps': [],
+    'GET /api/sessions/*/apps': { available: true, apps: [] },
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('apps-note').textContent, '');
+  assert.equal(app.el('apps-checkbox').disabled, false);
+  assert.equal(app.el('apps-checkbox').checked, true);
+  assert.equal(app.el('apps-how').hidden, false);
+
+  // How it asks is fixed, so it is markup in the row.
+  const els = elementsOf(settingsMarkup());
+  const row = byId(els, 'apps-settings');
+  assert.ok('hidden' in row.attrs, 'the apps row is shown before the daemon says it can reach windows');
+  assert.equal(els.find((e) => e.tag === 'label' && inside(e, row)).text, 'Apps on this computer');
+  const more = els.find((e) => e.tag === 'details' && inside(e, row));
+  assert.ok(more && more.classes.includes('setting-more'), 'the apps row has no "How it asks"');
+  assert.match(more.text, /^How it asks /);
+  assert.match(more.text, /Only you connect a window/);
+  assert.match(more.text, /Reading a connected window .* asks nothing/);
+  assert.match(more.text, /\(rule key apps_input/);
+  assert.match(more.text, /Allow for this session covers that window in this conversation/);
+  assert.match(more.text, /Typing text and setting a value ask every time/);
+  assert.match(more.text, /In File Explorer every action asks/);
+  assert.match(more.text, /Hold keeps the model out of a window, reading included/);
+  assert.match(more.text, /letting go of a hold is yours, as connecting is/);
+  assert.match(more.text, /10 seconds after you worked in it/);
+  assert.match(more.text, /Turning it off disconnects every app\./);
+  assert.ok(inside(byId(els, 'apps-live'), row));
+});
+
+test('the apps switch posts its setting, draws the section, and keeps a warning that it was not saved', async () => {
+  const app = await withPowerShell({ apps: false, apps_available: true, powershell_available: true }, {
+    'POST /api/settings/apps': (body) => ({ apps: body.enabled, applied: true, persisted: false, error: 'config.json is read-only' }),
+    'GET /api/apps': [],
+    'GET /api/sessions/*/apps': { available: true, apps: [] },
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('apps-section').hidden, true);
+  const box = app.el('apps-checkbox');
+  box.checked = true;
+  box.fire('change');
+  await app.settle();
+  assert.deepEqual(app.callsTo('POST', '/api/settings/apps').map((c) => c.body.enabled), [true]);
+  assert.equal(app.app.apps, true);
+  assert.equal(app.el('apps-section').hidden, false, 'the switch did not draw the Apps section');
+  assert.match(app.el('apps-warn').textContent, /Applied, but not saved to config\.json/);
+
+  // "/apps off" in another window: the switch follows, the warning goes,
+  // and so does the section.
+  announce(app, { apps: false });
+  await app.settle();
+  assert.equal(box.checked, false);
+  assert.equal(app.el('apps-warn').hidden, true);
+  assert.equal(app.el('apps-section').hidden, true);
+});
+
+test('an apps switch the daemon refuses goes back, and says so', async () => {
+  const app = await withPowerShell({ apps: false, apps_available: true, powershell_available: true }, {
+    'POST /api/settings/apps': { status: 409, body: { error: 'an app action just ran; answer again' } },
+    'GET /api/apps': [],
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  const box = app.el('apps-checkbox');
+  box.checked = true;
+  box.fire('change');
+  await app.settle();
+  assert.equal(box.checked, false);
+  assert.equal(app.app.apps, false);
+  assert.match(app.el('apps-note').textContent, /^Not changed: .*an app action just ran/);
+  assert.equal(app.el('apps-section').hidden, true);
+});
+
+test('the apps row lists every app connected now, and disconnects one', async () => {
+  let open = [{ session: 'sess-1', session_title: 'first session', id: 'a1', exe: 'notepad.exe', title: 'notes.txt - Notepad' }];
+  const app = await withPowerShell({ apps: true, apps_available: true, powershell_available: true }, {
+    'GET /api/apps': () => open,
+    'GET /api/sessions/*/apps': { available: true, apps: [] },
+    'DELETE /api/sessions/*/apps/*': () => { open = []; return { status: 204 }; },
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  const rows = () => app.el('apps-live').children.map((r) => r.textContent);
+  assert.deepEqual(rows(), ['notepad.exe "notes.txt - Notepad" (a1) in first sessionDisconnect']);
+  app.el('apps-live').children[0].querySelectorAll('button')[0].click();
+  await app.settle();
+  assert.deepEqual(app.callsTo('DELETE', /\/apps\//).map((c) => c.path), ['/api/sessions/sess-1/apps/a1']);
+  assert.deepEqual(rows(), ['No app is connected.']);
 });

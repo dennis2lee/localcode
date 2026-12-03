@@ -51,6 +51,7 @@ import { initBrowserPanel, renderBrowserPanel } from './browser.js';
 import { initSSHPanel, renderSSHPanel } from './ssh.js';
 import { initPowerShellPanel, renderPowerShellPanel } from './powershell.js';
 import { initRDPPanel, renderRDPPanel } from './rdp.js';
+import { initAppsPanel, renderAppsPanel, appsPicker } from './apps.js';
 import { initTranslate, translateOpen, closeTranslate } from './translate.js';
 import { wireExternalLinks } from './links.js';
 
@@ -206,7 +207,7 @@ document.addEventListener('keydown', (e) => {
   // nothing, and pressed Escape to put the window away has not asked to
   // throw the turn away with it. A question dialog says it too: Escape
   // answers "no", and answering a question is not stopping the work.
-  if (e.key === 'Escape' && e.target !== inputEl && !permissionRequest.isOpen && !settings.isOpen && !anyPromptOpen()) {
+  if (e.key === 'Escape' && e.target !== inputEl && !permissionRequest.isOpen && !settings.isOpen && !anyPromptOpen() && !appsPicker.isOpen) {
     cancelTurn();
     return;
   }
@@ -341,6 +342,7 @@ async function init() {
   initSSHPanel();
   initPowerShellPanel();
   initRDPPanel();
+  initAppsPanel();
   initTranslate();
   wireExternalLinks();
   initResizers();
@@ -375,6 +377,7 @@ async function init() {
   renderSSHPanel();
   renderPowerShellPanel();
   renderRDPPanel();
+  renderAppsPanel();
 
   // The section stays collapsed by default: it is where things go to be
   // out of the way. What it does not do any more is stay unloaded, for
@@ -445,6 +448,7 @@ export { copiedText } from './clipboard.js';
 export { isMac as terminalIsMac } from './termpanel.js';
 export { renderPowerShellPanel, powershellShown } from './powershell.js';
 export { renderRDPPanel, rdpShown } from './rdp.js';
+export { renderAppsPanel, appsShown, appsPicker, POLL_MS as APPS_POLL_MS } from './apps.js';
 export { fitsWith, makeRoomFor, showPanelsFor, forgetPanels, VIEWS_KEEP, SSH_BOUNDS, PS_BOUNDS } from './resize.js';
 export { snapshotURL } from './transcript.js';
 export { externalHref, openExternally } from './links.js';

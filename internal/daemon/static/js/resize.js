@@ -351,9 +351,23 @@ function attachToggle(btn, panel, handle, key) {
 
 // expandPanel shows a collapsed panel the program wants seen (the SSH or
 // PowerShell panel, when a terminal wants the person; the remote desktop
-// panel, when the model asks to work in a connection), as its toggle
-// would, and remembers that.
+// panel, when the model asks to work in a connection; the right panel,
+// when the model starts working in an app on this computer, so its Hold
+// is in reach), as its toggle would, and remembers that.
 export function expandPanel(name) {
+  if (name === 'right') {
+    // A side panel: it needs no room made for it, which is what the wide
+    // panels' branch below does first.
+    if (!rightPanel || !rightPanel.classList.contains('collapsed')) return;
+    setCollapsed(rightPanel, resizeRightHandle, false);
+    store({ rightCollapsed: false });
+    if (toggleRightBtn) {
+      toggleRightBtn.setAttribute('aria-expanded', 'true');
+      toggleRightBtn.classList.remove('attention');
+    }
+    rememberPanels();
+    return;
+  }
   const w = widePanels().find((x) => x.name === name && (name === 'ssh' || name === 'powershell' || name === 'rdp'));
   if (!w || !w.panel) return;
   if (!w.panel.classList.contains('collapsed')) return;

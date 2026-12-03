@@ -52,6 +52,20 @@ func (m *Model) dequeue() tea.Cmd {
 // prompt, queue or reject input while a turn is running, or dispatch a
 // local command / send an ordinary prompt.
 func handleEnter(m Model) (tea.Model, tea.Cmd) {
+	// The window picker opens whatever the conversation is doing. It
+	// sends the daemon nothing, and the model may be waiting, mid-turn or
+	// on a question, for exactly this window to be connected: taken as
+	// the answer, or refused as a command a running turn cannot take,
+	// there would be no way to connect one from here. Not over a
+	// permission request, which is answered first.
+	if text := strings.TrimSpace(m.input.Value()); m.pending == nil {
+		if filter, ok := appPickerForm(text); ok {
+			m.rememberPrompt(text)
+			m.input.Reset()
+			m.resizeLayout()
+			return m, m.fetchAppWindows(filter)
+		}
+	}
 	// A question the model asked takes whatever the person wrote, in
 	// their own words. That is the escape hatch that keeps four canned
 	// options from being a dead end: the right answer is often "neither,

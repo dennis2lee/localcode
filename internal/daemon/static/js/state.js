@@ -87,6 +87,15 @@ export const app = {
   // connections (on Windows): false until the daemon says otherwise.
   rdp: false,
   rdpAvailable: false,
+  // Apps on this computer: whether the model may read and work in the
+  // application windows the person connects to a conversation, listed in
+  // the right panel's Apps section. See apps.js. Available only where the
+  // daemon can reach this computer's windows (Windows, loopback, not
+  // elevated, an unlocked desktop): false until the daemon says so, and
+  // appsReason says why not when it does not.
+  apps: false,
+  appsAvailable: false,
+  appsReason: '',
   // Translate: the agent whose model translates a selection, and the
   // language every translation is into. See translate.js.
   translateAgent: '',

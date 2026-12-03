@@ -55,6 +55,15 @@ const calls = (api, id) => ({
   deleteSchedule: () => api.deleteSchedule('S', id),
   deleteSchedule_session: () => api.deleteSchedule(id, 'X'),
   uploadFile: () => api.uploadFile(id, new Blob(['x']), 'f.txt'),
+  // Apps on this computer. A DELETE of /api/sessions/{id}/apps/.. would
+  // be a DELETE of the apps collection, and one of /apps/../.. the
+  // conversation itself.
+  getSessionApps: () => api.getSessionApps(id),
+  connectApp: () => api.connectApp(id, 'tok'),
+  holdApp_app: () => api.holdApp('S', id, true),
+  holdApp_session: () => api.holdApp(id, 'a1', true),
+  disconnectApp_app: () => api.disconnectApp('S', id),
+  disconnectApp_session: () => api.disconnectApp(id, 'a1'),
 });
 
 test('an ordinary id gives a URL the browser sends as written', async () => {
@@ -138,4 +147,16 @@ test('a task id is encoded as one path segment', async () => {
   sent.length = 0;
   await api.deleteAllTasks('s/x');
   assert.equal(sent[0].url, '/api/sessions/s%2Fx/tasks');
+});
+
+// The same for an app: its id comes from the daemon, and the page puts it
+// in a path that holds or disconnects a window.
+test('an app id is encoded as one path segment', async () => {
+  const { api, sent } = await load();
+  await api.holdApp('S', 'a/b?c#d', true);
+  assert.equal(sent[0].url, '/api/sessions/S/apps/a%2Fb%3Fc%23d/hold');
+  sent.length = 0;
+  await api.disconnectApp('s/x', 'a1');
+  assert.equal(sent[0].url, '/api/sessions/s%2Fx/apps/a1');
+  assert.equal(sent[0].method, 'DELETE');
 });

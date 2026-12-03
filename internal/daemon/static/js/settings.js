@@ -32,6 +32,7 @@ import { inGUI, renderBrowserPanel } from './browser.js';
 import { renderSSHPanel } from './ssh.js';
 import { renderPowerShellPanel } from './powershell.js';
 import { hasRDPView, renderRDPPanel } from './rdp.js';
+import { renderAppsPanel } from './apps.js';
 import { tellWindowTranslate } from './translate.js';
 
 export const settings = new Modal(settingsModalEl);
@@ -99,6 +100,7 @@ function renderDaemonSettings() {
   renderSSHSetting();
   renderPowerShellSetting();
   renderRDPSetting();
+  renderAppsSetting();
   renderTranslateSetting();
   renderOrchestrate();
   renderModelInvocable();
@@ -459,6 +461,7 @@ let sshOut = false;
 let sshRestoreOut = false;
 let powershellOut = false;
 let rdpOut = false;
+let appsOut = false;
 let translateOut = false;
 
 function renderSSHSetting(outcome) {
@@ -547,11 +550,11 @@ async function renderLive(live) {
     const row = document.createElement('div');
     row.className = 'ssh-live-row';
     const what = document.createElement('span');
-    what.textContent = `${live.label(r)} (${r.id}) in ${r.title || r.session}`;
+    what.textContent = `${live.label(r)} (${r.id}) in ${live.where ? live.where(r) : (r.title || r.session)}`;
     what.title = what.textContent;
     const close = document.createElement('button');
     close.className = 'icon-btn';
-    close.textContent = 'Close';
+    close.textContent = live.closeLabel || 'Close';
     close.addEventListener('click', async () => {
       close.disabled = true;
       try {
@@ -707,6 +710,77 @@ async function toggleRDP() {
   } finally {
     rdpOut = false;
     box.disabled = false;
+  }
+}
+
+// Apps on this computer.
+//
+// Drawn where the daemon can reach this computer's windows. On Windows
+// (the daemon has PowerShell) it is also drawn where it cannot just now,
+// with the reason in the note: an elevated localcode, a listener that is
+// not loopback, a locked screen are things a person can change, and a
+// row that vanished would not say so. Anywhere else there are no windows
+// to reach and no row. Off disconnects every app, which the row's "How it
+// asks" says; that is shown only where it can apply. The list is every
+// app connected now, in any conversation, as the SSH row lists
+// connections.
+
+const appsLive = {
+  id: 'apps-live',
+  on: () => !!app.apps && !!app.appsAvailable,
+  load: () => apiClient.listApps(),
+  close: (s, a) => apiClient.disconnectApp(s, a),
+  none: 'No app is connected.',
+  // A row is a window: its program and its title, which a window chooses
+  // for itself and is drawn as text.
+  label: (r) => [r.exe, r.title ? `"${r.title}"` : ''].filter(Boolean).join(' ') || 'An app',
+  where: (r) => r.session_title || r.session,
+  closeLabel: 'Disconnect',
+};
+
+function renderAppsSetting(outcome) {
+  const warning = unsavedWarning('apps', outcome);
+  const why = app.appsAvailable ? '' : (app.appsReason || '');
+  const row = sshEl('apps-settings');
+  if (row) row.hidden = !(app.appsAvailable || (why && app.powershellAvailable));
+  const box = sshEl('apps-checkbox');
+  if (!box) return;
+  box.checked = !!app.apps;
+  // Off can always be chosen; on only where it can work.
+  box.disabled = appsOut || (!app.appsAvailable && !app.apps);
+  const warn = sshEl('apps-warn');
+  if (warn) {
+    warn.textContent = warning || '';
+    warn.hidden = !warning;
+  }
+  const note = sshEl('apps-note');
+  if (note) note.textContent = why ? `Not available now: ${why}` : '';
+  const how = sshEl('apps-how');
+  if (how) how.hidden = !app.appsAvailable;
+  renderLive(appsLive);
+}
+
+// refreshAppsIfOpen redraws the switch when it was changed elsewhere.
+export function refreshAppsIfOpen() {
+  if (settings.isOpen) renderAppsSetting();
+}
+
+async function toggleApps() {
+  const box = sshEl('apps-checkbox');
+  const enabled = box.checked;
+  appsOut = true;
+  box.disabled = true;
+  try {
+    const res = await apiClient.setApps(enabled);
+    renderAppsSetting(takeAnswer(res, 'apps', 'apps', enabled));
+    renderAppsPanel();
+  } catch (err) {
+    box.checked = !!app.apps;
+    const note = sshEl('apps-note');
+    if (note) note.textContent = `Not changed: ${err}`;
+  } finally {
+    appsOut = false;
+    box.disabled = !app.appsAvailable && !app.apps;
   }
 }
 
@@ -1148,6 +1222,7 @@ export function initSettings() {
   document.getElementById('browser-restore-checkbox')?.addEventListener('change', toggleBrowserRestore);
   sshEl('powershell-checkbox')?.addEventListener('change', togglePowerShell);
   sshEl('rdp-checkbox')?.addEventListener('change', toggleRDP);
+  sshEl('apps-checkbox')?.addEventListener('change', toggleApps);
   sshEl('translate-agent-select')?.addEventListener('change', changeTranslateAgent);
   sshEl('translate-target-select')?.addEventListener('change', changeTranslateTarget);
   sshEl('translate-target-custom')?.addEventListener('change', changeTranslateCustom);

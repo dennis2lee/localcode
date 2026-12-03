@@ -108,6 +108,7 @@ export async function loadSettings() {
       app.sshRestore = s.ssh_restore !== false;
       app.powershell = !!s.powershell;
       app.rdp = !!s.rdp;
+      app.apps = !!s.apps;
       app.orchestrate = !!s.orchestrate;
       app.modelInvocable = !!s.model_invocable;
       app.skipPermissions = !!s.skip_permissions;
@@ -121,6 +122,8 @@ export async function loadSettings() {
     app.sshAvailable = s.ssh_available !== false;
     app.powershellAvailable = s.powershell_available === true;
     app.rdpAvailable = s.rdp_available === true;
+    app.appsAvailable = s.apps_available === true;
+    app.appsReason = typeof s.apps_reason === 'string' ? s.apps_reason : '';
     if (typeof s.translate_agent === 'string') app.translateAgent = s.translate_agent;
     if (typeof s.translate_target === 'string' && s.translate_target) app.translateTarget = s.translate_target;
     tellWindowTranslate();

@@ -122,6 +122,22 @@ func TestEveryRouteThePageCallsWorksThroughTheWindowProxy(t *testing.T) {
 		{method: "GET", path: "/api/sessions/" + sid + "/rdp", ok: only(200)},
 		{method: "DELETE", path: "/api/sessions/" + sid + "/rdp/r-nope", body: `{}`,
 			ok: only(404), note: "no remote desktop host here"},
+		// Apps on this computer: off, as a test's config leaves it, and on
+		// most machines that run this out of reach as well. The poll and
+		// the daemon-wide list answer; the window list and a connect are
+		// refused while it is off; an invented app is not found. Every one
+		// is a loopback request with an address for a Host, which the
+		// apps routes' own guard asks for.
+		{method: "POST", path: "/api/settings/apps", body: `{"enabled":false}`, ok: only(200)},
+		{method: "GET", path: "/api/apps", ok: only(200)},
+		{method: "GET", path: "/api/apps/windows", ok: only(200, 409), note: "apps are off"},
+		{method: "GET", path: "/api/sessions/" + sid + "/apps", ok: only(200)},
+		{method: "POST", path: "/api/sessions/" + sid + "/apps/connect", body: `{"token":"t-nope"}`,
+			ok: only(400, 409), note: "apps are off, and the token is invented"},
+		{method: "POST", path: "/api/sessions/" + sid + "/apps/a-nope/hold", body: `{"held":true}`,
+			ok: only(404, 409), note: "no such app, or apps are off"},
+		{method: "DELETE", path: "/api/sessions/" + sid + "/apps/a-nope",
+			ok: only(404, 409), note: "no such app, or apps are off"},
 		{method: "POST", path: "/api/settings/translate", body: `{"agent":"","target":"Korean"}`, ok: only(200)},
 		// A blank selection: refused by the daemon's handler, which is the
 		// pass. The stream itself is the proxy's to flush (FlushInterval).

@@ -16,11 +16,12 @@ import {
   applyEffort,
 } from './modals.js';
 import { applyScheduleEvent, applyRunActivity } from './schedules.js';
-import { refreshSmartAgentIfOpen, refreshOrchestrateIfOpen, refreshKeepGoingIfOpen, refreshRepeatLimitIfOpen, refreshFoldThinkingIfOpen, refreshModelInvocableIfOpen, refreshBrowserIfOpen, refreshSSHIfOpen, refreshPowerShellIfOpen, refreshRDPIfOpen, refreshTranslateIfOpen, movedElsewhere } from './settings.js';
+import { refreshSmartAgentIfOpen, refreshOrchestrateIfOpen, refreshKeepGoingIfOpen, refreshRepeatLimitIfOpen, refreshFoldThinkingIfOpen, refreshModelInvocableIfOpen, refreshBrowserIfOpen, refreshSSHIfOpen, refreshPowerShellIfOpen, refreshRDPIfOpen, refreshAppsIfOpen, refreshTranslateIfOpen, movedElsewhere } from './settings.js';
 import { renderBrowserPanel } from './browser.js';
 import { renderSSHPanel } from './ssh.js';
 import { renderPowerShellPanel } from './powershell.js';
 import { renderRDPPanel } from './rdp.js';
+import { renderAppsPanel, noteAppsToolCall } from './apps.js';
 import { tellWindowTranslate } from './translate.js';
 import { refreshTaskViewStatus, taskDeleted } from './taskview.js';
 // events.js and sessions.js import each other (session.renamed reloads the
@@ -83,6 +84,29 @@ function stageLine(d) {
 // about the session, not about the conversation that was replaced.
 function forgetContextFill() {
   if (session.lastUsage) session.lastUsage = { ...session.lastUsage, percent: null };
+}
+
+// applyAppsSwitch takes in the apps setting from config.changed or
+// settings.changed: the switch, and whether the daemon can reach this
+// computer's windows now, with why not, when the snapshot says.
+function applyAppsSwitch(d) {
+  let moved = false;
+  if (typeof d.apps === 'boolean' && d.apps !== app.apps) {
+    movedElsewhere('apps');
+    app.apps = d.apps;
+    moved = true;
+  }
+  if (typeof d.apps_available === 'boolean' && d.apps_available !== app.appsAvailable) {
+    app.appsAvailable = d.apps_available;
+    moved = true;
+  }
+  if (typeof d.apps_reason === 'string' && d.apps_reason !== app.appsReason) {
+    app.appsReason = d.apps_reason;
+    moved = true;
+  }
+  if (!moved) return;
+  renderAppsPanel();
+  refreshAppsIfOpen();
 }
 
 const handlers = {
@@ -226,6 +250,10 @@ const handlers = {
     session.runningTool = d.name || '';
     foldThinking(0);
     appendToolCall(d.tool_use_id, d.name || '', d.input || '');
+    // The model acting in an app on this computer brings the right panel
+    // into view the first time, so Hold is in reach. Told when the call
+    // was logged, so a conversation opened again does not replay it.
+    noteAppsToolCall(d.name || '', d.input || '', applyingAt);
   },
   'tool.end': (d) => {
     session.runningTool = '';
@@ -545,6 +573,7 @@ const handlers = {
       renderRDPPanel();
       refreshRDPIfOpen();
     }
+    applyAppsSwitch(d);
     if ((typeof d.translate_agent === 'string' && d.translate_agent !== app.translateAgent) ||
         (typeof d.translate_target === 'string' && d.translate_target && d.translate_target !== app.translateTarget)) {
       movedElsewhere('translate');
@@ -647,6 +676,7 @@ const handlers = {
       renderRDPPanel();
       refreshRDPIfOpen();
     }
+    applyAppsSwitch(d);
     if ((typeof d.translate_agent === 'string' && d.translate_agent !== app.translateAgent) ||
         (typeof d.translate_target === 'string' && d.translate_target && d.translate_target !== app.translateTarget)) {
       movedElsewhere('translate');
@@ -849,14 +879,21 @@ const handlers = {
 // that carries none.
 let applyingSeq = 0;
 
+// applyingAt is when the daemon logged the event being applied, as it
+// wrote it ('' for an event that carries no time), for a handler that
+// has to tell the model working now from a replay of what it did.
+let applyingAt = '';
+
 export function applyEvent(ev) {
   const h = handlers[ev.type];
   if (!h) return;
   applyingSeq = typeof ev.seq === 'number' ? ev.seq : 0;
+  applyingAt = typeof ev.timestamp === 'string' ? ev.timestamp : '';
   try {
     h(ev.data ?? {});
   } finally {
     applyingSeq = 0;
+    applyingAt = '';
   }
   // One place, instead of a hand-picked call site per case. The light
   // reads the task list as well as the turn now, so every event that can

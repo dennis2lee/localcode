@@ -26,7 +26,8 @@ let walk = { prefix: '', last: '', idx: -1 };
 //
 // Installed things first, since those are the ones somebody chose to
 // have; the built-ins are the ones /help lists.
-const localOnly = ['/help', '/version', '/agent', '/commands'];
+// /connect-app opens this page's window picker, as "/apps connect" does.
+const localOnly = ['/help', '/version', '/agent', '/commands', '/connect-app'];
 
 export function completionCandidates() {
   const all = [

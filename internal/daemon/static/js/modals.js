@@ -24,6 +24,7 @@ import { usageView } from './usage.js';
 import { settings, unsavedWarning } from './settings.js';
 import { taskView } from './taskview.js';
 import { anyPromptOpen } from './prompt.js';
+import { appsPicker } from './apps.js';
 // Circular with sessions.js, which imports permissionRequest from here —
 // safe for the same reason as the events.js/modals.js pair: both
 // references are only ever called from a function body at runtime, never
@@ -1101,5 +1102,5 @@ export async function stopBlockingTurns() {
 export function anyModalOpen() {
   return permissionRequest.isOpen || permissionSettings.isOpen || delegate.isOpen ||
     workspace.isOpen || settings.isOpen || taskView.isOpen || effort.isOpen || usageView.isOpen ||
-    anyPromptOpen();
+    appsPicker.isOpen || anyPromptOpen();
 }

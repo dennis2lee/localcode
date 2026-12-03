@@ -30,6 +30,14 @@ type pickerItem struct {
 	id     string
 	label  string
 	detail string
+	// match is more text the filter matches and the row does not show:
+	// the full path of a window's program, which would push everything
+	// else off the line.
+	match string
+	// disabled is why the row cannot be picked, or "" when it can. Such
+	// a row is still listed, greyed, so a person looking for it learns
+	// why rather than wondering where it went; Enter on it does nothing.
+	disabled string
 }
 
 // picker is an open selection list. A nil *picker means no picker, which
@@ -76,7 +84,7 @@ func (p *picker) applyFilter() {
 		needle := strings.ToLower(p.filter)
 		matched := make([]pickerItem, 0, len(p.all))
 		for _, it := range p.all {
-			if strings.Contains(strings.ToLower(it.label+" "+it.detail), needle) {
+			if strings.Contains(strings.ToLower(it.label+" "+it.detail+" "+it.match), needle) {
 				matched = append(matched, it)
 			}
 		}
@@ -87,6 +95,18 @@ func (p *picker) applyFilter() {
 	}
 	if p.idx < 0 {
 		p.idx = 0
+	}
+}
+
+// selectFirstEnabled puts the selection on the first row that can be
+// picked, where there is one, so Enter on a freshly opened list does
+// something.
+func (p *picker) selectFirstEnabled() {
+	for i, it := range p.items {
+		if it.disabled == "" {
+			p.idx = i
+			return
+		}
 	}
 }
 
@@ -224,6 +244,11 @@ func (m Model) handlePickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		it := p.items[p.idx]
+		if it.disabled != "" {
+			// A row that cannot be picked. Its reason is on the row;
+			// the list stays open for another one.
+			return m, nil, true
+		}
 		m.picker = nil
 		return m, p.onPick(&m, it), true
 	default:
@@ -292,6 +317,17 @@ func (m Model) pickerView(width, height int) string {
 		text := it.label
 		if it.detail != "" {
 			text += "  " + it.detail
+		}
+		if it.disabled != "" {
+			// Marked as well as dimmed, since a faint row is what every
+			// row not under the cursor already is.
+			text = truncate("× "+text, width-4)
+			if i == sel {
+				lines = append(lines, statusStyle.Render("> "+text))
+			} else {
+				lines = append(lines, "  "+statusStyle.Render(text))
+			}
+			continue
 		}
 		text = truncate(text, width-4)
 		if i == sel {

@@ -45,6 +45,8 @@ const MOVED = {
   powershell_available: true,
   rdp: true,
   rdp_available: true,
+  apps: true,
+  apps_available: true,
   // Another agent than the first, and a language not in the list, so the
   // field for a named one is drawn too.
   translate_agent: 'plan',
@@ -66,6 +68,7 @@ const DAEMON_CONTROLS = [
   { id: 'ssh-restore-checkbox', read: (el) => el.checked, start: true, moved: false },
   { id: 'powershell-checkbox', read: (el) => el.checked, start: false, moved: true },
   { id: 'rdp-checkbox', read: (el) => el.checked, start: false, moved: true },
+  { id: 'apps-checkbox', read: (el) => el.checked, start: false, moved: true },
   // No agent before the daemon has said which: the default agent is the
   // daemon's to name.
   { id: 'translate-agent-select', read: (el) => String(el.value), start: '', moved: 'plan' },
@@ -93,13 +96,17 @@ const PAGE_CONTROLS = [
   { id: 'typo-size-code-select', key: 'localcode.textScale.code', stored: '1.4', shows: '1.4' },
 ];
 
+// The Apps section polls, and its settings row lists what is connected,
+// while the setting is on.
+const APPS_ROUTES = { 'GET /api/apps': [], 'GET /api/sessions/*/apps': { available: true, apps: [] } };
+
 async function open(app) {
   app.el('settings-btn').click();
   await app.settle();
 }
 
 test('every control the daemon holds shows its value when the window opens on a fresh page', async () => {
-  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': MOVED } });
+  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': MOVED, ...APPS_ROUTES } });
   await open(app);
   for (const c of DAEMON_CONTROLS) {
     assert.deepEqual(c.read(app.el(c.id)), c.moved, `${c.id} does not show what the daemon holds`);
@@ -112,8 +119,8 @@ test('every control the daemon holds shows its value when the window opens on a 
 test('and shows the other value when the daemon holds that', async () => {
   // The opposite of MOVED for every one of them, so a control stuck on
   // either value fails one of the two tests.
-  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, rdp: false, translate_agent: '', translate_target: 'English', orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
-  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': back } });
+  const back = { ...MOVED, smart_agent: false, browser: false, browser_restore: true, ssh: false, ssh_restore: true, powershell: false, rdp: false, apps: false, translate_agent: '', translate_target: 'English', orchestrate: false, model_invocable: false, repeat_limit: 0, keep_going: true, fold_thinking: true };
+  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': back, ...APPS_ROUTES } });
   await open(app);
   for (const c of DAEMON_CONTROLS) {
     if (c.id === 'repeat-limit-input') continue; // the number is not cleared, only disabled
@@ -146,7 +153,7 @@ test('the window opened before the daemon answered is drawn again when it does',
   // works, and the page's first read of the settings has not come back.
   let answer;
   const pending = new Promise((resolve) => { answer = resolve; });
-  const app = await load({ init: false, globals: { lcGUI: true }, routes: { 'GET /api/settings': () => pending } });
+  const app = await load({ init: false, globals: { lcGUI: true }, routes: { 'GET /api/settings': () => pending, ...APPS_ROUTES } });
   await app.settle();
   app.el('settings-btn').click();
   await app.settle();
@@ -165,7 +172,7 @@ test('the window opened before the daemon answered is drawn again when it does',
 test('a window that is not open is not drawn by the first read of the settings', async () => {
   // Drawn when it opens, as before: nothing is rendered into a closed
   // window, which would also take the note under a switch with it.
-  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': MOVED } });
+  const app = await load({ globals: { lcGUI: true, lcRDPView: () => '' }, routes: { 'GET /api/settings': MOVED, ...APPS_ROUTES } });
   assert.equal(app.el('smart-agent-checkbox').checked, false, 'the closed window was drawn at load');
   await open(app);
   assert.equal(app.el('smart-agent-checkbox').checked, true);

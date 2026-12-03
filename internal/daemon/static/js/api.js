@@ -224,6 +224,22 @@ export async function translateStream(text, onLine, signal) {
   }
   each(buf);
 }
+// Apps on this computer: application windows on the machine the daemon
+// runs on, connected to a conversation by the person (docs/API.md, "Apps
+// on this computer"). Only the person connects and only the person lets
+// go of a hold; the daemon checks that the request comes from someone at
+// the computer, so these are called from a click or a key and nothing
+// else.
+export const setApps = (enabled) => api('POST', '/api/settings/apps', { enabled });
+export const listApps = () => api('GET', '/api/apps');
+export const listAppWindows = () => api('GET', '/api/apps/windows');
+export const getSessionApps = (sessionID) => api('GET', `/api/sessions/${pathSegment(sessionID)}/apps`);
+export const connectApp = (sessionID, token) =>
+  api('POST', `/api/sessions/${pathSegment(sessionID)}/apps/connect`, { token });
+export const holdApp = (sessionID, appID, held) =>
+  api('POST', `/api/sessions/${pathSegment(sessionID)}/apps/${pathSegment(appID)}/hold`, { held });
+export const disconnectApp = (sessionID, appID) =>
+  api('DELETE', `/api/sessions/${pathSegment(sessionID)}/apps/${pathSegment(appID)}`);
 export const listPowerShell = () => api('GET', '/api/powershell');
 export const closePowerShell = (session, terminal) => api('DELETE', `/api/sessions/${encodeURIComponent(session)}/powershell/${encodeURIComponent(terminal)}`, {});
 export const importBrowserProfile = () => api('POST', '/api/browser/import');

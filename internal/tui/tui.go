@@ -284,6 +284,15 @@ type Model struct {
 	// by each reasoning delta, which carries it. A block replayed from
 	// the log is drawn only while it is false.
 	hideThinking bool
+	// appsSetting and appsAvailable are the daemon's apps setting and
+	// whether it can reach its computer's windows, read at start and on
+	// every switch and kept current by settings.changed. While both are
+	// true this client polls the conversation's apps (see apps.go), and
+	// appsPolling says that loop is running. apps is its last answer.
+	appsSetting   bool
+	appsAvailable bool
+	appsPolling   bool
+	apps          client.AppsState
 	// turnEpoch moves every time this client sends a prompt, and
 	// turnMarks at every turn boundary the stream shows: a prompt
 	// arriving from anywhere, and a turn ending. A lost-turn check stands

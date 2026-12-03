@@ -208,7 +208,7 @@
          works only in one the panel shows, and asking to brings the
          panel back. -->
     <button class="panel-toggle" id="toggle-rdp" title="show/hide the remote desktop panel" hidden><svg class="ico"><use href="#i-desktop"/></svg></button>
-    <button class="panel-toggle" id="toggle-right" title="show/hide the tasks and MCP panel"><svg class="ico"><use href="#i-drawer"/></svg></button>
+    <button class="panel-toggle" id="toggle-right" title="show/hide the panel of tasks, apps and MCP servers"><svg class="ico"><use href="#i-drawer"/></svg></button>
   </div>
 </header>
 
@@ -487,6 +487,24 @@
       <div id="schedules"></div>
     </div>
     <!--
+      Apps on this computer: the application windows the person connected
+      to this conversation, which the model reads and works in. Here and
+      not in a column of its own, because the windows are on the screen
+      already and the row is only what controls them: whether the model
+      may touch one now (Hold, Release) and whether it stays connected
+      (Disconnect). Shown while the setting is on and the daemon can reach
+      this computer's windows (js/apps.js). Its poll is also how the daemon
+      knows somebody is watching the conversation, which is when the model
+      is offered the apps tool at all.
+    -->
+    <div class="side-section" id="apps-section" hidden>
+      <h2>Apps</h2>
+      <div id="apps-list"></div>
+      <p class="note warn" id="apps-error" hidden></p>
+      <button class="icon-btn" id="apps-connect-btn"
+              title="pick a window on this computer for the model to read and work in (also /connect-app)">+ connect app</button>
+    </div>
+    <!--
       The reconnect control. One button for the whole panel, under the
       rows, because that is what it acts on: /reset-mcp stops every
       server and deregisters every mcp__ tool for every conversation on
@@ -670,6 +688,33 @@
 </div>
 
 <!--
+  Connecting an app: the windows on this computer, one row each, and the
+  person picks one. The person and nobody else: the daemon refuses a
+  connect that does not follow a key or a click at the computer, so this
+  dialog is the way in, with /connect-app and /apps connect opening it.
+
+  A window the daemon will not connect (a terminal, localcode itself, a
+  system tool, one running with more rights than localcode) is listed
+  greyed with the reason, so a person looking for it learns why rather
+  than wondering where it went. Every title is drawn as text: a window
+  names itself, and a name is no reason to trust it. See js/apps.js.
+-->
+<div id="apps-modal">
+  <div class="box" role="dialog" aria-modal="true" aria-labelledby="apps-modal-title">
+    <h3 id="apps-modal-title">Connect an app</h3>
+    <p class="note">The model can read the window you pick and, asking as the settings say, click and type in it. Hold in the Apps panel keeps it out; Disconnect ends it.</p>
+    <input type="text" id="apps-filter" placeholder="filter by title, program or path" autocomplete="off" spellcheck="false"
+           aria-controls="apps-windows">
+    <div id="apps-windows" role="listbox" aria-label="windows on this computer"></div>
+    <p class="note" id="apps-modal-note" role="status"></p>
+    <div class="close-row">
+      <button id="apps-cancel">Cancel</button>
+      <button id="apps-connect">Connect</button>
+    </div>
+  </div>
+</div>
+
+<!--
   Settings.
 
   Four tabs, each a few groups, each group one box of rows. A switch is one
@@ -817,6 +862,29 @@
             </details>
           </div>
           <input type="checkbox" class="setting-switch" role="switch" id="rdp-checkbox">
+        </div>
+
+        <!--
+          Apps on this computer. Shown where the daemon can reach this
+          computer's windows, and, on Windows, also where it cannot just
+          now, so the reason is read here (an elevated localcode, a
+          listener that is not loopback, a locked screen). How it asks is
+          fixed, so it is markup; the note is for what the daemon says,
+          and the list is every app connected now, in any conversation.
+        -->
+        <div class="setting-row" id="apps-settings" hidden>
+          <div class="setting-text">
+            <label class="setting-name" for="apps-checkbox">Apps on this computer</label>
+            <p class="setting-desc">Windows on this computer you connect, for the model to read and work in</p>
+            <p class="note" id="apps-note"></p>
+            <p class="note warn" id="apps-warn" hidden></p>
+            <details class="setting-more" id="apps-how">
+              <summary>How it asks</summary>
+              <p>Only you connect a window: with + connect app in the Apps panel, or /connect-app. Reading a connected window (its controls, its text, a picture of it) asks nothing. The first click, key or other action in a window asks (rule key apps_input, matched against "&lt;program&gt; &lt;action&gt;", such as "notepad.exe click"), and Allow for this session covers that window in this conversation. Typing text and setting a value ask every time, with the text shown. In File Explorer every action asks. A deny rule refuses connecting and reading as well. Hold keeps the model out of a window, reading included; letting go of a hold is yours, as connecting is. You come first: the model does not click or type in a window for 10 seconds after you worked in it, brings a window to the front only after 3 seconds with no input from you, and stops at once when you use the keyboard or mouse. Turning it off disconnects every app.</p>
+            </details>
+            <div class="ssh-live" id="apps-live"></div>
+          </div>
+          <input type="checkbox" class="setting-switch" role="switch" id="apps-checkbox">
         </div>
       </div>
 

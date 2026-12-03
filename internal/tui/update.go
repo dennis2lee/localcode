@@ -264,7 +264,23 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err == nil && msg.settings.ShowThinking != nil {
 			m.hideThinking = !*msg.settings.ShowThinking
 		}
+		if msg.err == nil {
+			m.noteAppsSettings(&msg.settings.Apps, &msg.settings.AppsAvailable)
+			return m, m.startAppsPoll()
+		}
 		return m, nil
+
+	case appWindowsMsg:
+		return m.handleAppWindows(msg)
+
+	case appConnectedMsg:
+		return m.handleAppConnected(msg)
+
+	case appsStateMsg:
+		return m.handleAppsState(msg)
+
+	case appsPollDueMsg:
+		return m.handleAppsPollDue()
 
 	case lostTurnDueMsg:
 		return m.handleLostTurnDue(msg)
@@ -324,6 +340,12 @@ func (m Model) handleServerEvent(msg eventMsg) (tea.Model, tea.Cmd) {
 	// request per change, not a poll.
 	if msg.ev.Type == events.TypeSettingsChanged {
 		cmds = append(cmds, m.fetchAgents())
+		// Apps turned on elsewhere: the poll that tells the daemon this
+		// client shows the conversation starts. Turned off, the loop
+		// ends on its own next tick.
+		if cmd := m.startAppsPoll(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	}
 	if cmd := m.dequeue(); cmd != nil {
 		cmds = append(cmds, cmd)
@@ -531,8 +553,10 @@ func (m *Model) openSession(id string) tea.Cmd {
 		// The display switch, read before the stream opens so it is in
 		// force for the replay. A failure is not a failed switch.
 		var showThinking *bool
+		var settings *client.Settings
 		if s, serr := c.GetSettings(callCtx); serr == nil {
 			showThinking = s.ShowThinking
+			settings = &s
 		}
 		agent := ""
 		found := false
@@ -549,7 +573,7 @@ func (m *Model) openSession(id string) tea.Cmd {
 		// From sequence zero: the transcript is being rebuilt from
 		// nothing, so the whole conversation is what it needs.
 		ch := c.StreamEventsMarkingReconnects(ctx, id, 0)
-		return sessionSwitchedMsg{sessionID: id, agent: agent, events: ch, cancel: cancel, gen: gen, showThinking: showThinking}
+		return sessionSwitchedMsg{sessionID: id, agent: agent, events: ch, cancel: cancel, gen: gen, showThinking: showThinking, settings: settings}
 	}
 }
 
@@ -575,6 +599,9 @@ func (m Model) handleSessionSwitched(msg sessionSwitchedMsg) (tea.Model, tea.Cmd
 	if msg.showThinking != nil {
 		m.hideThinking = !*msg.showThinking
 	}
+	if msg.settings != nil {
+		m.noteAppsSettings(&msg.settings.Apps, &msg.settings.AppsAvailable)
+	}
 
 	if msg.reattach {
 		// The same session, a fresh stream. Only the plumbing changes —
@@ -588,6 +615,9 @@ func (m Model) handleSessionSwitched(msg sessionSwitchedMsg) (tea.Model, tea.Cmd
 		cmds := []tea.Cmd{listenForEvent(m.events, m.streamGen), m.fetchAgents()}
 		if m.turnInProgress() {
 			cmds = append(cmds, m.scheduleLostTurnCheck())
+		}
+		if cmd := m.startAppsPoll(); cmd != nil {
+			cmds = append(cmds, cmd)
 		}
 		return m, tea.Batch(cmds...)
 	}
@@ -659,9 +689,13 @@ func (m Model) handleSessionSwitched(msg sessionSwitchedMsg) (tea.Model, tea.Cmd
 	// being left. Without the reset a conversation that never chose
 	// went on naming the previous conversation's model in its footer.
 	m.model = client.ModelView{}
+	// The apps the poll had were the conversation's being left; the loop
+	// asks for the one opened from its next tick, and starts if it was
+	// not running.
+	m.apps = client.AppsState{}
 	// The roster with them: opening a conversation (re)attaches to a
 	// daemon that may have restarted since startup, under this window.
-	return m, tea.Batch(listenForEvent(m.events, m.streamGen), m.fetchEffort(false), m.fetchModel(false), m.fetchAgents())
+	return m, tea.Batch(listenForEvent(m.events, m.streamGen), m.fetchEffort(false), m.fetchModel(false), m.fetchAgents(), m.startAppsPoll())
 }
 
 // reopenCurrent re-attaches to the session this client is already in,
@@ -690,13 +724,15 @@ func (m *Model) reopenCurrent() tea.Cmd {
 		// session. A resume point has to be a position in the log rather
 		// than a word meaning "none".
 		var showThinking *bool
+		var settings *client.Settings
 		callCtx, callCancel := context.WithTimeout(ctx, apiCallTimeout)
 		if s, err := c.GetSettings(callCtx); err == nil {
 			showThinking = s.ShowThinking
+			settings = &s
 		}
 		callCancel()
 		ch := c.StreamEventsMarkingReconnects(ctx, id, since)
-		return sessionSwitchedMsg{sessionID: id, agent: agent, events: ch, cancel: cancel, gen: gen, reattach: true, showThinking: showThinking}
+		return sessionSwitchedMsg{sessionID: id, agent: agent, events: ch, cancel: cancel, gen: gen, reattach: true, showThinking: showThinking, settings: settings}
 	}
 }
 
