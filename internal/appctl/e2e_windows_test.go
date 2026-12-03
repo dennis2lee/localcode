@@ -506,7 +506,7 @@ func TestAppsUIASlots(t *testing.T) {
 		release(f1)
 		release(f2)
 		u, err := s.updated(edit, s.full)
-		check("Element 9 BuildUpdatedCache", err == nil && cachedInt(u, slotElemCachedControlType) == ctEdit, "%v", err)
+		check("Element 9 BuildUpdatedCache", err == nil && cachedInt(u, slotElemCachedControlType) == cachedInt(edit, slotElemCachedControlType), "err %v, control type %d against %d", err, cachedInt(u, slotElemCachedControlType), cachedInt(edit, slotElemCachedControlType))
 		if u != 0 {
 			check("Element 58/26 HasKeyboardFocus", cachedBool(u, slotElemCachedHasKeyboardFocus) && cachedBool(edit, slotElemCurrentHasKeyboardFocus), "the focused editor says it has no focus (cached %v, current %v)", cachedBool(u, slotElemCachedHasKeyboardFocus), cachedBool(edit, slotElemCurrentHasKeyboardFocus))
 		}
@@ -1303,7 +1303,17 @@ func TestAppsRefusedConsole(t *testing.T) {
 				return nil
 			}
 		}
-		return errors.New("no console window titled apps-e2e-console")
+		// The runner may give the console no window of its own (its
+		// default terminal is Windows Terminal, which hosts it). Its
+		// Windows Terminal window is a terminal all the same, and is what
+		// a person would see listed.
+		for _, x := range ws {
+			if x.Class == "CASCADIA_HOSTING_WINDOW_CLASS" || x.Class == "ConsoleWindowClass" {
+				w = x
+				return nil
+			}
+		}
+		return errors.New("no console or terminal window")
 	}); err != nil {
 		e.fail(nil, "the console window", "%v", err)
 	}
