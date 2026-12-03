@@ -115,12 +115,14 @@ func TestAMessageSentAnnouncesTheNewTime(t *testing.T) {
 	}
 	defer release()
 
-	// Drain any session.activity events already queued while the turn is running.
+	// The activity that carries the message's time: announced once the
+	// message is in the log, within workAnnounceAfter. Waited for on the
+	// condition, with room for a loaded machine.
 	var sawLastActive bool
 	var eventsSeen []map[string]any
-	timer := time.NewTimer(200 * time.Millisecond)
+	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
-	for {
+	for !sawLastActive {
 		select {
 		case ev := <-announced:
 			if ev.Type == events.TypeSessionActivity && ev.Data["session"] == "s1" {

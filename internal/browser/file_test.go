@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A file is opened by its address or by its full path, and nothing that
@@ -262,21 +263,28 @@ Promise.all(` + list + `.map(done)).then(() => {
 	if err != nil {
 		t.Fatal(err)
 	}
-	title := func() string {
-		var s string
-		waitUntil(t, "the page's images settled", func() bool {
-			loc, _ := tab.Location(ctx)
-			s = loc.Title
-			return strings.HasPrefix(s, "loaded ")
-		})
-		return s
+	// title waits for the page's report of its images, and says which
+	// page it was and what it showed when there is none.
+	title := func(which string) string {
+		t.Helper()
+		var loc Location
+		end := time.Now().Add(20 * time.Second)
+		for time.Now().Before(end) {
+			loc, _ = tab.Location(ctx)
+			if strings.HasPrefix(loc.Title, "loaded ") {
+				return loc.Title
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("%s: no report of its images in 20s; the tab shows %q (%s)", which, loc.Title, loc.URL)
+		return ""
 	}
 	workspacePage := func(when string) {
 		t.Helper()
 		if err := tab.Navigate(ctx, filepath.Join(work, "page.html")); err != nil {
 			t.Fatal(err)
 		}
-		got := title()
+		got := title("the workspace page, " + when)
 		if !strings.Contains(got, "own=true") || !strings.Contains(got, "far=false") {
 			t.Errorf("the workspace page, %s: %s", when, got)
 		}
@@ -295,7 +303,7 @@ Promise.all(` + list + `.map(done)).then(() => {
 	if err := tab.Navigate(ctx, filepath.Join(other, "page.html")); err != nil {
 		t.Fatal(err)
 	}
-	if got := title(); got != "loaded far=true" {
+	if got := title("the opened file's page"); got != "loaded far=true" {
 		t.Errorf("the opened file's page: %s", got)
 	}
 	// Its link to the file beside it, in a tab of its own: that page
@@ -320,12 +328,17 @@ Promise.all(` + list + `.map(done)).then(() => {
 	}
 	workspacePage("after a file in the other folder was opened")
 
-	if linkedPage {
+	// Not on Windows: there Chrome shows a linked .html file without
+	// rendering it, the file's name as the tab's title and no page
+	// (measured on a windows-latest runner, 2026-12-03), so the page
+	// never reports. That the guard lets the opened link through is
+	// TestAnOpenedLinkToAFileOutsideOpens, which runs everywhere.
+	if linkedPage && runtime.GOOS != "windows" {
 		m.AllowFile("c", filepath.Join(work, "link.html"))
 		if err := tab.Navigate(ctx, filepath.Join(work, "link.html")); err != nil {
 			t.Fatalf("an opened link to a file outside: %v", err)
 		}
-		if got := title(); got != "loaded far=false" && got != "loaded far=true" {
+		if got := title("an opened link to a file outside"); got != "loaded far=false" && got != "loaded far=true" {
 			t.Errorf("an opened link to a file outside: %s", got)
 		}
 	}
