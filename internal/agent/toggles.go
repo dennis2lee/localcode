@@ -628,6 +628,7 @@ func (l *Loop) persist(write func(path string) error) string {
 // half that reaches a client looking at another session or at no session
 // at all, which is where a second window sat showing the old state.
 func (l *Loop) announceConfig(sessionID string) {
+	appsOK, appsWhy := l.AppsAvailability()
 	l.Store.Append(sessionID, events.TypeConfigChanged, map[string]any{
 		"auto_compact_enabled": l.AutoCompactEnabled(),
 		"show_tps":             l.ShowTPS(),
@@ -641,6 +642,8 @@ func (l *Loop) announceConfig(sessionID string) {
 		"powershell":           l.Config.PowerShellLive(),
 		"rdp":                  l.Config.RDPLive(),
 		"apps":                 l.Config.AppsLive(),
+		"apps_available":       appsOK,
+		"apps_reason":          appsWhy,
 	})
 	l.announceSettings()
 }

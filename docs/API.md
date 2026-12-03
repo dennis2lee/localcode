@@ -204,6 +204,8 @@ has.
 | `POST /api/settings/powershell` | `{"enabled"}`; off also closes every PowerShell terminal. Saved where there is no PowerShell (anywhere but Windows) too | `200 {"powershell", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the SSH request guard (see SSH below) |
 | `GET /api/powershell` | nothing | `200 [{"session", "title", "id", "target", "state"}]`: every PowerShell terminal open now, in any conversation | `403` refused by the SSH request guard (see SSH below); `404` no PowerShell (anywhere but Windows) |
 | `POST /api/settings/rdp` | `{"enabled"}`; off also closes every remote desktop connection. Saved where there is no remote desktop panel too | `200 {"rdp", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the request guard (as SSH's) |
+| `POST /api/settings/apps` | `{"enabled"}`; off also disconnects every app, and is never refused. Saved where apps cannot work (anywhere but Windows) too | `200 {"apps", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the request guard (as SSH's); `409` turning apps on while an app action is in flight or within 2 seconds after |
+| `GET /api/apps` | nothing | `200 [{"session", "session_title"?, "id", "exe", "title", "state"}]`: every connected app, in any conversation | `403` refused by the request guard, or a client on another computer |
 | `POST /api/browser/import` | nothing | `200 {"from", "profile", "skipped"}`: copies the person's Chrome or Edge profile in again and restarts the browser, closing every tab | `404` no browser in this daemon; `409` the browser setting is off; `400` no profile to copy |
 | `POST /api/settings/orchestrate` | `{"enabled"}` | `200 {"orchestrate", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
 | `POST /api/settings/model-invocable` | `{"enabled"}` | `200 {"model_invocable", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
@@ -466,6 +468,52 @@ last worked in it, in Unix milliseconds.
 | `POST /api/sessions/{id}/rdp/connect` | `{"host", "port"?, "user"?}`: `host` can be `host:port` or `[v6]:port` | `200` the connection, `connecting` | `400` not a host or a port; `403`; `404`; `409` the setting is off, the conversation is archived, or the limit; `502` the window could not open it |
 | `POST /api/sessions/{id}/rdp/{conn}/hold` | `{"held"}` | `200 {"conn", "held"}` | `400`; `403`; `404` |
 | `DELETE /api/sessions/{id}/rdp/{conn}` | `{}` | `200 {"closed"}`: the connection is ended and removed | `403`; `404`; `502` the window did not answer |
+
+### Apps on this computer
+
+Application windows on the computer the daemon runs on, which the person
+connects to a conversation for its model to read and operate (the `apps`
+tool). Windows only: elsewhere the backend is never available, and
+`apps_available` in `GET /api/settings` is false with `apps_reason`.
+Apps also need the daemon to listen on a loopback address only.
+
+Every route has the SSH routes' request guard and answers only a client
+on this computer (a loopback address): a refusal is `403`. While an app
+action is in flight and for 2 seconds after it, these are refused with
+`409 {"error": "an app action just ran; answer again"}`: every `POST`
+under `/api/settings/` (except `POST /api/settings/apps` with
+`enabled: false`) and `/api/permissions/`, `POST /api/workspace`,
+`POST /api/sessions/{id}/permissions` and everything under it (the
+switches, a forget, an answer to a permission question),
+`POST /api/sessions/{id}/agent`, a connect, and a release of a hold. A
+person answering a moment later succeeds.
+
+A window in the picker is `{"token", "handle", "pid", "exe", "path",
+"title", "class", "minimized"?, "refused"?, "warn"?, "browser"?}`:
+`token` names that exact window (handle, process and its start time),
+signed by a secret of this daemon start; `title` has its control and
+bidirectional characters removed and is cut to 120 characters;
+`refused` says why it cannot be connected (a console, localcode's own, a
+system tool, a higher integrity level, a deny rule for
+`<image> connect`, or another conversation has it); `warn` is what the
+person should know first (a browser, File Explorer).
+
+An app is `{"id", "session", "title", "exe", "path", "pid", "handle",
+"class"?, "browser"?, "warn"?, "held", "state", "ended"?, "reason"?,
+"connected_at"}`: `id` is `a1`, `a2`, never reused in the conversation
+while the daemon runs; `state` is `connected`, `held`, `locked` (the
+computer is locked or its desktop is not the person's; `reason` says
+which) or `ended` (`ended` says why: the window closed, changed process
+or hid); `connected_at` is Unix milliseconds. Connections are memory
+only: a restart or an update ends them.
+
+| Method and path | Takes | Answers | Errors |
+|---|---|---|---|
+| `GET /api/apps/windows` | `?session=` optional, the conversation picking | `200 [window]`: the visible top-level windows a person can pick | `403`; `404` no apps in this daemon; `409` apps are off or cannot work here (the reason); `502` the window list failed |
+| `GET /api/sessions/{id}/apps` | nothing | `200 {"enabled", "available", "reason"?, "apps", "held", "want"?}`: the conversation's apps, the ids held, and `{"id", "seq"}`, the app the model last acted on for the first time. From a client on this computer with apps on and working, polling it says the conversation is shown here, which is when the model is offered the `apps` tool (for 6 seconds after each poll); it also notices a window that went | `403` refused by the request guard; `404` no such conversation. A client on another computer gets `available: false` and no apps |
+| `POST /api/sessions/{id}/apps/connect` | `{"token"}`, from the window list | `200` the app | `400` no token, or the window is refused (recomputed now: the token's window, a deny rule); `403` the request guard, another computer, or the conversation is archived; `404` no such conversation, or the window is gone; `409` apps are off or cannot work here, an app action just ran, nobody used this computer's keyboard or mouse in the last 3 seconds, the window is another conversation's (named), or the limit (4 in a conversation, 16 in all); `502` the backend failed |
+| `POST /api/sessions/{id}/apps/{app}/hold` | `{"held"}` | `200 {"app", "held", "state"}`: while held the model neither acts in the app nor reads it, and holding stops an action under way | `400` bad body; `403`; `404` no such conversation or app; `409` a release (`held: false`) right after an app action, or with nobody at this computer's keyboard or mouse in the last 3 seconds |
+| `DELETE /api/sessions/{id}/apps/{app}` | `{}` | `200 {"disconnected"}` | `403`; `404` no such conversation or app |
 
 ### Effort and model (per session)
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"log"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 
 	"localcode/internal/agent"
+	"localcode/internal/appctl"
 	"localcode/internal/browser"
 	"localcode/internal/commands"
 	"localcode/internal/config"
@@ -442,6 +444,27 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 		loop.RDP = d.RDPPanel()
 		loop.CloseRDP = d.CloseRDP
 	}
+
+	// Apps on this computer: windows the person connects to a
+	// conversation, read and operated through the platform's backend (UI
+	// Automation and Windows' input; elsewhere a backend that is never
+	// available). Registered unconditionally and hidden per turn, like
+	// the panels above: whether it is offered depends on a setting that
+	// moves, on the backend being able to work now (the desktop can be
+	// locked), on the listener (SetAppsListen, from the mode that binds
+	// it) and on a client on this computer showing the conversation.
+	// The picker's tokens are signed with a secret of this start's own,
+	// so a token outlives neither the daemon nor its windows.
+	registry.Register(agent.NewAppsTool(loop))
+	appsSecret := make([]byte, 32)
+	// crypto/rand.Read does not return an error since Go 1.24: it
+	// crashes the program rather than hand back a weak secret.
+	_, _ = rand.Read(appsSecret)
+	appsManager := appctl.NewManager(appctl.New(appctl.Options{Secret: appsSecret, Logf: log.Printf}))
+	d.Apps = appsManager
+	loop.Apps = appsManager
+	loop.AppsSnapshots = filepath.Join(e.home, ".localcode", "snapshots", "apps")
+	loop.CloseApps = d.CloseApps
 
 	// "/update": the same install the settings window's button performs,
 	// reached from the prompt box so the TUI has it too. The daemon owns

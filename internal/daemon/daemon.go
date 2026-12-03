@@ -21,6 +21,7 @@ import (
 	"os"
 
 	"localcode/internal/agent"
+	"localcode/internal/appctl"
 	"localcode/internal/browser"
 	"localcode/internal/events"
 	"localcode/internal/mcp"
@@ -53,6 +54,9 @@ type Daemon struct {
 	// window on Windows (rdp.go).
 	RDP      rdp.Host
 	rdpPanel rdpPanelState
+	// Apps is the application windows on this computer connected to
+	// conversations (apps.go). Nil in a daemon built without them.
+	Apps *appctl.Manager
 	// SSHRestoreDir and BrowserRestoreDir are where each conversation's
 	// SSH terminals and browser tabs are kept for a restart to bring back
 	// (restore.go). Empty keeps nothing of that kind.
@@ -317,7 +321,7 @@ func New(loop *agent.Loop, broker *agent.PermissionBroker, tasks *agent.TaskMana
 }
 
 func (d *Daemon) Handler() http.Handler {
-	return refuseTheModelsBrowser(RefuseOtherSites(func() string { return d.ListenHost }, CanonicalWrites(d.ownershipGate(d.mux))))
+	return refuseTheModelsBrowser(RefuseOtherSites(func() string { return d.ListenHost }, CanonicalWrites(d.ownershipGate(d.appsSettleGate(d.mux)))))
 }
 
 func (d *Daemon) routes(webFS fs.FS) {
@@ -366,6 +370,15 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/sessions/{id}/rdp/connect", d.handleRDPConnect)
 	d.mux.HandleFunc("POST /api/sessions/{id}/rdp/{conn}/hold", d.handleRDPHold)
 	d.mux.HandleFunc("DELETE /api/sessions/{id}/rdp/{conn}", d.handleRDPClose)
+	// Apps on this computer: windows the person connects to a
+	// conversation. See apps.go.
+	d.mux.HandleFunc("POST /api/settings/apps", d.handleSetApps)
+	d.mux.HandleFunc("GET /api/apps", d.handleAppsLive)
+	d.mux.HandleFunc("GET /api/apps/windows", d.handleAppsWindows)
+	d.mux.HandleFunc("GET /api/sessions/{id}/apps", d.handleAppsState)
+	d.mux.HandleFunc("POST /api/sessions/{id}/apps/connect", d.handleAppsConnect)
+	d.mux.HandleFunc("POST /api/sessions/{id}/apps/{app}/hold", d.handleAppsHold)
+	d.mux.HandleFunc("DELETE /api/sessions/{id}/apps/{app}", d.handleAppsDisconnect)
 	d.mux.HandleFunc("POST /api/settings/browser", d.handleSetBrowser)
 	d.mux.HandleFunc("POST /api/settings/browser-restore", d.handleSetBrowserRestore)
 	d.mux.HandleFunc("POST /api/browser/import", d.handleBrowserImport)
@@ -505,6 +518,7 @@ func newSettingsEpoch() string {
 // settingsSnapshot is what settings.changed carries.
 func (d *Daemon) settingsSnapshot() map[string]any {
 	agent, match := d.autoDelegateTarget()
+	appsOK, appsWhy := d.appsAvailability()
 	return map[string]any{
 		"auto_compact_enabled": d.Loop.AutoCompactEnabled(),
 		"show_tps":             d.Loop.ShowTPS(),
@@ -520,6 +534,9 @@ func (d *Daemon) settingsSnapshot() map[string]any {
 		"ssh_restore":          d.Loop.Config.SSHRestoreLive(),
 		"powershell":           d.Loop.Config.PowerShellLive(),
 		"rdp":                  d.Loop.Config.RDPLive(),
+		"apps":                 d.Loop.Config.AppsLive(),
+		"apps_available":       appsOK,
+		"apps_reason":          appsWhy,
 		"translate_agent":      d.Loop.TranslateAgent(),
 		"translate_target":     translateTarget(d),
 		"skip_permissions":     d.Loop.Config.PermissionsSkipped(),

@@ -108,6 +108,15 @@ func (l *Loop) appsOffer(ctx context.Context) (bool, string) {
 	return true, ""
 }
 
+// AppsAvailability is whether apps can work here now, and why not, as
+// the clients are told it with the switch.
+func (l *Loop) AppsAvailability() (bool, string) {
+	if l.Apps == nil {
+		return false, "this localcode has no apps on this computer"
+	}
+	return l.Apps.Available()
+}
+
 // appsOffered reports whether this turn is offered the apps tool.
 func (l *Loop) appsOffered(ctx context.Context) bool {
 	ok, _ := l.appsOffer(ctx)

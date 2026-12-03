@@ -97,6 +97,8 @@ type Conn struct {
 	State string `json:"state"`
 	// Ended says why an ended app ended.
 	Ended string `json:"ended,omitempty"`
+	// Reason says why a locked app cannot be worked in now.
+	Reason string `json:"reason,omitempty"`
 	// ConnectedAt is when it was connected, in Unix milliseconds.
 	ConnectedAt int64 `json:"connected_at"`
 }
@@ -211,7 +213,7 @@ func (m *Manager) ConnectedWindow(handle uint64, pid uint32) (Conn, bool) {
 	defer m.mu.Unlock()
 	for _, c := range m.conns {
 		if c.info.State != StateEnded && c.info.Handle == handle && c.info.PID == pid {
-			return m.snapshotLocked(c, true), true
+			return m.snapshotLocked(c, availability{ok: true}), true
 		}
 	}
 	return Conn{}, false
@@ -373,22 +375,34 @@ func (m *Manager) findLocked(session, id string) *conn {
 	return nil
 }
 
+// availability is Available as a snapshot carries it.
+type availability struct {
+	ok  bool
+	why string
+}
+
+func (m *Manager) availability() availability {
+	ok, why := m.Available()
+	return availability{ok, why}
+}
+
 // snapshot is a connection as it is reported now.
 func (m *Manager) snapshot(c *conn) Conn {
-	avail, _ := m.Available()
+	avail := m.availability()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.snapshotLocked(c, avail)
 }
 
-func (m *Manager) snapshotLocked(c *conn, avail bool) Conn {
+func (m *Manager) snapshotLocked(c *conn, avail availability) Conn {
 	out := c.info
 	switch {
 	case out.State == StateEnded:
 	case out.Held:
 		out.State = StateHeld
-	case !avail:
+	case !avail.ok:
 		out.State = StateLocked
+		out.Reason = avail.why
 	default:
 		out.State = StateConnected
 	}
@@ -398,7 +412,7 @@ func (m *Manager) snapshotLocked(c *conn, avail bool) Conn {
 // Get is an app of the conversation and its target. An ended app has no
 // target.
 func (m *Manager) Get(session, id string) (Conn, Target, error) {
-	avail, _ := m.Available()
+	avail := m.availability()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.findLocked(session, id)
@@ -410,7 +424,7 @@ func (m *Manager) Get(session, id string) (Conn, Target, error) {
 
 // List is the conversation's apps, in the order they were connected.
 func (m *Manager) List(session string) []Conn {
-	avail, _ := m.Available()
+	avail := m.availability()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []Conn{}
@@ -424,7 +438,7 @@ func (m *Manager) List(session string) []Conn {
 
 // All is every conversation's apps.
 func (m *Manager) All() []Conn {
-	avail, _ := m.Available()
+	avail := m.availability()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []Conn{}

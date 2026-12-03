@@ -52,3 +52,24 @@ func TestEveryRegisteredToolIsAPermissionKey(t *testing.T) {
 		}
 	}
 }
+
+// The keys the tools ask under that name no tool (ssh_input, rdp_input,
+// apps_input) are permission keys too: a rule for apps_input written in
+// config.json has to load, or the one way to say "never type into
+// msedge.exe" is a startup error.
+func TestEveryRuleOnlyKeyIsAPermissionKey(t *testing.T) {
+	want := map[string]bool{config.AppsInputToolName: false}
+	for _, key := range config.RuleOnlyKeys {
+		if !config.ValidPermissionKey(key) {
+			t.Errorf("%q is a rule-only key and config.ValidPermissionKey refuses it", key)
+		}
+		if _, ok := want[key]; ok {
+			want[key] = true
+		}
+	}
+	for key, found := range want {
+		if !found {
+			t.Errorf("%q is asked under by a tool and is not in config.RuleOnlyKeys", key)
+		}
+	}
+}

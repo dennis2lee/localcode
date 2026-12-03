@@ -424,6 +424,9 @@ func (d *Daemon) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 	// for a conversation on the shelf is a login nobody is watching.
 	d.closeSSH(ids, "the conversation was archived")
 	d.closeRDP(ids)
+	// And its apps: a window the model can work in, for a conversation
+	// nobody is in.
+	d.closeApps(ids, false)
 	// The timers are left alone on purpose. A booking has never run a
 	// turn in an archived conversation — Scheduler.fire looks at the
 	// parent and marks the row missed on sight — so an armed timer on
@@ -621,6 +624,7 @@ func (d *Daemon) forgetDeleted(ids []string) {
 	d.closeBrowserTabs(ids)
 	d.closeSSH(ids, "the conversation was deleted")
 	d.closeRDP(ids)
+	d.closeApps(ids, true)
 	d.announceDeleted(ids...)
 }
 
@@ -701,6 +705,7 @@ func (d *Daemon) handleDeleteAllSessions(w http.ResponseWriter, r *http.Request)
 	d.closeBrowserTabs(currentIDs)
 	d.closeSSH(currentIDs, "the conversation was deleted")
 	d.closeRDP(currentIDs)
+	d.closeApps(currentIDs, true)
 	d.announceDeleted(currentIDs...)
 	w.WriteHeader(http.StatusNoContent)
 }

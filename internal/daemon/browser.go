@@ -618,6 +618,11 @@ func (d *Daemon) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	if dir, err := agent.SnapshotDir(d.Loop.SessionDir(id)); err == nil && serve(filepath.Join(dir, name)) {
 		return
 	}
+	// The apps tool keeps its pictures apart from every workspace, one
+	// directory per conversation (agent.AppsSnapshotDir).
+	if dir := agent.AppsSnapshotDir(d.Loop.AppsSnapshots, id); dir != "" && serve(filepath.Join(dir, name)) {
+		return
+	}
 	// Taken before the conversation moved to another working directory:
 	// the call's tool.end names where it was saved.
 	if path := d.recordedSnapshot(id, name); path != "" && serve(path) {

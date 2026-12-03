@@ -41,6 +41,9 @@ var leftOutOfARun = map[string]string{
 		"and a shell outliving the run would be one nobody owns",
 	"rdp": "its connections are the desktop window's, and Windows asks the " +
 		"person for the password in front of it; a run has neither",
+	"apps": "only the person connects a window, from a client on this " +
+		"computer showing the conversation, and holds it there; a run has " +
+		"neither a client nor anybody to answer its questions",
 }
 
 func TestTheOneShotRosterDiffersFromTheDaemonsOnlyOnPurpose(t *testing.T) {

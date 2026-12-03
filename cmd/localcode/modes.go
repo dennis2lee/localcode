@@ -72,6 +72,8 @@ func runDaemon(configPath, listen string) error {
 		return superviseSuccessor(binary, ln)
 	}
 
+	// Apps on this computer work only on a listener nothing else reaches.
+	d.SetAppsListen(listenHost(ln.Addr().String()), loopbackOnly(ln.Addr().String()))
 	srv := &http.Server{Handler: d.Handler()}
 	d.Shutdown = func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -181,6 +183,9 @@ func runGUI(configPath string) error {
 		// replaces the program on the machine the daemon runs on, so the
 		// button only exists where that machine is the one being looked at.
 		d.AllowUpdateInstall = true
+		// The window's page is served on 127.0.0.1 (gui.Launch), so only
+		// this computer reaches it, which apps on this computer need.
+		d.SetAppsListen("127.0.0.1", true)
 		// The window's install reply promises a return: the installer
 		// starts when the window closes, and the helper starts the
 		// window again when the installer has finished.
@@ -363,6 +368,7 @@ func runEmbedded(configPath, listen, agentName string, listenExplicit bool) erro
 	// password.
 	d.AllowUpdateInstall = loopbackOnly(listen)
 	d.ListenHost = listenHost(listen)
+	d.SetAppsListen(listenHost(listen), loopbackOnly(listen))
 
 	// And before the TUI, for the same reason the headless path does it
 	// before its listener: nothing has been drawn, no conversation has
@@ -497,6 +503,7 @@ func runSuccessor(configPath string, in inherited) error {
 	listen := in.ln.Addr().String()
 	d.AllowUpdateInstall = loopbackOnly(listen)
 	d.ListenHost = listenHost(listen)
+	d.SetAppsListen(listenHost(listen), loopbackOnly(listen))
 	srv := &http.Server{Handler: d.Handler()}
 	d.Shutdown = func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

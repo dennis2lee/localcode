@@ -22,6 +22,7 @@ func (d *Daemon) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	d.settingsMu.Lock()
 	skip, rules := d.Loop.Config.PermissionsSnapshot()
 	delegateAgent, delegateMatch := d.autoDelegateTarget()
+	appsOK, appsWhy := d.appsAvailability()
 	resp := map[string]any{
 		"seq":                  d.settingsSeq,
 		"epoch":                d.settingsEpoch,
@@ -43,6 +44,9 @@ func (d *Daemon) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"powershell_available": d.PowerShell != nil,
 		"rdp":                  d.Loop.Config.RDPLive(),
 		"rdp_available":        d.RDP != nil,
+		"apps":                 d.Loop.Config.AppsLive(),
+		"apps_available":       appsOK,
+		"apps_reason":          appsWhy,
 		"translate_agent":      d.Loop.TranslateAgent(),
 		"translate_target":     translateTarget(d),
 		"orchestrate":          d.Loop.OrchestrateEnabled(),
