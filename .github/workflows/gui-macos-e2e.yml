@@ -1,12 +1,15 @@
 # The desktop window on macOS with a real mouse (docs/IMPROVEMENTS.md item
 # 64): a link in the model's reply opens in the system browser, a card and
-# a group are dragged to new places, and text is copied out of and pasted
-# into the SSH panel, through the Accessibility API and posted mouse and
-# key events (test/gui-macos-e2e). A runner that does not allow
-# those fails the run with exit status 3 rather than passing it.
+# a group are dragged to new places, text selected in the conversation and
+# in the prompt box is translated from the right-click menu, and text is
+# copied out of and pasted into the SSH panel, through the Accessibility
+# API and posted mouse and key events (test/gui-macos-e2e). A runner that
+# does not allow those fails the run with exit status 3 rather than
+# passing it.
 #
 # By hand while it is shown to be stable (gh workflow run
-# gui-macos-e2e.yml --ref <ref>), and on pushes to ci/** that change it.
+# gui-macos-e2e.yml --ref <ref>), and on pushes to ci/** that change it
+# or the Translate item.
 name: gui-macos-e2e
 
 on:
@@ -16,6 +19,7 @@ on:
     paths:
       - '.github/workflows/gui-macos-e2e.yml'
       - 'test/gui-macos-e2e/**'
+      - 'internal/gui/translatemenu*'
 
 permissions:
   contents: read
@@ -33,7 +37,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
-      - name: Links and drags in the window
+      # The Translate item in a WKWebView of the test's own, clicked with
+      # events made in the process: no Accessibility trust needed.
+      - name: The right-click menu's Translate item
+        timeout-minutes: 6
+        env:
+          LOCALCODE_MENU_E2E: '1'
+        run: go test -tags gui -count=1 -v -timeout 4m -run TestTranslateMenuEndToEndOnMacOS ./internal/gui/
+      - name: Links, drags and Translate in the window
         timeout-minutes: 15
         shell: bash
         run: bash test/gui-macos-e2e/ci.sh

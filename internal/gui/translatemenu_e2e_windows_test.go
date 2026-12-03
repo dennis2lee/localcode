@@ -17,8 +17,9 @@ import (
 )
 
 // The Translate item end to end, in a real WebView2 window: text selected
-// in the page, a real right click on it, and the item chosen from the
-// menu WebView2 draws with its access key, as a person's keyboard would.
+// in the page and in a text box (the prompt box's case), a real right
+// click on it, and the item chosen from the menu WebView2 draws with its
+// access key, as a person's keyboard would.
 // This is what reads the menu through the slots translatemenu.go cannot
 // check against the shipped header: a wrong one is a crash or a menu
 // without the item, and either fails here.
@@ -75,15 +76,31 @@ func clickAt(t *testing.T, hwnd uintptr, x, y int32, down, up uint32) {
 
 const menuE2EPage = `<!doctype html><meta charset="utf-8">
 <body style="margin:0;font:28px sans-serif">
-<p id="p" style="margin:120px 80px">Hello translation</p>
+<p id="p" style="margin:120px 80px 40px">Hello translation</p>
+<textarea id="ta" style="margin:0 80px;width:600px;height:60px;font:28px Consolas, monospace;padding:4px;border:1px solid #888">Hello prompt box</textarea>
 <script>
 window.lcTranslateSelection = (s, x, y, native) => e2eChosen(String(s), x, y, !!native);
-window.e2eSelect = () => {
+window.e2eSelect = (which) => {
+  const sel = getSelection();
+  sel.removeAllRanges();
+  if (which === 'ta') {
+    // Part of a text box's text: the page's own selection reads empty
+    // there, and only the menu's target knows what is selected.
+    const ta = document.getElementById('ta');
+    ta.focus();
+    ta.setSelectionRange(6, 12);
+    const cs = getComputedStyle(ta);
+    const c = document.createElement('canvas').getContext('2d');
+    c.font = cs.font;
+    const b = ta.getBoundingClientRect();
+    const x = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) + c.measureText('Hello ').width + c.measureText('prompt').width / 2;
+    const y = b.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + 17;
+    e2eSelected(ta.value.slice(ta.selectionStart, ta.selectionEnd), x, y, devicePixelRatio);
+    return;
+  }
   const p = document.getElementById('p');
   const r = document.createRange();
   r.selectNodeContents(p);
-  const sel = getSelection();
-  sel.removeAllRanges();
   sel.addRange(r);
   const b = p.getBoundingClientRect();
   e2eSelected(sel.toString(), b.left + b.width / 2, b.top + b.height / 2, devicePixelRatio);
@@ -112,18 +129,22 @@ func TestTranslateMenuEndToEnd(t *testing.T) {
 	w.SetSize(900, 600, webview.HintNone)
 	hwnd := uintptr(w.Window())
 
+	type point struct {
+		text        string
+		x, y, scale float64
+	}
+	cases := []struct{ which, want string }{
+		{"p", "Hello translation"},
+		{"ta", "prompt"},
+	}
 	loaded := make(chan struct{}, 1)
-	type point struct{ x, y, scale float64 }
 	selected := make(chan point, 1)
 	chosen := make(chan menuE2EResult, 1)
 	if err := w.Bind("e2eLoaded", func() { loaded <- struct{}{} }); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Bind("e2eSelected", func(text string, x, y, scale float64) {
-		if text != "Hello translation" {
-			t.Errorf("the page selected %q", text)
-		}
-		selected <- point{x, y, scale}
+		selected <- point{text, x, y, scale}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +163,8 @@ func TestTranslateMenuEndToEnd(t *testing.T) {
 	// chooses this item and nothing else.
 	menuLabel = "&Zq translate"
 
-	var res menuE2EResult
-	var at point
+	res := make([]menuE2EResult, len(cases))
+	at := make([]point, len(cases))
 	failure := ""
 	go func() {
 		defer w.Dispatch(w.Terminate)
@@ -160,48 +181,62 @@ func TestTranslateMenuEndToEnd(t *testing.T) {
 		procSetForegroundE2.Call(hwnd)
 		clickAt(t, hwnd, 20, 20, 0x0002, 0x0004) // left down, up
 		time.Sleep(300 * time.Millisecond)
-		w.Dispatch(func() { w.Eval("e2eSelect()") })
-		select {
-		case at = <-selected:
-		case <-time.After(10 * time.Second):
-			fail("the page did not select its text")
-			return
-		}
-		time.Sleep(300 * time.Millisecond)
-		cx, cy := int32(math.Round(at.x*at.scale)), int32(math.Round(at.y*at.scale))
-		clickAt(t, hwnd, cx, cy, 0x0008, 0x0010) // right down, up
-		time.Sleep(1500 * time.Millisecond)
-		sendInputs(t, keyInput('Z', false), keyInput('Z', true))
-		select {
-		case res = <-chosen:
-		case <-time.After(15 * time.Second):
-			fail("the item was not chosen in 15s: the menu did not have it, or Z did not choose it")
-			// Whatever is open, closed.
-			sendInputs(t, keyInput(0x1B, false), keyInput(0x1B, true))
+		for i, c := range cases {
+			w.Dispatch(func() { w.Eval(fmt.Sprintf("e2eSelect(%q)", c.which)) })
+			select {
+			case at[i] = <-selected:
+			case <-time.After(10 * time.Second):
+				fail("%s: the page did not select its text", c.which)
+				return
+			}
+			if at[i].text != c.want {
+				fail("%s: the page selected %q, want %q", c.which, at[i].text, c.want)
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+			cx, cy := int32(math.Round(at[i].x*at[i].scale)), int32(math.Round(at[i].y*at[i].scale))
+			clickAt(t, hwnd, cx, cy, 0x0008, 0x0010) // right down, up
+			time.Sleep(1500 * time.Millisecond)
+			sendInputs(t, keyInput('Z', false), keyInput('Z', true))
+			select {
+			case res[i] = <-chosen:
+			case <-time.After(15 * time.Second):
+				fail("%s: the item was not chosen in 15s: the menu did not have it, or Z did not choose it", c.which)
+				// Whatever is open, closed.
+				sendInputs(t, keyInput(0x1B, false), keyInput(0x1B, true))
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
 		}
 	}()
 	w.SetHtml(menuE2EPage)
 	w.Run()
 
-	t.Logf("menu: %q, item at %d; chosen: %q at (%.0f, %.0f), scale %.2f", res.names, res.inserted, res.text, res.x, res.y, at.scale)
+	for i, c := range cases {
+		t.Logf("%s: menu %q, item at %d; chosen %q at (%.0f, %.0f), scale %.2f", c.which, res[i].names, res[i].inserted, res[i].text, res[i].x, res[i].y, at[i].scale)
+	}
 	if failure != "" {
 		t.Fatal(failure)
 	}
-	if res.text != "Hello translation" || !res.native {
-		t.Errorf("the page was handed %q (native %v)", res.text, res.native)
-	}
-	copyAt := -1
-	for i, n := range res.names {
-		if strings.EqualFold(n, "copy") {
-			copyAt = i
+	for i, c := range cases {
+		r := res[i]
+		if r.text != c.want || !r.native {
+			t.Errorf("%s: the page was handed %q (native %v), want %q", c.which, r.text, r.native, c.want)
 		}
-	}
-	if copyAt < 0 || res.inserted != copyAt+1 {
-		t.Errorf("the item went in at %d of %q, want right after copy", res.inserted, res.names)
-	}
-	// The point WebView2 gives is where the menu was opened, in the
-	// window's pixels: where the click was, to within a few.
-	if wantX, wantY := at.x*at.scale, at.y*at.scale; math.Abs(res.x-wantX) > 4*at.scale || math.Abs(res.y-wantY) > 4*at.scale {
-		t.Errorf("the menu point is (%.0f, %.0f), the click was at (%.0f, %.0f)", res.x, res.y, wantX, wantY)
+		copyAt := -1
+		for j, n := range r.names {
+			if strings.EqualFold(n, "copy") {
+				copyAt = j
+			}
+		}
+		if copyAt < 0 || r.inserted != copyAt+1 {
+			t.Errorf("%s: the item went in at %d of %q, want right after copy", c.which, r.inserted, r.names)
+		}
+		// The point WebView2 gives is where the menu was opened, in the
+		// window's pixels: where the click was, to within a few.
+		p := at[i]
+		if wantX, wantY := p.x*p.scale, p.y*p.scale; math.Abs(r.x-wantX) > 4*p.scale || math.Abs(r.y-wantY) > 4*p.scale {
+			t.Errorf("%s: the menu point is (%.0f, %.0f), the click was at (%.0f, %.0f)", c.which, r.x, r.y, wantX, wantY)
+		}
 	}
 }

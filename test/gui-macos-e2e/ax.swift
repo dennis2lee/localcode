@@ -100,7 +100,8 @@ func find(_ el: AXUIElement, _ text: String, _ depth: Int) -> AXUIElement? {
       if let f = find(k, text, depth + 1) { return f }
     }
   }
-  for attr in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+  // The placeholder too: an empty text box shows nothing else.
+  for attr in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXPlaceholderValue"] {
     if let s = string(el, attr), s.contains(text), let f = frame(el), f.width > 0, f.height > 0 {
       return el
     }
@@ -109,7 +110,7 @@ func find(_ el: AXUIElement, _ text: String, _ depth: Int) -> AXUIElement? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2 else { fail(2, "usage: ax probe|find|click|drag|front ...") }
+guard args.count >= 2 else { fail(2, "usage: ax probe|find|click|drag|front|type ...") }
 switch args[1] {
 case "probe":
   if !AXIsProcessTrusted() {
@@ -233,6 +234,21 @@ case "key":
   down.post(tap: .cghidEventTap)
   usleep(60_000)
   up.post(tap: .cghidEventTap)
+case "type":
+  // Text typed as the keyboard types it, one character at a time, whatever
+  // key would make it.
+  guard args.count == 3 else { fail(2, "usage: ax type <text>") }
+  for unit in args[2].utf16 {
+    var u = unit
+    for down in [true, false] {
+      guard let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else {
+        fail(3, "infrastructure: no key event could be made")
+      }
+      e.keyboardSetUnicodeString(stringLength: 1, unicodeString: &u)
+      e.post(tap: .cghidEventTap)
+      usleep(30_000)
+    }
+  }
 case "menu":
   guard args.count == 5, let pid = Int32(args[2]) else { fail(2, "usage: ax menu <pid> <menu> <item>") }
   let app = AXUIElementCreateApplication(pid)

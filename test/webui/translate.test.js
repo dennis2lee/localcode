@@ -3,9 +3,11 @@
 // Translate: the right-click menu's item puts the selection into the
 // language the settings name, in a balloon beside it.
 //
-// The desktop window on Windows adds the item to its own menu and calls
-// window.lcTranslateSelection with what was selected; the terminal panels
-// add it to theirs. What to get right here: that the selection goes to
+// The desktop window adds the item to its own menu. On Windows it calls
+// window.lcTranslateSelection with what was selected. On macOS it calls
+// window.lcTranslateMenuChosen, and the page translates what it saw
+// selected when the menu opened. The terminal panels add the item to
+// their own menus. What to get right here: that the selection goes to
 // the daemon as it is, that the translation is drawn as it arrives and
 // as the daemon finished it, that Escape puts the balloon away without
 // stopping the turn, that a newer translation is never drawn over by an
@@ -56,6 +58,53 @@ test('a selection from the window\'s menu is translated in a balloon, as the mod
   assert.match(app.el('translate-body').innerHTML, /안녕하세요/);
   assert.match(app.el('translate-meta').textContent, /plan · test-model-2/);
   assert.equal(app.el('translate-meta').classList.contains('warn'), false);
+});
+
+// The macOS window's item. What a right-click opened on is read as the
+// menu opens: in the prompt box, the part of its text that is selected
+// (the page's own selection reads empty there); elsewhere, the page's
+// selection.
+test('the macOS item translates the part of the prompt box selected as the menu opened', async () => {
+  const { app } = await open(() => ({ raw: lines({ type: 'done', text: '단어' }) }));
+  const input = app.el('input');
+  input.value = 'some words here';
+  input.selectionStart = 5;
+  input.selectionEnd = 10;
+  app.doc.fire('contextmenu', { target: input, clientX: 40, clientY: 300 });
+  // Chosen after the selection moved: what counts is what was right-clicked.
+  input.selectionStart = input.selectionEnd = 15;
+  app.window.lcTranslateMenuChosen();
+  await settle();
+  await app.wait(30);
+  const call = app.calls.find((c) => c.method === 'POST' && c.path === '/api/translate');
+  assert.ok(call, 'nothing was asked of the daemon');
+  assert.deepEqual(call.body, { text: 'words' });
+  assert.equal(app.el('translate-pop').hidden, false);
+});
+
+test('the macOS item translates the page selection a right-click opened on, and nothing without one', async () => {
+  let selected = 'Hello there';
+  const { app } = await open(() => ({ raw: lines({ type: 'done', text: '안녕' }) }), {
+    globals: { getSelection: () => ({ rangeCount: 0, toString: () => selected }) },
+  });
+  app.doc.fire('contextmenu', { target: app.el('transcript'), clientX: 200, clientY: 120 });
+  selected = 'something else';
+  app.window.lcTranslateMenuChosen();
+  await settle();
+  await app.wait(30);
+  let calls = app.calls.filter((c) => c.method === 'POST' && c.path === '/api/translate');
+  assert.deepEqual(calls.map((c) => c.body), [{ text: 'Hello there' }]);
+
+  // A menu opened on nothing selected: the item, if it was there at all,
+  // translates nothing.
+  app.press('Escape');
+  selected = '   ';
+  app.doc.fire('contextmenu', { target: app.el('transcript'), clientX: 200, clientY: 120 });
+  app.window.lcTranslateMenuChosen();
+  await settle();
+  await app.wait(30);
+  calls = app.calls.filter((c) => c.method === 'POST' && c.path === '/api/translate');
+  assert.equal(calls.length, 1, 'a menu opened on no selection asked for a translation');
 });
 
 test('a translation the model cut short, and one that failed, say so', async () => {

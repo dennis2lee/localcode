@@ -55,14 +55,17 @@ Project rules for agents working in this repo.
     Measured: `-parallel 1` 10s, `-parallel 8` 9s, `-p 1` 61s.
   * `go vet ./...`, `go build -tags gui ./...`, and
     `go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m`
-    (39 tests, CGo). 32 of the 39 are behind the `gui` tag, and only this
+    (41 tests, CGo). 34 of the 41 are behind the `gui` tag, and only this
     check compiles them. The 7 in `chrome_test.go` and `logo_test.go` are
     untagged on purpose, so the race lane runs them too. The gate runs all
-    39 on macOS, and `gui-windows.yml` runs 37 of them on Windows: the 2 in
-    `newwindow_other_test.go` test the macOS and Linux link path. One more
-    test is Windows-only and needs a desktop to click on: the right-click
-    menu end to end, which `gui-menu-e2e.yml` runs and every other run
-    skips. Both
+    41 on macOS, one of them skipped: the macOS right-click menu end to
+    end, which opens a window and a menu on the screen and which
+    `gui-macos-e2e.yml` runs. `gui-windows.yml` runs 37 of the 41 on
+    Windows: the 2 in `newwindow_other_test.go` test the macOS and Linux
+    link path, and the 2 in `translatemenu_darwin_test.go` and
+    `translatemenu_e2e_darwin_test.go` the macOS menu. One more test is
+    Windows-only and needs a desktop to click on: the right-click menu end
+    to end, which `gui-menu-e2e.yml` runs and every other run skips. Both
     cross-builds run too: `GOOS=windows GOARCH=amd64` and `CGO_ENABLED=0
     GOOS=linux GOARCH=amd64`. Windows and Linux are release targets built
     from this machine, so a break in either is a break in the release.
@@ -72,7 +75,7 @@ Project rules for agents working in this repo.
     that is no longer reported. The "written, tested, never called" shape
     has shipped twice (v0.55.0, v0.57.0); `-test=false` is what makes it
     visible, at the cost of listing the functions only tests call.
-  * The Web UI suite (1,331 tests in 115 files, deliberately also run by
+  * The Web UI suite (1,333 tests in 115 files, deliberately also run by
     `TestWebUI`, which skips itself when node is absent), the doc-link
     checker, `gofmt`, and `git diff --check HEAD` — `HEAD` because the bare form
     compares against the index and so inspects nothing once changes are

@@ -1,7 +1,8 @@
 #!/bin/bash
 # The desktop window on macOS with a real mouse: a link in the model's
-# reply opens in the system browser, and a card and a group are dragged to
-# new places. Run from the repository root by
+# reply opens in the system browser, a card and a group are dragged to
+# new places, and text selected in the conversation and in the prompt box
+# is translated from the right-click menu. Run from the repository root by
 # .github/workflows/gui-macos-e2e.yml, on a macOS runner.
 #
 #   test/gui-macos-e2e/ci.sh
@@ -182,6 +183,62 @@ if a="$(center "$GUI_PID" "Beta-group")" && b="$(center "$GUI_PID" "Alpha-group"
   check "the group moved" "$([ -n "$after" ] && [ "$before" != "$after" ] && echo ok)"
 else
   check "the group headers are in the window" ""
+fi
+
+echo "--- Translate in the right-click menu"
+# translate_menu <case> <x> <y> <expected text>: a right click at x, y on
+# what is selected, Translate to English chosen with the mouse, and then
+# the model asked to translate text that starts with the expected text
+# (servers.py writes it down), and the balloon showing what it answered.
+translate_menu() {
+  "$W/ax" rclick "$2" "$3"
+  sleep 1.5
+  "$W/ax" menuitems "$GUI_PID" > "$OUT/menu-$1.txt"
+  echo "[$1] menu: $(cat "$OUT/menu-$1.txt")"
+  local item
+  if item="$(center "$GUI_PID" "Translate to English")"; then
+    check "[$1] the menu has Translate to English" ok
+    "$W/ax" click $item
+    for i in $(seq 1 100); do grep -qF "translate: $4" "$OUT/model.log" 2> /dev/null && break; sleep 0.2; done
+    sleep 1
+    shot "5-translate-$1"
+    check "[$1] the model was asked to translate \"$4\"" "$(grep -qF "translate: $4" "$OUT/model.log" 2> /dev/null && echo ok)"
+    check "[$1] the balloon shows the translation" "$("$W/ax" find "$GUI_PID" "TRANSLATED[$4" > /dev/null && echo ok)"
+    "$W/ax" key 53 # Escape puts the balloon away
+  else
+    shot "5-no-item-$1"
+    "$W/ax" key 53 # Escape closes the menu
+    check "[$1] the menu has Translate to English" ""
+  fi
+  sleep 1
+}
+"$W/ax" front "$GUI_PID"
+if f="$("$W/ax" find "$GUI_PID" "give me the link")"; then
+  set -- $f
+  # The person's message, selected with a drag from just before its first
+  # letter to just past its last.
+  y=$(($2 + $4 / 2))
+  "$W/ax" drag $(($1 - 2)) $y $(($1 + $3 + 2)) $y
+  sleep 0.5
+  translate_menu conversation $(($1 + $3 / 2)) $y "give me the link"
+else
+  check "[conversation] the person's message is in the window" ""
+fi
+if p="$(center "$GUI_PID" "Type a message")"; then
+  "$W/ax" click $p
+  sleep 0.5
+  "$W/ax" type "hola mundo"
+  "$W/ax" key 0 cmd # Command-A: all of the box's text
+  sleep 0.5
+  if f="$("$W/ax" find "$GUI_PID" "hola mundo")"; then
+    set -- $f
+    # On the text, which starts at the box's left edge.
+    translate_menu prompt-box $(($1 + 40)) $(($2 + $4 / 2)) "hola mundo"
+  else
+    check "[prompt-box] the typed text is in the box" ""
+  fi
+else
+  check "[prompt-box] the prompt box is in the window" ""
 fi
 
 kill "$GUI_PID" 2> /dev/null

@@ -1,12 +1,14 @@
 // Translate: what is selected, put into the language the settings name,
 // shown in a balloon beside the selection.
 //
-// Reached from the right-click menu. In the desktop window on Windows the
-// item is in the window's own menu, wherever text is selected (the
-// conversation, the prompt box, a dialog): the window adds it, and calls
-// window.lcTranslateSelection with the selection when it is chosen. The
-// terminal panels draw a menu of their own, and add the item to it
-// (js/termpanel.js).
+// Reached from the right-click menu. In the desktop window the item is in
+// the window's own menu, wherever text is selected (the conversation, the
+// prompt box, a dialog): the window adds it. On Windows it calls
+// window.lcTranslateSelection with the selection when it is chosen. On
+// macOS the window knows only that the menu has a selection, and calls
+// window.lcTranslateMenuChosen, which translates what this page saw
+// selected when the menu was opened. The terminal panels draw a menu of
+// their own, and add the item to it (js/termpanel.js).
 //
 // The balloon is not a dialog: nothing behind it is covered or disabled,
 // and the text it translates stays readable beside it. It sits under the
@@ -30,6 +32,7 @@ let controller = null;
 let text = '';        // the translation so far
 let drawQueued = false;
 let wired = false;
+let menuOpenedOn = null; // { text, x, y }: the last right-click menu's selection and point
 
 function draw() {
   drawQueued = false;
@@ -121,6 +124,26 @@ export function anchorFor(selected, x, y) {
     // A selection that cannot be measured is shown at the point.
   }
   return point;
+}
+
+// menuSelection is the text a right-click on target was opened on: the
+// selected part of a text box when the click was in one, and otherwise
+// the page's selection. A text box's selection is not the page's:
+// getSelection() reads empty while text is selected inside one.
+export function menuSelection(target) {
+  try {
+    const tag = target && target.tagName;
+    if ((tag === 'TEXTAREA' || tag === 'INPUT') && typeof target.selectionStart === 'number' &&
+        typeof target.selectionEnd === 'number' && target.selectionEnd > target.selectionStart) {
+      return String(target.value || '').slice(target.selectionStart, target.selectionEnd);
+    }
+    const sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    return sel ? String(sel) : '';
+  } catch (err) {
+    // A field whose selection cannot be read (an input of a type with
+    // none) gives nothing to translate.
+    return '';
+  }
 }
 
 // translate shows the balloon beside anchor and fills it with selected,
@@ -221,6 +244,17 @@ export function initTranslate() {
       const scale = devicePixels ? (window.devicePixelRatio || 1) : 1;
       translate(String(selected), anchorFor(selected, (x || 0) / scale, (y || 0) / scale));
     };
+    // The macOS window's item: what was selected as the menu opened, and
+    // where it opened, in the page's pixels. Read then, and not when the
+    // item is chosen, so it is what the person right-clicked.
+    window.lcTranslateMenuChosen = () => {
+      const m = menuOpenedOn;
+      if (!m || !m.text.trim()) return;
+      translate(m.text, anchorFor(m.text, m.x, m.y));
+    };
+    document.addEventListener('contextmenu', (e) => {
+      menuOpenedOn = { text: menuSelection(e.target), x: e.clientX || 0, y: e.clientY || 0 };
+    }, true);
   }
   el('translate-close')?.addEventListener('click', closeTranslate);
   el('translate-copy')?.addEventListener('click', copyTranslation);

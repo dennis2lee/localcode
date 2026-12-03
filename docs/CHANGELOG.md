@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.188.0
+
+Translate from the right-click menu in the macOS desktop window.
+
+**Added**
+
+* Translate on macOS: "Translate to *language*" in the desktop window's right-click menu, after Copy, whenever text is selected: a reply, the prompt box, a dialog
+* `gui-macos-e2e`: Translate chosen with a real mouse in the conversation and the prompt box, and a right-click in a WKWebView of the test's own
+* `gui-menu-e2e`: a selection inside a text box, the prompt box's case, besides one in the page
+
 ## v0.187.0
 
 Translate what you select, from the right-click menu, open HTML files on your computer in the browser panel, session cards dated by their last activity, and snapshots removed after 30 days.

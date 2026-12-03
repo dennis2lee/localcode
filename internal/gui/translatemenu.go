@@ -4,7 +4,8 @@ package gui
 
 import "strings"
 
-// The right-click menu's Translate item, on Windows.
+// The right-click menu's Translate item, on Windows (translatemenu_darwin.go
+// has the macOS one).
 //
 // WebView2 draws the window's right-click menu itself, and tells the host
 // before it does (ICoreWebView2_11::ContextMenuRequested), with the items
