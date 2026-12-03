@@ -91,6 +91,7 @@ func NewNative(parent uintptr, dispatch func(func()), logf func(string, ...any))
 	if r, _, _ := procAtlAxWinInit.Call(); r == 0 {
 		return nil, errors.New("rdp: AtlAxWinInit failed")
 	}
+	clipSiblings(parent, logf)
 	tid, _, _ := procGetCurrentThreadID.Call()
 	return &Native{
 		parent:   parent,
@@ -102,6 +103,30 @@ func NewNative(parent uintptr, dispatch func(func()), logf func(string, ...any))
 		opening:  map[string]int{},
 		view:     viewRect{w: 1280, h: 800},
 	}, nil
+}
+
+// clipSiblings gives every child window parent already has, the page's
+// among them, WS_CLIPSIBLINGS. A control is laid over the page's window
+// as a sibling above it, and a sibling without the style draws over the
+// ones above it: the webview's window has none, and WebView2 drew the
+// page's empty panel over the whole remote desktop, on the screen and in
+// a screenshot alike (measured in the real window on a Windows runner).
+// The controls themselves are made with the style.
+func clipSiblings(parent uintptr, logf func(string, ...any)) {
+	const gwChild, gwHwndNext, wsClipSiblings = 5, 2, 0x04000000
+	const swpNoSize, swpNoMove, swpNoZOrder, swpNoActivate, swpFrameChanged = 0x1, 0x2, 0x4, 0x10, 0x20
+	gwlStyle := -16
+	for w, _, _ := procGetWindow.Call(parent, gwChild); w != 0; w, _, _ = procGetWindow.Call(w, gwHwndNext) {
+		style, _, _ := procGetWindowLongPtr.Call(w, uintptr(gwlStyle))
+		if style&wsClipSiblings != 0 {
+			continue
+		}
+		procSetWindowLongPtr.Call(w, uintptr(gwlStyle), style|wsClipSiblings)
+		procSetWindowPos.Call(w, 0, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoZOrder|swpNoActivate|swpFrameChanged)
+		var cls [64]uint16
+		procGetClassName.Call(w, uintptr(unsafe.Pointer(&cls[0])), 64)
+		logf("rdp: %s clips its siblings now", windows.UTF16ToString(cls[:]))
+	}
 }
 
 func (h *Native) onUI() bool {

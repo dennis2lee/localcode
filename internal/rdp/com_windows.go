@@ -55,6 +55,9 @@ var (
 	procGetModuleHandle     = kernel32.NewProc("GetModuleHandleW")
 	procGetTickCount        = kernel32.NewProc("GetTickCount")
 	procGetCurrentThreadID  = kernel32.NewProc("GetCurrentThreadId")
+	procGetWindow           = user32.NewProc("GetWindow")
+	procGetWindowLongPtr    = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtr    = user32.NewProc("SetWindowLongPtrW")
 
 	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")

@@ -4,7 +4,9 @@
 # The password is typed into Windows' prompt as a person types it, and
 # what reaches the remote session is read back from a window there that
 # records every key and click (test/rdp-e2e/logger.ps1). See
-# internal/rdp/native_e2e_windows_test.go.
+# internal/rdp/native_e2e_windows_test.go. Then the same in the real
+# desktop window (test/rdp-e2e/window.ps1): what is on the screen over the
+# panel, and what the person's own click and keys reach.
 name: rdp-e2e
 
 on:
@@ -15,6 +17,8 @@ on:
       - '.github/workflows/rdp-e2e.yml'
       - 'test/rdp-e2e/**'
       - 'internal/rdp/**'
+      - 'internal/gui/rdp_*.go'
+      - 'internal/daemon/static/js/rdp.js'
 
 permissions:
   contents: read
@@ -22,9 +26,9 @@ permissions:
 jobs:
   e2e:
     runs-on: windows-latest
-    # Normal is about four minutes: a fresh profile's first sign-in is
-    # most of it.
-    timeout-minutes: 25
+    # Normal is about eight minutes: a fresh profile's first sign-in, and
+    # building the desktop window, are most of it.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -72,6 +76,22 @@ jobs:
           go test -count=1 -v -timeout 12m -run TestNativeHostEndToEnd ./internal/rdp/ || status=$?
           cp /c/rdpe2e/input.log out/ 2>/dev/null || true
           exit ${status:-0}
+
+      - name: Build the desktop window
+        if: always()
+        timeout-minutes: 12
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: go build -tags gui -ldflags "-s -w -H windowsgui -X main.version=0.0.1" -o localcode-gui.exe ./cmd/localcode
+
+      # The panel in the real window: the control lies over WebView2's
+      # window there, which the test above has only a stand-in for.
+      - name: The panel in the desktop window
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./test/rdp-e2e/window.ps1 -exe "$PWD\localcode-gui.exe" -out "$PWD\out\window"
 
       # What ran in the remote session, for a run whose logger said nothing.
       - name: The remote session

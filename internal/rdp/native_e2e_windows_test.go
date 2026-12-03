@@ -46,12 +46,31 @@ var (
 	procSendInput        = user32.NewProc("SendInput")
 	procSetForegroundWnd = user32.NewProc("SetForegroundWindow")
 	procGetWindowText    = user32.NewProc("GetWindowTextW")
+	procSetTimer         = user32.NewProc("SetTimer")
+	procInvalidateRect   = user32.NewProc("InvalidateRect")
+	procGetWindowRect    = user32.NewProc("GetWindowRect")
+	procBitBlt           = gdi32.NewProc("BitBlt")
+	procCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
 )
 
 type e2eWindow struct {
 	hwnd uintptr
 	work chan func()
 }
+
+// pageProc is the page's window in the test window: it fills itself with
+// its brush on every tick, as WebView2 draws the page over and over.
+func pageProc(hwnd, m, wp, lp uintptr) uintptr {
+	const wmTimer = 0x0113
+	if m == wmTimer {
+		procInvalidateRect.Call(hwnd, 0, 1)
+		return 0
+	}
+	r, _, _ := procDefWindowProc.Call(hwnd, m, wp, lp)
+	return r
+}
+
+var pageProcCallback = syscall.NewCallback(pageProc)
 
 const wmRun = 0x8001
 
@@ -129,6 +148,22 @@ func newE2EWindow(t *testing.T) (*e2eWindow, *Native) {
 			return
 		}
 		w.hwnd = hwnd
+		// The page's window, made before the host as the desktop window
+		// makes it, over the whole client area and below the controls,
+		// without WS_CLIPSIBLINGS as webview makes it, and drawing all the
+		// time in a colour the remote desktop does not have.
+		pageCls := windows.StringToUTF16Ptr("LocalcodeRDPE2EPage")
+		brush, _, _ := procCreateSolidBrush.Call(0x002828C8)
+		pc := wndClassEx{proc: pageProcCallback, instance: inst, className: pageCls, background: brush}
+		pc.size = uint32(unsafe.Sizeof(pc))
+		procRegisterClassEx.Call(uintptr(unsafe.Pointer(&pc)))
+		const wsChild = 0x40000000
+		page, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(pageCls)), 0, wsChild|wsVisible, 0, 0, 1000, 720, hwnd, 0, inst, 0)
+		if page == 0 {
+			ready <- fmt.Errorf("the page's window: %v", err)
+			return
+		}
+		procSetTimer.Call(page, 1, 100, 0)
 		host, err = NewNative(hwnd, w.dispatch, t.Logf)
 		if err != nil {
 			ready <- err
@@ -363,6 +398,24 @@ func TestNativeHostEndToEnd(t *testing.T) {
 	if shot.Width != view.W || shot.Height != view.H || !mostlyLoggerBlue(img) {
 		t.Fatalf("the screenshot is %dx%d and not the logger's window (out/shown.png)", shot.Width, shot.Height)
 	}
+	// What the person sees: the screen over the view, with the page's
+	// window drawing below all the while.
+	w.on(func() { procSetForegroundWnd.Call(w.hwnd) })
+	time.Sleep(time.Second)
+	var seen *image.RGBA
+	w.on(func() { seen = screenOver(connNative(h, c.ID).host) })
+	if seen == nil {
+		t.Fatal("the screen could not be read")
+	}
+	if out != "" {
+		var buf bytes.Buffer
+		if png.Encode(&buf, seen) == nil {
+			_ = os.WriteFile(filepath.Join(out, "screen.png"), buf.Bytes(), 0o644)
+		}
+	}
+	if !mostlyLoggerBlue(seen) {
+		t.Fatal("the screen over the view is not the remote desktop: the page's window draws over it (out/screen.png)")
+	}
 
 	send := func(label string, e Event, want ...string) {
 		t.Helper()
@@ -457,6 +510,48 @@ func TestNativeHostEndToEnd(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	t.Error("the control was not destroyed after the close")
+}
+
+// screenOver reads what is on the screen where w is: what the person
+// sees there, whatever window drew it.
+func screenOver(w uintptr) *image.RGBA {
+	var r rect
+	procGetWindowRect.Call(w, uintptr(unsafe.Pointer(&r)))
+	width, height := int(r.right-r.left), int(r.bottom-r.top)
+	if width <= 0 || height <= 0 {
+		return nil
+	}
+	screen, _, _ := procGetDC.Call(0)
+	defer procReleaseDC.Call(0, screen)
+	mem, _, _ := procCreateCompatibleDC.Call(screen)
+	defer procDeleteDC.Call(mem)
+	bmp, _, _ := procCreateCompatibleBitmap.Call(screen, uintptr(width), uintptr(height))
+	if bmp == 0 {
+		return nil
+	}
+	defer procDeleteObject.Call(bmp)
+	old, _, _ := procSelectObject.Call(mem, bmp)
+	const srcCopyCaptureBlt = 0x40CC0020
+	procBitBlt.Call(mem, 0, 0, uintptr(width), uintptr(height), screen, uintptr(r.left), uintptr(r.top), srcCopyCaptureBlt)
+	procSelectObject.Call(mem, old)
+	var bi struct {
+		h bitmapInfoHeader
+		c [4]uint32
+	}
+	bi.h = bitmapInfoHeader{width: int32(width), height: -int32(height), planes: 1, bitCount: 32}
+	bi.h.size = uint32(unsafe.Sizeof(bi.h))
+	buf := make([]byte, width*height*4)
+	if lines, _, _ := procGetDIBits.Call(mem, bmp, 0, uintptr(height), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&bi)), 0); lines == 0 {
+		return nil
+	}
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for i := 0; i < width*height; i++ {
+		img.Pix[i*4+0] = buf[i*4+2]
+		img.Pix[i*4+1] = buf[i*4+1]
+		img.Pix[i*4+2] = buf[i*4+0]
+		img.Pix[i*4+3] = 255
+	}
+	return img
 }
 
 func connNative(h *Native, id string) *native {

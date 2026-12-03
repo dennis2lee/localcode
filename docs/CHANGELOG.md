@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.188.1
+
+The remote desktop panel shows the remote desktop. It was black in the desktop window once signed in.
+
+**Fixed**
+
+* Remote desktop panel: the remote desktop on the screen and in the model's screenshots; WebView2's window drew the panel's empty background over Windows' Remote Desktop control
+* `rdp-e2e`: the panel in the real desktop window, checked on the screen and in the control's own picture, with a real click and keys of the person's reaching the remote session; the native host's test has a page window drawing under the control all the while
+
 ## v0.188.0
 
 Translate from the right-click menu in the macOS desktop window.
