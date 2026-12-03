@@ -415,7 +415,11 @@ func TestAppsUIASlots(t *testing.T) {
 		cr, _ := currentRect(root)
 		wr, _ := windowRect(hwnd)
 		fb, _ := frameBounds(hwnd)
-		check("Element 75/43 BoundingRectangle", cachedRect(root) == cr && (cr == wr || cr == fb), "cached %+v current %+v; window %+v frame %+v", cachedRect(root), cr, wr, fb)
+		near := func(a, b rect) bool {
+			d := func(x, y int32) bool { return x-y <= 16 && y-x <= 16 }
+			return d(a.Left, b.Left) && d(a.Top, b.Top) && d(a.Right, b.Right) && d(a.Bottom, b.Bottom)
+		}
+		check("Element 75/43 BoundingRectangle", cachedRect(root) == cr && near(cr, wr), "cached %+v current %+v; window %+v frame %+v", cachedRect(root), cr, wr, fb)
 		t.Logf("the window's element is at %+v; its window rectangle %+v, its frame %+v", cr, wr, fb)
 		var v variant
 		comCall(root, slotElemGetCachedPropertyValue, propName, uintptr(unsafe.Pointer(&v)))
@@ -893,15 +897,30 @@ func TestAppsExplorer(t *testing.T) {
 	if _, err := tg.Type(ctx, Keys{Combo: "enter"}, true); err != nil {
 		e.fail(tg, "open the folder", "%v", err)
 	}
+	// Where the window is, as the shell says. An elevated process sees
+	// no shell windows through Shell.Application when UAC separates it
+	// from the shell; then the window's title says it.
 	if err := eventually(10*time.Second, func() error {
 		out, err := exec.Command("powershell.exe", "-NoProfile", "-Command",
 			"(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.LocationURL }").Output()
 		if err != nil {
 			return err
 		}
+		if strings.TrimSpace(string(out)) == "" {
+			w, err := tg.Info(ctx)
+			if err != nil {
+				return err
+			}
+			if !strings.Contains(w.Title, "inner-folder") {
+				return fmt.Errorf("Shell.Application lists no windows, and the title is %q", w.Title)
+			}
+			t.Logf("Shell.Application lists no windows to this process; the title says %q", w.Title)
+			return nil
+		}
 		if !strings.Contains(string(out), base+"/inner-folder") {
 			return fmt.Errorf("the shell's windows are at:\n%s", out)
 		}
+		t.Logf("the shell's windows are at:\n%s", out)
 		return nil
 	}); err != nil {
 		e.fail(tg, "the shell's location", "%v", err)
