@@ -239,7 +239,7 @@ export const connectApp = (sessionID, token) =>
 export const holdApp = (sessionID, appID, held) =>
   api('POST', `/api/sessions/${pathSegment(sessionID)}/apps/${pathSegment(appID)}/hold`, { held });
 export const disconnectApp = (sessionID, appID) =>
-  api('DELETE', `/api/sessions/${pathSegment(sessionID)}/apps/${pathSegment(appID)}`);
+  api('DELETE', `/api/sessions/${pathSegment(sessionID)}/apps/${pathSegment(appID)}`, {});
 export const listPowerShell = () => api('GET', '/api/powershell');
 export const closePowerShell = (session, terminal) => api('DELETE', `/api/sessions/${encodeURIComponent(session)}/powershell/${encodeURIComponent(terminal)}`, {});
 export const importBrowserProfile = () => api('POST', '/api/browser/import');

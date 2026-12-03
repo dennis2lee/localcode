@@ -31,7 +31,7 @@ localcode is a coding agent that runs on your machine. One daemon keeps the conv
 | [Part 5. Sessions](#part-5-sessions) | [Switching sessions](#switching-sessions), [Archiving a conversation](#archiving-a-conversation), [Referring to another conversation with #<name>](#referring-to-another-conversation-with-name), [Renaming and deleting sessions](#renaming-and-deleting-sessions), [Context window management](#context-window-management), [Session logs](#session-logs), [Daemon restart and session recovery](#daemon-restart-and-session-recovery) |
 | [Part 6. Web UI](#part-6-web-ui) | [Screen map](#screen-map), [Keys in the Web UI](#keys-in-the-web-ui), [Resizing and hiding the side panels](#resizing-and-hiding-the-side-panels), [Left panel: sessions](#left-panel-sessions), [Right panel](#right-panel), [Drag and drop file attach](#drag-and-drop-file-attach), [Pasting an image](#pasting-an-image), [Status bar under the prompt](#status-bar-under-the-prompt), [Settings](#settings), [Switching agents with Tab](#switching-agents-with-tab), [Finding a word in the conversation](#finding-a-word-in-the-conversation), [Translate](#translate), [Model output renders as markdown](#model-output-renders-as-markdown), [Watching a long turn](#watching-a-long-turn), [Redirecting a turn while it runs](#redirecting-a-turn-while-it-runs), [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps) |
 | [Part 7. Agents and models](#part-7-agents-and-models) | [Choosing a mode](#choosing-a-mode), [Available tools](#available-tools), [Combining agents](#combining-agents), [Default agent](#default-agent), [Subagent delegation depth](#subagent-delegation-depth), [Orchestration](#orchestration), [Smart Agent](#smart-agent), [Plan mode](#plan-mode), [Auto delegation](#auto-delegation), [Debate](#debate), [Effort](#effort), [Switching models](#switching-models) |
-| [Part 8. Browser, terminals and remote desktop](#part-8-browser-terminals-and-remote-desktop) | [The four panels compared](#the-four-panels-compared), [Browser](#browser), [SSH](#ssh), [PowerShell](#powershell), [Remote desktop](#remote-desktop), [Leaving the project](#leaving-the-project), [Python on Windows](#python-on-windows) |
+| [Part 8. Browser, terminals and remote desktop](#part-8-browser-terminals-and-remote-desktop) | [The four panels compared](#the-four-panels-compared), [Browser](#browser), [SSH](#ssh), [PowerShell](#powershell), [Remote desktop](#remote-desktop), [Apps on this computer](#apps-on-this-computer), [Leaving the project](#leaving-the-project), [Python on Windows](#python-on-windows) |
 | [Part 9. Scheduled and background work](#part-9-scheduled-and-background-work) | [Scheduled tasks](#scheduled-tasks), [Repeating tasks](#repeating-tasks), [Background tasks](#background-tasks) |
 | [Part 10. Updates and diagnostics](#part-10-updates-and-diagnostics) | [Debug log](#debug-log), [Checking for updates](#checking-for-updates) |
 | [Known limitations](#known-limitations) |  |
@@ -104,6 +104,7 @@ Every command, with arguments and where it works: [Part 4](#part-4-commands-and-
 | Keep a one-shot conversation | `localcode run --session ...`, then continue it in the TUI or Web UI | [localcode run](#one-prompt-no-window-localcode-run) |
 | Run a skill file once | `/skill ./path/SKILL.md` without installing it | [Running a skill](#running-a-skill) |
 | Rerun a stopped plan | `/workflow resume`: finished agent turns are reused | [Saved workflows](#saved-workflows) |
+| Let the model work in an app | Settings: **Apps on this computer**, then **+ connect app** or `/connect-app`; File Explorer, a browser or a chat app (Windows) | [Apps on this computer](#apps-on-this-computer) |
 
 ## Part 1. Getting started
 
@@ -465,6 +466,7 @@ What can change a key without a hand edit:
 | `ssh`, `ssh_restore` | Tools: **SSH**, **Restore SSH after a restart** | `/ssh`, `/ssh restore` | |
 | `powershell` | Tools: **PowerShell** (Windows) | `/powershell` | |
 | `rdp` | Tools: **Remote desktop** (Windows desktop window) | `/rdp` | |
+| `apps` | Tools: **Apps on this computer** (Windows) | `/apps` | |
 | `orchestrate` | Tools: **Orchestration** | `/orchestrate` | |
 | `model_invocable` | Tools: **Commands the model may run** | `/model-invocable` | |
 | `translate` | Tools: **Translate** (**Agent**, **Into**) | none | |
@@ -699,6 +701,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `browser_path` | Chrome or Edge in the usual places | The browser program to run instead |
 | `powershell` | `false` | PowerShell terminals on this computer, in the PowerShell panel. Windows only. `/powershell`, Tools tab. See [PowerShell](#powershell). |
 | `rdp` | `false` | Remote desktops through Windows' own Remote Desktop client, in the remote desktop panel. The desktop window on Windows only. `/rdp`, Tools tab. See [Remote desktop](#remote-desktop). |
+| `apps` | `false` | Application windows on this computer that you connect, for the model to read and work in. Windows only. `/apps`, Tools tab. See [Apps on this computer](#apps-on-this-computer). |
 | `translate` | default agent, English | `{"agent", "target"}`: the agent whose model translates a selection, and the language, one line of at most 40 characters (anything else means English). The agent is not checked at load; an unknown one fails each translation. Tools tab. See [Translate](#translate). |
 | `powershell_path` | `powershell.exe` | The shell the PowerShell panel starts: `powershell.exe` (Windows PowerShell), `pwsh.exe` (PowerShell 7), or a full path to either |
 | `model_invocable` | `false` | Whether the model may run commands at all. On opens nothing by itself: each built-in must be in `model_commands`, and each custom command or skill opts in from its frontmatter. `/model-invocable`, Tools tab. See [/model-invocable](#model-invocable). |
@@ -1071,7 +1074,7 @@ Permission keys, and what each covers:
 | Key | Covers |
 |---|---|
 | A tool name: `bash`, `read_file`, `browser` ... | That tool only |
-| A rule name: `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect`, `rdp_input` | One question a tool asks. See the next table. |
+| A rule name: `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect`, `rdp_input`, `apps_input` | One question a tool asks. See the next table. |
 | `mcp__<server>__<tool>` | That MCP tool |
 | `mcp__` with `*` or `?` in it | Every MCP tool the pattern matches: `"mcp__github__*"` one server's tools, `"mcp__*"` every MCP tool |
 | `edit` | `edit` and `write_file` |
@@ -1125,13 +1128,14 @@ A pattern is a glob: `*` matches any run of characters, `/` included, and `?` ex
 | `powershell` | A command `run` sends. Matched in any case. Never split as bash: an allow that would need the split is asked. |
 | `rdp_connect` | `user@host:port`, or `host:port` with no user named |
 | `rdp_input` | The connection's `host:port`. Clicks, keys and text are asked about by where they go; screenshots are not asked. |
+| `apps_input` | `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`. A deny also refuses connecting and reading that program's windows. |
 | Every other tool, and MCP tools | No subject. Use a flat decision, or a `*` pattern. |
 
 <details>
 <summary>Details: decisions, rule-only keys, older rules</summary>
 
 * A decision must be exactly `allow`, `ask` or `deny`: spelling, case and padding count. Anything else fails the config load, so the daemon does not start. The rule-adding endpoint rejects it, and the tool registry denies a call that somehow reaches it.
-* `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect` and `rdp_input` name no tool of their own. They are the questions the `ssh`, `powershell` and `rdp` tools ask, so a rule can answer each apart from the others.
+* `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect`, `rdp_input` and `apps_input` name no tool of their own. They are the questions the `ssh`, `powershell`, `rdp` and `apps` tools ask, so a rule can answer each apart from the others.
 * For `powershell`, when a deny rule is set for `powershell` and a line is more than one plain command, the line is asked every time, even with prompts skipped.
 * A `bash` rule's glob is matched against the command as written and with its quoting removed. A literal rule is compared with the command as written only.
 * A hook `matcher` is a regular expression (`mcp__github__.*`), not a glob. See [Hooks](#hooks).
@@ -1994,6 +1998,8 @@ Every command, in one place. Type names in lower case: most also match in other 
 | [`/ssh`](#ssh) | `[on\|off\|restore [on\|off]]` | SSH connections for the model; `restore` reopens them after a restart | All | config.json |
 | [`/powershell`](#powershell) | `[on\|off]` | PowerShell terminals for the model (Windows) | All | config.json |
 | [`/rdp`](#remote-desktop) | `[on\|off]` | Remote desktops for the model (desktop window on Windows) | All | config.json |
+| [`/apps`](#apps-on-this-computer) | `[on\|off\|list\|connect [filter]\|hold <id>\|release <id>\|disconnect <id>]` | Apps on this computer: the switch, the connected apps, Hold and Disconnect. `connect` opens the window picker. | All (the picker: TUI, Web UI) | config.json (the switch) |
+| [`/connect-app`](#apps-on-this-computer) | `[filter]` | Opens the window picker, filtered. The same as `/apps connect`. | TUI, Web UI | n/a |
 | [`/keep-going`](#a-model-that-stops-mid-task) | `[on\|off]` | Carry-on nudge for muse models | All | config.json |
 | [`/thinking`](#what-the-transcript-shows) | `[on\|off]` | Whether clients draw the model's reasoning | All | config.json |
 | [`/fold-thinking`](#what-the-transcript-shows) | `[on\|off]` | A muse model's reasoning as a block that folds | All | config.json |
@@ -2315,7 +2321,7 @@ With [Smart Agent](#smart-agent) on, the model can ask you a question with `ask_
 
 #### When a permission request appears
 
-Without rules, a request appears for: `write_file`, `edit`, `bash` other than a plain `git` command, `Orchestrate`, `Schedule`, `Debate`, MCP tools, a path outside the workspace, `memory_save` and `memory_forget` in user scope, and `browser` opening a file outside the workspace (asked as a `read_file`). `ssh`, `powershell` and `rdp` ask inside the tool, under the rule keys `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect` and `rdp_input`. Any client attached to the conversation can answer; answering closes it on the others. Rules: [Fine grained permission rules](#fine-grained-permission-rules).
+Without rules, a request appears for: `write_file`, `edit`, `bash` other than a plain `git` command, `Orchestrate`, `Schedule`, `Debate`, MCP tools, a path outside the workspace, `memory_save` and `memory_forget` in user scope, and `browser` opening a file outside the workspace (asked as a `read_file`). `ssh`, `powershell`, `rdp` and `apps` ask inside the tool, under the rule keys `ssh_connect`, `ssh_input`, `powershell_input`, `rdp_connect`, `rdp_input` and `apps_input`. Any client attached to the conversation can answer; answering closes it on the others. Rules: [Fine grained permission rules](#fine-grained-permission-rules).
 
 ### What stop reaches
 
@@ -2761,6 +2767,7 @@ On/off commands, answered by the daemon, so the TUI and the Web UI share them. N
 | `/ssh restore` | `ssh_restore` | on | A restart opens each conversation's SSH connections again |
 | `/powershell` | `powershell` | off | PowerShell terminals for the model, in the PowerShell panel. Windows only; elsewhere it saves and does nothing. Off closes every terminal. See [PowerShell](#powershell). |
 | `/rdp` | `rdp` | off | Remote desktops for the model, in the desktop window on Windows; elsewhere it saves and does nothing. Off closes every connection. See [Remote desktop](#remote-desktop). |
+| `/apps` | `apps` | off | Application windows on this computer that you connect, for the model. Windows only. Off disconnects every app. See [Apps on this computer](#apps-on-this-computer). |
 | `/orchestrate` | `orchestrate` | off | The specialist roster, `Task`, `TaskBackground`, `TaskCollect`, the delegation policy and `Orchestrate`. The reply names the agents it can delegate to, or says there are none. See [Orchestration](#orchestration). |
 | `/auto-delegate` | `auto_delegate` (`enabled`) | off | Sends matching prompts to a cheaper agent. The reply names the target, or says no `auto_delegate` block is configured. See [Auto delegation](#auto-delegation). |
 | `/keep-going` | `keep_going` | on | Carry-on nudge for models whose ID contains `muse`. The reply says what it means for this conversation's model. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
@@ -3649,6 +3656,7 @@ Each switch is one row: its name, one line saying what it reaches, and the switc
 | Panels beside the conversation | **Restore SSH after a restart** (`ssh_restore`) | on | Everywhere | Each connection opens again at start, in a new shell in the directory its shell was in (bash and zsh) |
 | Panels beside the conversation | **PowerShell** (`powershell`) | off | Windows | PowerShell on this computer in the PowerShell panel. Off closes every terminal. See [PowerShell](#powershell). |
 | Panels beside the conversation | **Remote desktop** (`rdp`) | off | Desktop window on Windows | Other Windows computers in the remote desktop panel. Off closes every connection. See [Remote desktop](#remote-desktop). |
+| Panels beside the conversation | **Apps on this computer** (`apps`) | off | Windows | Windows you connect, for the model to read and work in. Shows the connected apps in any conversation, each with **Disconnect**, and why it is unavailable when it is. Off disconnects every app. See [Apps on this computer](#apps-on-this-computer). |
 | Other agents and commands | **Orchestration** (`orchestrate`) | off | Everywhere | Sub-agents, the six built-in specialists, and multi-stage plans. See [Orchestration](#orchestration). |
 | Other agents and commands | **Commands the model may run** (`model_invocable`) | off | Everywhere | Opted-in commands the model may run itself. See [`/model-invocable`](#model-invocable). |
 | Translate | **Agent** (`translate.agent`) | The default agent | Everywhere | The agent whose model translates a selection. See [Translate](#translate). |
@@ -3986,6 +3994,7 @@ Every tool the model can call, and when it is offered. A tool that is not offere
 | `ssh` | Work on other machines in the SSH panel: `connect`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [SSH](#ssh) | SSH setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `ssh_connect`, `ssh` and `ssh_input` |
 | `powershell` | Work in PowerShell on this computer in the PowerShell panel: `open`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [PowerShell](#powershell) | Windows, PowerShell setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `powershell` and `powershell_input` |
 | `rdp` | Work in remote desktops in the remote desktop panel: `connect`, `list`, `screenshot`, `click`, `drag`, `move`, `scroll`, `type`, `key`, `wait`, `close`. See [Remote desktop](#remote-desktop) | Desktop window on Windows, Remote desktop setting on, and that window shows this conversation. Not in a sub-agent or a turn nobody watches | Inside the tool, under `rdp_connect` and `rdp_input` |
+| `apps` | Read and work in application windows you connected: `list`, `read`, `find`, `text`, `screenshot`, `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value`, `click`, `drag`, `scroll`, `type`, `key`, `wait`. See [Apps on this computer](#apps-on-this-computer) | Windows, Apps setting on and available, and a client on this computer shows this conversation. Not in a sub-agent or a turn nobody watches, and never in `localcode run` | Inside the tool, under `apps_input` |
 | `session_read` | Read another conversation on this daemon: `mode=summary` for what it concluded and which files it touched, `mode=transcript` for its messages a page at a time. See [Referring to another conversation](#referring-to-another-conversation-with-name) | Daemon turns, not in a sub-agent | No |
 | `mcp__<server>__<tool>` | A tool from a configured MCP server | The server is connected and not turned off with `/mcps` | Yes |
 | `Task` | Delegate to another agent and wait for its answer. See [One delegation: `Task`](#one-delegation-task) | Orchestration on, and 2 or more agents to delegate to | No |
@@ -4938,6 +4947,7 @@ Two choices per conversation: which agent answers (its prompt, tools, permission
 ## Part 8. Browser, terminals and remote desktop
 
 Four panels beside the conversation where the model works in web pages, SSH terminals, PowerShell terminals and Windows remote desktops, and where you watch and work in the same place.
+On Windows, [Apps on this computer](#apps-on-this-computer) adds application windows you connect, such as File Explorer or a browser.
 Each is off until you turn it on. Start with the table below, then go to the panel's section.
 
 ### The four panels compared
@@ -5811,6 +5821,93 @@ The `rdp` tool asks inside the tool, before each action. `rdp_connect` and `rdp_
 * Multiple monitors, RemoteApp and a Remote Desktop Gateway are not used.
 * `network.egress` is not applied to remote desktop connections: Windows' client dials them.
 
+### Apps on this computer
+
+Connect a window on this Windows computer (File Explorer, Notepad, a browser, a chat app) to a conversation, and the model reads it and works in it while you keep working beside it. Off until you turn it on. Windows only.
+
+| To | Do |
+|---|---|
+| Turn it on | Settings, Tools tab, **Apps on this computer**; `/apps on`; or `"apps": true` |
+| Connect a window | **+ connect app** in the right panel's **Apps** section, or `/connect-app [filter]` (the same as `/apps connect [filter]`), then pick the window from the list |
+| See what is connected | The **Apps** section, or `/apps list` |
+| Keep the model out of one | **Hold** on its row, or `/apps hold <id>`. **Release** or `/apps release <id>` lets it back in. |
+| End a connection | **Disconnect**, or `/apps disconnect <id>` |
+| Ask for work | A prompt that names the app: "in a1, open the Downloads folder and list the three newest files", "in a2, reply to the last message: see you at 3" |
+
+| Condition | Rule |
+|---|---|
+| Where it works | Windows, with localcode listening on this computer only (the default `127.0.0.1`), not running as administrator, on an unlocked desktop. Otherwise the **Apps** section and the settings row say why it is unavailable. |
+| Who connects | Only you, from this computer. Connecting needs a key press or click of yours in the last 3 seconds. The model cannot connect a window. |
+| Windows that cannot be connected | localcode's own windows; terminals and shells (Windows Terminal, console windows, cmd, PowerShell, WSL, Git Bash); the taskbar and the desktop; Task Manager, Registry Editor, Settings, management consoles, the consent and sign-in screens; a program running at a higher level than localcode; a window whose program cannot be identified. The picker shows each with the reason. |
+| Warnings in the picker | A browser: the model reaches every tab of that window, signed in as you, including tabs opened later. File Explorer: it reaches every folder and can open programs, so every action there asks. |
+| Limits | 4 windows per conversation, 16 in all. A window belongs to one conversation at a time. |
+| Lifetime | In memory only. A connection ends when the window closes or changes program, when you disconnect it, when the conversation is archived or deleted, when the setting is turned off, and when localcode restarts or updates. |
+
+**What the model can do** (the `apps` tool):
+
+| Action | What it does |
+|---|---|
+| `list` | The apps connected to this conversation |
+| `read`, `find`, `text` | The window's controls as a tree through UI Automation (role, name, value, rectangle, what each can do), a search by role and name, the text of a document or a long list |
+| `screenshot` | A picture of the window, shown in the conversation and sent to a model that is sent images |
+| `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value` | A control's own action, without the pointer |
+| `click`, `drag`, `scroll`, `type`, `key` | Pointer and keyboard input |
+| `wait` | Up to 10 seconds for the window to change |
+
+**What asks first** (rule key `apps_input`, subject `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`):
+
+| Action | With no rule |
+|---|---|
+| Reading (`list`, `read`, `find`, `text`, `screenshot`, `wait`) | Nothing, once you connected the window |
+| The first other action in a window | Asks. **Allow for session** covers that window in this conversation. |
+| `type`, `set_value` | Every time, with the text shown |
+| Any action in File Explorer | Every time |
+
+| Rule | Effect |
+|---|---|
+| `deny` | Refuses connecting, reading and acting |
+| `allow` | Skips the question |
+| `ask` | Asks every time |
+
+```json
+"permission": {
+  "apps_input": [
+    { "match": "*", "decision": "ask" },
+    { "match": "notepad.exe *", "decision": "allow" },
+    { "match": "*bank*", "decision": "deny" }
+  ]
+}
+```
+
+**You come first:**
+
+| Rule | Detail |
+|---|---|
+| Working in the app | No click or key from the model for 10 seconds after your own input in that window |
+| Bringing it to the front | Only after 3 seconds with no input from you anywhere. Otherwise the action is refused: bring the app to the front, or wait. |
+| During an action | Your keyboard or mouse stops it at once |
+| **Hold** | No action and no reading in that window until you release it. Releasing is yours, as connecting is. |
+| Locked computer | Every app action is refused while the computer is locked |
+
+**What keeps input where it belongs:**
+* Before every click and every piece of text, localcode checks that the window in front is the connected one (its own dialogs and menus included), that the point is inside it, and that it is not a program running at a higher level. Otherwise the action stops with the reason.
+* Refused keys: any Windows-key combination, **Alt+Tab**, **Alt+Esc**, **Ctrl+Esc**, **Ctrl+Shift+Esc**, any **Ctrl+Alt** combination, and **Ctrl+V**, **Shift+Insert** and **Ctrl+Shift+V**, which paste your clipboard (the model types the text instead). In a browser also the developer tools keys: **F12**, **Ctrl+Shift+I**, **Ctrl+Shift+J**, **Ctrl+Shift+C**, **Ctrl+Shift+K**.
+* In a browser, the active tab's address is checked before and after every read and action. The model is refused on localcode's own pages and any address on this computer, on non-web addresses (`file:`, `javascript:`, the browser's own pages), and on an address a `browser` deny rule matches.
+* While an app action runs and for 2 seconds after it, localcode refuses permission answers, rule and settings changes, connecting, releasing a hold, and commands typed into a conversation. Answer again a moment later. This keeps the model from approving its own questions through a window it can see.
+* What the model reads from a window comes back between markers it cannot predict, marked as data and not instructions.
+
+<details>
+<summary>Details: pictures, element ids, text</summary>
+
+* Pictures are saved under `~/.localcode/snapshots/apps/<session>/`, readable by your account only, removed with the conversation, and swept after `snapshot_max_age_days`.
+* A picture is refused while the window is minimized: localcode never restores a window to take one. Reading works while it is minimized.
+* Element ids (`e12`) last while the element exists. An id whose element is gone answers "element gone; read again".
+* A password field is read without its value.
+* Text is typed as characters, whatever the keyboard layout or input method.
+* The model is offered the tool only while a client on this computer (the Web UI, the desktop window or the TUI) shows the conversation.
+
+</details>
+
 ### Leaving the project
 
 A file tool reaching a path outside the conversation's workspace asks a question of its own, whatever the tool's rules allow. A `deny` rule still denies.
@@ -6548,6 +6645,7 @@ Everything localcode writes for you, and the environment variables it reads. `~`
 | `~/.localcode/window-state.json` | Desktop window: zoom, panel widths, panels per conversation, folded groups, faces and text size | Until changed |
 | `~/.localcode/window-port` | The desktop window's last port | One line |
 | `<workspace>/.localcode/snapshots/` | Browser and remote desktop snapshots (`~/.localcode/snapshots/` without a workspace) | 30 days (`snapshot_max_age_days`), swept at start and daily |
+| `~/.localcode/snapshots/apps/<session>/` | Pictures of connected apps (mode 0600) | Removed with the conversation; swept after `snapshot_max_age_days` |
 | `<workspace>/localcode-debug-<time>.log` | `/debug-log` output | Not removed. The copy of each request body stops at 32 MB. |
 | `<workspace>/session-<last 8 characters of the id>.md` | `/export` with no path | Yours |
 | cache `updates/` | Downloaded installers, their `.sha256`, install records and MSI logs | Not pruned |

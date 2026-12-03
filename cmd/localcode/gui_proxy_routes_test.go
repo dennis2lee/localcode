@@ -136,7 +136,7 @@ func TestEveryRouteThePageCallsWorksThroughTheWindowProxy(t *testing.T) {
 			ok: only(400, 409), note: "apps are off, and the token is invented"},
 		{method: "POST", path: "/api/sessions/" + sid + "/apps/a-nope/hold", body: `{"held":true}`,
 			ok: only(404, 409), note: "no such app, or apps are off"},
-		{method: "DELETE", path: "/api/sessions/" + sid + "/apps/a-nope",
+		{method: "DELETE", path: "/api/sessions/" + sid + "/apps/a-nope", body: `{}`,
 			ok: only(404, 409), note: "no such app, or apps are off"},
 		{method: "POST", path: "/api/settings/translate", body: `{"agent":"","target":"Korean"}`, ok: only(200)},
 		// A blank selection: refused by the daemon's handler, which is the
