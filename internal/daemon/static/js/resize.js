@@ -334,6 +334,27 @@ export function setCollapsed(panel, handle, collapsed) {
   if (!panel) return;
   panel.classList.toggle('collapsed', collapsed);
   if (handle) handle.classList.toggle('collapsed', collapsed);
+  // The panel's header button says whether the panel is on screen, and
+  // the stylesheet draws it in the interactive colour while it is. Set
+  // here, where every path that shows or hides a panel passes (a click,
+  // the page starting, a conversation opened, room made for another, a
+  // panel the program shows), so the button never shows a state the
+  // panel is not in.
+  const btn = toggleFor(panel);
+  if (btn) btn.setAttribute('aria-expanded', String(!collapsed));
+}
+
+// toggleFor is the header button that shows and hides panel.
+function toggleFor(panel) {
+  switch (panel) {
+    case leftPanel: return toggleLeftBtn;
+    case rightPanel: return toggleRightBtn;
+    case browserPanel: return toggleBrowserBtn;
+    case sshPanel: return toggleSshBtn;
+    case psPanel: return togglePsBtn;
+    case rdpPanel: return toggleRdpBtn;
+    default: return null;
+  }
 }
 
 function attachToggle(btn, panel, handle, key) {

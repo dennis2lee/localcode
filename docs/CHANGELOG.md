@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.189.1
+
+The header's panel toggles show which panels are open.
+
+**Changed**
+
+* Panel toggles: drawn in blue, icon and outline, while their panel is on screen, and grey while it is hidden; right from the page's first frame, for the session panel, the right panel and the browser, SSH, PowerShell and remote desktop panels
+
 ## v0.189.0
 
 Move the translation balloon with the mouse, a user manual rewritten to be scanned, and four fixes the rewrite turned up.

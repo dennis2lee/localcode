@@ -3355,7 +3355,7 @@ With no turn running, **Esc** stops nothing.
 
 ### Resizing and hiding the side panels
 
-Drag the hairline on a panel's inner edge to resize it. Double-click the same hairline for the default width. The header toggles hide and show panels.
+Drag the hairline on a panel's inner edge to resize it. Double-click the same hairline for the default width. The header toggles hide and show panels: a toggle whose panel is on screen is drawn in blue (icon and outline), and one whose panel is hidden in grey.
 
 | To | Do |
 |---|---|

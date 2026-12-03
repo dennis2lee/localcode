@@ -239,7 +239,12 @@ header .left-group, header .right { display: flex; align-items: center; gap: 10p
   border-radius: var(--r-ctl);
   cursor: pointer;
 }
-.panel-toggle:hover { color: var(--text); border-color: var(--interactive); }
+.panel-toggle:hover { color: var(--text); border-color: var(--border-strong); }
+/* The panel is on screen: the button is drawn in the interactive colour,
+   icon and outline, never filled (the rule above --interactive). Hidden,
+   it stays muted, so a glance at the header says which panels are open. */
+.panel-toggle[aria-expanded="true"] { color: var(--interactive); border-color: var(--interactive); }
+.panel-toggle[aria-expanded="true"]:hover { color: var(--text); }
 header h1 { font-size: var(--t-read-s); margin: 0; font-weight: 600; }
 /* Baseline-aligned and muted: the version is reference material you go
    looking for when filing a bug, not something to read every time. It
