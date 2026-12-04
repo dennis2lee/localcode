@@ -479,14 +479,23 @@ Apps also need the daemon to listen on a loopback address only.
 
 Every route has the SSH routes' request guard and answers only a client
 on this computer (a loopback address): a refusal is `403`. While an app
-action is in flight and for 2 seconds after it, these are refused with
-`409 {"error": "an app action just ran; answer again"}`: every `POST`
-under `/api/settings/` (except `POST /api/settings/apps` with
-`enabled: false`) and `/api/permissions/`, `POST /api/workspace`,
-`POST /api/sessions/{id}/permissions` and everything under it (the
-switches, a forget, an answer to a permission question),
-`POST /api/sessions/{id}/agent`, a connect, and a release of a hold. A
-person answering a moment later succeeds.
+action is in flight and for 2 seconds after it, every write to the
+daemon (`POST`, `PUT`, `PATCH`, `DELETE`, on any route) is refused with
+`409 {"error": "an app action just ran; answer again"}`, except these,
+which stop or restrict the model or grant nothing:
+
+| Left open | Why |
+|---|---|
+| `POST /api/settings/apps` | Turning apps off. Turning them on is refused by the handler then. |
+| `POST /api/sessions/{id}/apps/{app}/hold` | Holding an app. A release is refused then. |
+| `DELETE /api/sessions/{id}/apps/{app}` | Disconnecting an app |
+| `POST /api/sessions/{id}/cancel`, `POST /api/tasks/{taskId}/cancel` | Stopping a turn or a task |
+| `DELETE /api/sessions/{id}/tasks`, `DELETE /api/sessions/{id}/tasks/{taskId}` | Removing tasks, running ones included |
+| `DELETE /api/sessions/{id}` | Deleting one conversation, which disconnects its apps |
+| `POST /api/sessions/{id}/messages` | An ordinary message. A slash command or a `!` line is answered with the same refusal. |
+| `PUT /api/window/state`, the `size` posts of the SSH, PowerShell and browser panels | The page's own layout, which grants nothing |
+
+A person answering a moment later succeeds.
 
 A window in the picker is `{"token", "handle", "pid", "exe", "path",
 "title", "class", "minimized"?, "refused"?, "warn"?, "browser"?}`:

@@ -399,12 +399,15 @@ func (d *Daemon) closeApps(ids []string, deleted bool) {
 
 // appsSettleGate refuses, while an app action is in flight and for
 // ActionSettle after it, every write the model's input could have made
-// through one of localcode's own windows: an answer to a permission
-// question, a rule, a setting, a conversation's permission switches or
-// agent, the workspace, and a connect. Input reaches only the connected
-// window, and localcode's own windows, terminals and pages on this
-// computer are refused, so this is the second wall, not the first. A
-// person answering a moment later succeeds.
+// through one of localcode's own windows, but the few that stop or
+// restrict the model (appsOpenRoute). A list of what to refuse was found
+// by review to leave out scheduling a prompt, answering the model's
+// question, starting a task and opening a shell, so the rule is the other
+// way round: a write waits unless it is named as open, and a route added
+// later waits too. Input reaches only the connected window, and
+// localcode's own windows, terminals and pages on this computer are
+// refused, so this is the second wall, not the first. A person answering
+// a moment later succeeds.
 func (d *Daemon) appsSettleGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if d.Apps != nil && appsSettledRoute(r) && d.Apps.Settling() {
@@ -415,27 +418,63 @@ func (d *Daemon) appsSettleGate(next http.Handler) http.Handler {
 	})
 }
 
-// appsSettledRoute reports a write appsSettleGate holds off. Read from the
-// path as the mux matches it, decoded.
+// appsSettledRoute reports a write appsSettleGate holds off: every
+// request but a read and an open route. Read from the path as the mux
+// matches it, decoded.
 func appsSettledRoute(r *http.Request) bool {
-	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
 	}
-	p := r.URL.Path
+	return !appsOpenRoute(r.Method, r.URL.Path)
+}
+
+// appsOpenRoute reports a write left open while an app action settles:
+// one that stops or restricts the model, an ordinary message, or the
+// page's own layout, none of which approves anything.
+//
+//   - POST /api/settings/apps: its handler refuses turning apps on, and
+//     never turning them off.
+//   - POST .../apps/{app}/hold: the manager refuses a release then.
+//   - DELETE .../apps/{app}: a disconnect.
+//   - POST .../cancel and POST /api/tasks/{task}/cancel: stopping a turn
+//     or a task; DELETE .../tasks and .../tasks/{task}: removing tasks,
+//     running ones included; DELETE /api/sessions/{id}: deleting one
+//     conversation, which disconnects its apps. Deleting every
+//     conversation is not: it stops nothing more than these do.
+//   - POST .../messages: an ordinary message. A command or a "!" line is
+//     refused then by the loop (appsSettlingRefusal).
+//   - PUT /api/window/state and the panels' size posts: the page writes
+//     them as it lays itself out (showing an app's panel is one), they
+//     grant nothing, and a refused window state is lost.
+func appsOpenRoute(method, p string) bool {
+	parts := strings.Split(strings.Trim(p, "/"), "/")
 	switch {
-	case p == "/api/settings/apps":
-		// Its handler refuses turning apps on, and never turning them off.
-		return false
-	case strings.HasPrefix(p, "/api/settings/"), strings.HasPrefix(p, "/api/permissions/"), p == "/api/workspace":
+	case method == http.MethodPost && p == "/api/settings/apps",
+		method == http.MethodPut && p == "/api/window/state",
+		method == http.MethodPost && len(parts) == 4 && parts[0] == "api" && parts[1] == "tasks" && parts[3] == "cancel":
 		return true
 	}
-	parts := strings.Split(strings.Trim(p, "/"), "/")
-	if len(parts) >= 4 && parts[0] == "api" && parts[1] == "sessions" {
-		switch parts[3] {
-		case "permissions", "agent":
+	if len(parts) < 3 || parts[0] != "api" || parts[1] != "sessions" {
+		return false
+	}
+	rest := parts[3:]
+	switch method {
+	case http.MethodDelete:
+		switch {
+		case len(rest) == 0,
+			len(rest) == 1 && rest[0] == "tasks",
+			len(rest) == 2 && rest[0] == "tasks",
+			len(rest) == 2 && rest[0] == "apps":
 			return true
-		case "apps":
-			return len(parts) == 5 && parts[4] == "connect"
+		}
+	case http.MethodPost:
+		switch {
+		case len(rest) == 1 && (rest[0] == "cancel" || rest[0] == "messages"),
+			len(rest) == 3 && rest[0] == "apps" && rest[2] == "hold",
+			len(rest) == 3 && (rest[0] == "ssh" || rest[0] == "powershell") && rest[2] == "size",
+			len(rest) == 2 && rest[0] == "browser" && rest[1] == "size":
+			return true
 		}
 	}
 	return false
