@@ -5131,7 +5131,7 @@ The browser's and the remote desktop's screenshots are saved as PNG files.
 |---|---|
 | Start | At the first use: the model's first action, or an address typed in the panel |
 | First start on a machine | Can take over a minute. A request that stops waiting first (the panel waits 45 seconds, the `browser` tool 60) is told the browser is still starting, and the start goes on for the next request. |
-| Not listening within 3 minutes | The browser is stopped, and the request says so |
+| Not listening within 3 minutes | The browser is stopped, and the request says so. On macOS the message names a file in the temporary folder with one second of what the browser was doing (`localcode-browser-stall-*.txt`), taken before it was stopped. |
 | A browser a crashed run left on the profile | Closed by the next start |
 | Quits | When the setting is turned off, when the window closes, or when localcode exits |
 | After a restart | With `browser_restore` on, each conversation's tabs open again: see [Restoring after a restart](#restoring-after-a-restart) |

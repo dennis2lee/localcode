@@ -67,8 +67,10 @@ Project rules for agents working in this repo.
     Windows-only and needs a desktop to click on: the right-click menu end
     to end, which `gui-menu-e2e.yml` runs and every other run skips. Both
     cross-builds run too: `GOOS=windows GOARCH=amd64` and `CGO_ENABLED=0
-    GOOS=linux GOARCH=amd64`. Windows and Linux are release targets built
-    from this machine, so a break in either is a break in the release.
+    GOOS=linux GOARCH=amd64`, each with `go vet ./...` for that system,
+    which type-checks the test files a build skips (a `*_windows_test.go`
+    among them). Windows and Linux are release targets built from this
+    machine, so a break in either is a break in the release.
   * `scripts/check-deadcode.sh` — `go tool deadcode` over `./cmd/localcode`,
     diffed against `scripts/deadcode.allow`. It fails on a function
     nothing reaches that is not already known, and on an allowlist entry

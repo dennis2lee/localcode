@@ -86,13 +86,17 @@ cd "$(dirname "$0")/.."
 # two milliseconds in, where the whole tree walked in under two without
 # the detector. Its own lane, so it runs beside the slow one rather than
 # after it.
+# The cross-builds vet too, because a build compiles no test file: a
+# *_windows_test.go that does not compile was found only by the Windows
+# runner, a quarter of an hour after the push. Vet type-checks the tests
+# for that system as well (one to two seconds each, measured).
 checks=(
 	"race	race	go test ./... -race -parallel 8 -count=1 -timeout 20m"
 	"plain	plain	go test ./... -count=1 -timeout 20m"
 	"go	vet	go vet ./..."
 	"go	gui	go build -tags gui ./... && go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m"
-	"go	windows	GOOS=windows GOARCH=amd64 go build ./..."
-	"go	linux	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./..."
+	"go	windows	GOOS=windows GOARCH=amd64 go build ./... && GOOS=windows GOARCH=amd64 go vet ./..."
+	"go	linux	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./... && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go vet ./..."
 	"go	deadcode	scripts/check-deadcode.sh"
 	"misc	js	node --experimental-vm-modules --test test/webui/*.test.js"
 	"misc	docs	python3 scripts/check-doc-links.py"

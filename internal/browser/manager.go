@@ -108,6 +108,10 @@ type Manager struct {
 	popups   bool
 	landings map[string]int
 
+	// late runs the page creations a test has read late, in order: see
+	// createdLate. Nil otherwise.
+	late chan func()
+
 	// heights is the page height each conversation's panel last asked
 	// for (SetHeight): its tabs have it, and so does every tab it opens.
 	heights map[string]int
@@ -294,6 +298,7 @@ type convTabs struct {
 	active   int
 	changed  chan struct{} // closed when the active tab changes
 	switches uint64        // showActive calls so far: which one tells
+	settles  uint64        // settleUnless calls so far: whether a put-off one is stale
 	// unshown is that the active tab became the active one without being
 	// known to be in front, and nobody watching has been told of it: it
 	// is to be brought forward and told of once painted. See settle.
@@ -1088,15 +1093,22 @@ func (m *Manager) watchTargets(p *process) {
 		if json.Unmarshal(params, &ev) != nil || ev.TargetInfo.Type != "page" {
 			return
 		}
-		m.noteURL(p, ev.TargetInfo.TargetID, ev.TargetInfo.URL)
-		if ev.TargetInfo.OpenerID == "" {
-			// No page opened it, as the browser tells it: one a page asked
-			// for, or not a conversation's (a tab this manager is opening,
-			// the page the browser starts with).
-			m.made(p, ev.TargetInfo.TargetID, ev.TargetInfo.URL)
+		handle := func() {
+			m.noteURL(p, ev.TargetInfo.TargetID, ev.TargetInfo.URL)
+			if ev.TargetInfo.OpenerID == "" {
+				// No page opened it, as the browser tells it: one a page
+				// asked for, or not a conversation's (a tab this manager is
+				// opening, the page the browser starts with).
+				m.made(p, ev.TargetInfo.TargetID, ev.TargetInfo.URL)
+				return
+			}
+			m.created(p, ev.TargetInfo.OpenerID, ev.TargetInfo.TargetID)
+		}
+		if createdLate != nil {
+			m.lateCreation(createdLate(ev.TargetInfo.URL), handle)
 			return
 		}
-		m.created(p, ev.TargetInfo.OpenerID, ev.TargetInfo.TargetID)
+		handle()
 	})
 	conn.On("", "Target.targetInfoChanged", func(params json.RawMessage) {
 		var ev struct {
@@ -1416,6 +1428,11 @@ func (m *Manager) landed(ctx context.Context, p *process, targetID string, popup
 			m.mu.Lock()
 			_, mine := m.landings[target]
 			delete(m.landings, target)
+			if mine {
+				// It is closed below, and until then no stranger to a
+				// settle (strangerBeside).
+				m.markGone(target)
+			}
 			m.mu.Unlock()
 			if mine {
 				m.land(p)
@@ -1626,19 +1643,124 @@ func (m *Manager) adopt(p *process, conv string, q *queue, tk uint64, openerID, 
 // tab forward. If that page was opened in front and had not said so as it
 // started, it then says "hidden" and is listed behind.
 func (m *Manager) settle(conv string) (after func()) {
+	return m.settleUnless(conv, true)
+}
+
+// settleUnless is settle. With strangers it first looks for a page the
+// browser has made in the window of the tab it would put in front that
+// this manager has not heard of yet (strangerBeside), and puts nothing in
+// front while there is one.
+//
+// Such a page's creation is still on its way: the browser has opened it,
+// in front if the link was opened so, and its event has not been read.
+// Putting the tab conv works in in front then covered it, and the page
+// said "hidden" when its turn came and was listed behind (the macOS CI
+// runner, under load: behind, in front, behind, and the opener ended in
+// front; reproduced by reading the second page's creation 400 ms late).
+// Its own adoption settles again. A page that closes before it is
+// anybody's settles nothing, so conv is settled again after strangerWait
+// without the look.
+func (m *Manager) settleUnless(conv string, strangers bool) (after func()) {
 	m.mu.Lock()
 	c := m.convs[conv]
 	if c == nil || m.waiting(conv) {
 		m.mu.Unlock()
 		return func() {}
 	}
-	active, unshown := c.current(), c.unshown
+	c.settles++
+	n := c.settles
+	active := c.current()
+	p := m.proc
+	m.mu.Unlock()
+	if strangers && active != nil && p != nil && m.strangerBeside(p, active) {
+		time.AfterFunc(strangerWait, func() {
+			m.mu.Lock()
+			if m.proc != p {
+				m.mu.Unlock()
+				return
+			}
+			q, tk := m.ticket(conv)
+			m.mu.Unlock()
+			_ = m.await(context.Background(), q, tk)
+			// Only if nothing has settled conv since: a later settle
+			// looked again, and this one, not looking, would put a tab in
+			// front over a page opened since and not heard of yet.
+			m.mu.Lock()
+			c := m.convs[conv]
+			stale := m.proc != p || c == nil || c.settles != n
+			m.mu.Unlock()
+			after := func() {}
+			if !stale {
+				after = m.settleUnless(conv, false)
+			}
+			m.done(q)
+			after()
+		})
+		return func() {}
+	}
+	// Looked at again: the look waited on the browser, and the browser's
+	// word of a new page read meanwhile claims it for conv. Putting a tab
+	// in front now would cover it; its adoption settles again.
+	m.mu.Lock()
+	c = m.convs[conv]
+	if c == nil || m.waiting(conv) || c.current() != active {
+		m.mu.Unlock()
+		return func() {}
+	}
+	unshown := c.unshown
 	m.mu.Unlock()
 	if unshown {
 		return m.showActive(conv, active)
 	}
 	front(active)
 	return func() {}
+}
+
+// strangerWait is how long a settle put off for a stranger waits before
+// it settles without looking (settleUnless).
+const strangerWait = 2 * time.Second
+
+// strangerBeside reports a page in t's window that this manager has not
+// heard of: not a tab of any conversation, not claimed, not closed while
+// in no list, not a landing page. A page that cannot be asked about is no
+// stranger.
+func (m *Manager) strangerBeside(p *process, t *Tab) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var out struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			Type     string `json:"type"`
+		} `json:"targetInfos"`
+	}
+	if err := p.conn.Call(ctx, "", "Target.getTargets", nil, &out); err != nil {
+		return false
+	}
+	var unknown []string
+	m.mu.Lock()
+	for _, ti := range out.TargetInfos {
+		if ti.Type != "page" || ti.TargetID == t.targetID {
+			continue
+		}
+		_, landing := m.landings[ti.TargetID]
+		if m.owner(ti.TargetID) == "" && !m.wasGone(ti.TargetID) && !landing {
+			unknown = append(unknown, ti.TargetID)
+		}
+	}
+	m.mu.Unlock()
+	if len(unknown) == 0 {
+		return false
+	}
+	window := windowOf(ctx, p.conn, t.targetID)
+	if window == 0 {
+		return false
+	}
+	for _, id := range unknown {
+		if windowOf(ctx, p.conn, id) == window {
+			return true
+		}
+	}
+	return false
 }
 
 // waiting is whether a page claimed for conv is still to be attached.
@@ -1920,5 +2042,31 @@ func (m *Manager) Watch(ctx context.Context, conv string, frame func([]byte)) er
 			}
 		}
 		stop()
+	}
+}
+
+// createdLate is test-only: it has a page's creation, the one at url,
+// read that much later, and the creations after it in their order behind
+// it, while every other message goes on being read. Nil in every build
+// that is not running that test. See settleUnless.
+var createdLate func(url string) time.Duration
+
+// lateCreation runs handle after d, behind the creations made late before
+// it. For createdLate.
+func (m *Manager) lateCreation(d time.Duration, handle func()) {
+	m.mu.Lock()
+	if m.late == nil {
+		m.late = make(chan func(), 64)
+		go func(late chan func()) {
+			for f := range late {
+				f()
+			}
+		}(m.late)
+	}
+	late := m.late
+	m.mu.Unlock()
+	late <- func() {
+		time.Sleep(d)
+		handle()
 	}
 }

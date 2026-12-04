@@ -142,6 +142,9 @@ func (e ErrInUse) Error() string {
 // errStartStopped is a start called off by a close or a profile copy.
 var errStartStopped = errors.New("the browser was closed while it started")
 
+// errNoPort is a start the browser did not answer by its deadline.
+var errNoPort = errors.New("the browser did not open its debugging port")
+
 // start launches the browser at path on dataDir and connects to it, by
 // ctx's deadline (see startFor).
 func start(ctx context.Context, path, dataDir, profile string, imported bool) (*process, error) {
@@ -183,6 +186,11 @@ func start(ctx context.Context, path, dataDir, profile string, imported bool) (*
 			// says nothing else of an exit before it listens.
 			err = fmt.Errorf("%w (%v)", err, cmd.ProcessState)
 		default:
+			if errors.Is(err, errNoPort) {
+				if report := sampleStall(cmd.Process.Pid); report != "" {
+					err = fmt.Errorf("%w; what it was doing: %s", err, report)
+				}
+			}
 		}
 		p.kill()
 		return nil, err
@@ -220,7 +228,7 @@ func waitForPort(ctx context.Context, portFile string, exited <-chan struct{}) (
 			return "", errors.New("the browser exited at once; if another browser is running on ~/.localcode/browser, close it and try again")
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return "", fmt.Errorf("the browser did not open its debugging port within %s", startFor)
+				return "", fmt.Errorf("%w within %s", errNoPort, startFor)
 			}
 			return "", errStartStopped
 		case <-tick.C:
@@ -379,4 +387,31 @@ func ownPreferences(profileDir string) error {
 		return err
 	}
 	return os.WriteFile(path, data, 0o600)
+}
+
+// sampleStall records what a browser that has not opened its debugging
+// port is doing, and returns the file it is in, or "" where that cannot
+// be done. macOS only, with the system's sample tool: one second of the
+// process's stacks, before it is killed.
+//
+// A start ran out its three minutes once in the gate on this machine,
+// and in none of nine gates run to catch it again (2026-12-03), with
+// nothing to say why: the browser writes no log of its own unless asked.
+// The next one says where it stood.
+func sampleStall(pid int) string {
+	if runtime.GOOS != "darwin" || pid <= 0 {
+		return ""
+	}
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("localcode-browser-stall-%d.txt", time.Now().UnixNano()))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/sample", strconv.Itoa(pid), "1", "-file", path)
+	childproc.Hide(cmd)
+	if err := cmd.Run(); err != nil {
+		return ""
+	}
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	return path
 }

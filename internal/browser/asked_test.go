@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -644,6 +645,32 @@ func TestPagesOpenedOneAfterAnotherEndWhereTheBrowserPutThem(t *testing.T) {
 			drawn(t, ctx, m.Existing(name), "the tab the conversation works in")
 		})
 	}
+}
+
+// The same, with every second page's creation read 400 ms late, and the
+// ones after it behind it, while every other message goes on being read.
+// On the macOS CI runner under load, "behind, then in front, then behind"
+// ended with the opener in front: the first page was added, nothing else
+// was waiting, and the opener was put in front over the second page, which
+// the browser had already opened in front. Read late, four of the ten
+// sequences ended so.
+func TestPagesWhoseCreationIsReadLateEndWhereTheBrowserPutThem(t *testing.T) {
+	var mu sync.Mutex
+	n := 0
+	createdLate = func(url string) time.Duration {
+		if !strings.Contains(url, "/second") {
+			return 0
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		n++
+		if n%2 == 0 {
+			return 400 * time.Millisecond
+		}
+		return 0
+	}
+	t.Cleanup(func() { createdLate = nil })
+	TestPagesOpenedOneAfterAnotherEndWhereTheBrowserPutThem(t)
 }
 
 // A page says where the browser put it as it starts, before its turn to
