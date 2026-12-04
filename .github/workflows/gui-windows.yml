@@ -258,9 +258,15 @@ jobs:
           CGO_ENABLED: '0'
       # shell: bash for the reason written in the build job: a multi-line
       # `run:` under PowerShell reports only the last command's status.
+      #
+      # -timeout is per test binary, so it is sized from the slowest one,
+      # internal/browser: 159 to 163 s alone on this runner, 200 to 236 s
+      # beside the other packages, and past 300 s once (2026-12-04, at
+      # 6cd91ed, with two tests added). 8 minutes, and the step's 15 above
+      # it for the build of every package first.
       - name: Test every package
         shell: bash
-        timeout-minutes: 10
-        run: go test ./... -count=1 -timeout 5m
+        timeout-minutes: 15
+        run: go test ./... -count=1 -timeout 8m
         env:
           CGO_ENABLED: '0'
