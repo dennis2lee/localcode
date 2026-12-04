@@ -387,6 +387,7 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/size", d.handleBrowserSize)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/navigate", d.handleBrowserNavigate)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/input", d.handleBrowserInput)
+	d.mux.HandleFunc("GET /api/sessions/{id}/browser/selection", d.handleBrowserSelection)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/tabs", d.handleBrowserNewTab)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/tabs/{tab}/activate", d.handleBrowserActivateTab)
 	d.mux.HandleFunc("DELETE /api/sessions/{id}/browser/tabs/{tab}", d.handleBrowserCloseTab)

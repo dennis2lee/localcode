@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.189.2
+
+Copy and paste between the browser panel and everything else.
+
+**Fixed**
+
+* Browser panel: Ctrl+C or Cmd+C (and X) puts the page's selected text on your clipboard, to paste into the prompt box or any program; Ctrl+V or Cmd+V types your clipboard's text into the page. The headless browser kept a clipboard of its own, so a copy stayed inside it and a paste pasted the page's own last copy
+* `GET /api/sessions/{id}/browser/selection`: the text selected in the page, the selected part of a focused text box, never a password field
+
+## v0.189.1
+
+The header's panel toggles show which panels are open.
+
+**Changed**
+
+* Panel toggles: drawn in blue, icon and outline, while their panel is on screen, and grey while it is hidden; right from the page's first frame, for the session panel, the right panel and the browser, SSH, PowerShell and remote desktop panels
+
 ## v0.189.0
 
 Move the translation balloon with the mouse, a user manual rewritten to be scanned, and four fixes the rewrite turned up.

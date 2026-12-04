@@ -17,6 +17,7 @@
 import { app, session } from './state.js';
 import { api } from './api.js';
 import { zoomKey, zoomWheel } from './zoom.js';
+import { clipboardRead, clipboardWrite } from './clipboard.js';
 
 // The page's width, which the daemon renders every tab at
 // (browser.ViewportWidth), and the height a tab has until the panel says
@@ -35,7 +36,8 @@ let lastMove = 0;
 let reconnectTimer = null;
 let daemonLost = false;  // the last location poll failed
 let dragging = false;    // a button went down on the view and is still held
-let lastPasteKey = 0;    // when a paste shortcut last went to the page
+let lastPasteKey = 0;    // when a paste shortcut was last handled here
+let lastCopyKey = 0;     // when a copy or cut shortcut was last handled here
 let tabSeenAt = 0;       // when a location poll of this visit first found a tab
 let visitHadTab = false; // a location poll of this visit found a tab
 let navSeq = 0;          // address bar requests made, so only the newest one's answer is used
@@ -250,6 +252,56 @@ function sendMove(body) {
     if (queuedMove === slot) queuedMove = null;
     return postInput(slot.id, slot.body);
   });
+}
+
+// The browser runs headless, and a headless browser keeps a clipboard of
+// its own, so the page's own copy and paste never reach the person's:
+// what was copied in the panel could not be pasted into the prompt box,
+// and a paste in the panel pasted the page's last copy, not the person's.
+// So the panel moves the text itself, through the window's clipboard
+// (js/clipboard.js), in the same queue as the clicks and keys before it.
+
+// copySelection puts the page's selected text on the person's clipboard.
+// A copy that cannot be made leaves the clipboard as it was.
+function copySelection() {
+  const id = session.sessionID;
+  if (!id) return Promise.resolve();
+  inputChain = inputChain.then(async () => {
+    try {
+      const r = await api('GET', `/api/sessions/${encodeURIComponent(id)}/browser/selection`);
+      const text = r && typeof r.text === 'string' ? r.text : '';
+      if (text) await clipboardWrite(text);
+    } catch (err) {
+      // Nothing selected that the page would give, or no clipboard here.
+    }
+  });
+  return inputChain;
+}
+
+// pasteClipboard types the person's clipboard into the page, where the
+// page's focus is.
+function pasteClipboard() {
+  const id = session.sessionID;
+  if (!id) return Promise.resolve();
+  inputChain = inputChain.then(async () => {
+    let text = '';
+    try {
+      text = await clipboardRead();
+    } catch (err) {
+      return;
+    }
+    if (text) await postInput(id, { text });
+  });
+  return inputChain;
+}
+
+// sendEditCommand is a key down and up that carries an editing command, for a
+// cut chosen from the window's Edit menu: the page removes the selection.
+function sendEditCommand(command, letter) {
+  const mods = isMac() ? 4 : 2;
+  const code = `Key${letter.toUpperCase()}`;
+  sendInput({ key: { type: 'rawKeyDown', key: letter, code, keyCode: letter.toUpperCase().charCodeAt(0), text: '', modifiers: mods, commands: [command] } });
+  sendInput({ key: { type: 'keyUp', key: letter, code, keyCode: letter.toUpperCase().charCodeAt(0), text: '', modifiers: mods } });
 }
 
 function showEmpty(hasPage) {
@@ -681,7 +733,20 @@ export function initBrowserPanel() {
     keptFromPage.delete(e.code || e.key);
     e.preventDefault();
     const key = keyEventFor(e, true);
-    if (key.commands && key.commands[0] === 'paste') lastPasteKey = Date.now();
+    const command = key.commands && key.commands[0];
+    if (command === 'paste') {
+      // The person's clipboard, typed in. The key itself stays out of the
+      // page: its paste would be the headless browser's own clipboard.
+      lastPasteKey = Date.now();
+      keptFromPage.add(e.code || e.key);
+      pasteClipboard();
+      return;
+    }
+    if (command === 'copy' || command === 'cut') {
+      // Taken before the key, so a cut still has the text to give.
+      lastCopyKey = Date.now();
+      copySelection();
+    }
     sendInput({ key });
   });
   view.addEventListener('keyup', (e) => {
@@ -689,8 +754,19 @@ export function initBrowserPanel() {
     e.preventDefault();
     sendInput({ key: keyEventFor(e, false) });
   });
+  // A copy or cut from the window's Edit menu (on macOS the menu can take
+  // Cmd+C before the page sees the key). One right behind a shortcut
+  // handled above is the same copy.
+  for (const type of ['copy', 'cut']) {
+    view.addEventListener(type, (e) => {
+      e.preventDefault();
+      if (Date.now() - lastCopyKey < 1000) return;
+      copySelection();
+      if (type === 'cut') sendEditCommand('cut', 'x');
+    });
+  }
   // A paste from the Edit menu. One right behind a paste shortcut is the
-  // same paste, which the page has already done from the clipboard.
+  // same paste, which was typed in from the clipboard above.
   view.addEventListener('paste', (e) => {
     if (Date.now() - lastPasteKey < 1000) {
       e.preventDefault();

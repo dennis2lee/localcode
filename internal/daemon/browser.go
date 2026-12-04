@@ -466,6 +466,29 @@ func (d *Daemon) handleBrowserInput(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleBrowserSelection is the text selected in the conversation's page,
+// for the panel's copy: the browser is headless and keeps a clipboard of
+// its own, so the panel writes what this returns to the person's.
+func (d *Daemon) handleBrowserSelection(w http.ResponseWriter, r *http.Request) {
+	id, ok := d.browserOn(w, r)
+	if !ok {
+		return
+	}
+	tab := d.Browser.Existing(id)
+	if tab == nil {
+		writeError(w, http.StatusConflict, errors.New("this conversation has no browser tab"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	text, err := tab.Selection(ctx)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"text": text})
+}
+
 // handleBrowserImport copies the person's everyday browser profile in
 // again, for logins made there since the last time. Every conversation's
 // tab closes, since the browser is restarted on the new copy.

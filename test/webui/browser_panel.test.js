@@ -901,24 +901,97 @@ test('a zoom shortcut says which way the window zooms', async () => {
   assert.equal(zoomKey({ key: 'a', ctrlKey: true }), null);
 });
 
-test('a paste shortcut pastes once, from the page\'s side', async () => {
-  const app = await load({ globals: { lcGUI: true }, routes: settingsWith({ browser: true }) });
+// The browser is headless and keeps a clipboard of its own, so the
+// panel moves text between the page and the person's clipboard itself:
+// the desktop window's (lcClipboardRead, lcClipboardWrite and the token
+// it gives its pages). The clipboard here is the test's fake; nothing
+// touches the real one.
+function fakeClipboard(start = '') {
+  const clip = { text: start, writes: [], reads: 0 };
+  clip.globals = {
+    lcGUI: true,
+    lcClipboardToken: 'tok',
+    lcClipboardRead: async (t) => {
+      if (t !== 'tok') throw new Error('refused');
+      clip.reads += 1;
+      return clip.text;
+    },
+    lcClipboardWrite: async (t, text) => {
+      if (t !== 'tok') throw new Error('refused');
+      clip.writes.push(text);
+      clip.text = text;
+    },
+  };
+  return clip;
+}
+
+test('a paste shortcut types the person\'s clipboard into the page, once', async () => {
+  const clip = fakeClipboard('from the person');
+  const app = await load({ globals: clip.globals, routes: settingsWith({ browser: true }) });
   const view = app.el('browser-view');
   const down = view.fire('keydown', { key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true });
   assert.equal(down.defaultPrevented, true);
   // The Edit menu's paste arriving behind it is the same paste.
-  view.fire('paste', { clipboardData: { getData: () => 'copied' } });
+  view.fire('paste', { clipboardData: { getData: () => 'from the person' } });
+  view.fire('keyup', { key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true });
   await app.settle();
   const sent = app.callsTo('POST', '/api/sessions/sess-1/browser/input').map((c) => c.body);
-  assert.equal(sent.length, 1, JSON.stringify(sent));
-  assert.deepEqual([...sent[0].key.commands], ['paste']);
+  // The text, and no key: the key's own paste would be the headless
+  // browser's clipboard, and its key up one the page never saw go down.
+  assert.deepEqual(sent, [{ text: 'from the person' }], JSON.stringify(sent));
+  assert.equal(clip.reads, 1);
 
   // A paste from the menu alone sends the text.
-  const app2 = await load({ globals: { lcGUI: true }, routes: settingsWith({ browser: true }) });
+  const app2 = await load({ globals: fakeClipboard().globals, routes: settingsWith({ browser: true }) });
   app2.el('browser-view').fire('paste', { clipboardData: { getData: () => 'copied' } });
   await app2.settle();
   const sent2 = app2.callsTo('POST', '/api/sessions/sess-1/browser/input').map((c) => c.body);
   assert.deepEqual(sent2.map((b) => b.text), ['copied']);
+
+  // An empty clipboard types nothing.
+  const app3 = await load({ globals: fakeClipboard('').globals, routes: settingsWith({ browser: true }) });
+  app3.el('browser-view').fire('keydown', { key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true });
+  await app3.settle();
+  assert.deepEqual(app3.callsTo('POST', '/api/sessions/sess-1/browser/input'), []);
+});
+
+test('a copy shortcut puts the page\'s selection on the person\'s clipboard', async () => {
+  const clip = fakeClipboard('before');
+  const routes = { ...settingsWith({ browser: true }), 'GET /api/sessions/sess-1/browser/selection': { text: 'selected words' } };
+  const app = await load({ globals: clip.globals, routes });
+  const view = app.el('browser-view');
+  view.fire('keydown', { key: 'c', code: 'KeyC', keyCode: 67, ctrlKey: true });
+  // The menu's copy arriving behind it is the same copy.
+  view.fire('copy', {});
+  await app.settle();
+  assert.deepEqual(clip.writes, ['selected words']);
+  assert.equal(app.callsTo('GET', '/api/sessions/sess-1/browser/selection').length, 1);
+  // The key still reaches the page, for a page that listens for its copy.
+  const keys = app.callsTo('POST', '/api/sessions/sess-1/browser/input').map((c) => c.body.key);
+  assert.deepEqual(keys.map((k) => k.commands && k.commands[0]), ['copy']);
+  // The selection was asked for before the key went: a cut would remove it.
+  const order = app.calls.filter((c) => c.path.includes('/browser/')).map((c) => c.method);
+  assert.deepEqual(order, ['GET', 'POST']);
+
+  // Nothing selected leaves the clipboard as it was.
+  const clip2 = fakeClipboard('kept');
+  const app2 = await load({ globals: clip2.globals, routes: { ...settingsWith({ browser: true }), 'GET /api/sessions/sess-1/browser/selection': { text: '' } } });
+  app2.el('browser-view').fire('keydown', { key: 'c', code: 'KeyC', keyCode: 67, ctrlKey: true });
+  await app2.settle();
+  assert.deepEqual(clip2.writes, []);
+  assert.equal(clip2.text, 'kept');
+});
+
+test('a cut from the Edit menu copies the selection, then the page removes it', async () => {
+  const clip = fakeClipboard();
+  const routes = { ...settingsWith({ browser: true }), 'GET /api/sessions/sess-1/browser/selection': { text: 'gone soon' } };
+  const app = await load({ globals: clip.globals, routes });
+  const cut = app.el('browser-view').fire('cut', {});
+  assert.equal(cut.defaultPrevented, true);
+  await app.settle();
+  assert.deepEqual(clip.writes, ['gone soon']);
+  const keys = app.callsTo('POST', '/api/sessions/sess-1/browser/input').map((c) => c.body.key);
+  assert.deepEqual(keys.map((k) => [k.type, (k.commands || [])[0] || '']), [['rawKeyDown', 'cut'], ['keyUp', '']]);
 });
 
 test('a broken stream opens again after a pause', async () => {

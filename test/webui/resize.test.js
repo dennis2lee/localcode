@@ -554,3 +554,38 @@ test('a terminal panel\'s drag can take the other wide panels\' room, and the br
   drag(app, 'resize-right', 1000, 0);
   assert.equal(app.el('right-panel').style.width, `${200 + 40 + 80 + 80}px`);
 });
+
+// Each header button says whether its panel is on screen: aria-expanded,
+// which the stylesheet draws in the interactive colour while true. It
+// must be right from the first frame, not only after a click: a page that
+// starts with a panel hidden by an earlier choice shows that button off.
+test('each panel button says whether its panel is shown, from the start', async () => {
+  const shown = await load();
+  for (const id of ['toggle-left', 'toggle-right']) {
+    assert.equal(shown.el(id).getAttribute('aria-expanded'), 'true', `${id} on a page that starts with both side panels shown`);
+  }
+  const hidden = await load({
+    localStorage: { 'localcode.panelWidths': JSON.stringify({ leftCollapsed: true, rightCollapsed: true }) },
+  });
+  for (const id of ['toggle-left', 'toggle-right']) {
+    assert.equal(hidden.el(id).getAttribute('aria-expanded'), 'false', `${id} on a page that starts with that panel hidden`);
+  }
+  hidden.el('toggle-left').click();
+  assert.equal(hidden.el('toggle-left').getAttribute('aria-expanded'), 'true');
+  assert.equal(hidden.el('toggle-right').getAttribute('aria-expanded'), 'false', 'one button moved the other');
+  hidden.el('toggle-left').click();
+  assert.equal(hidden.el('toggle-left').getAttribute('aria-expanded'), 'false');
+});
+
+// The colour itself: shown is the interactive colour on the icon and the
+// outline, and hidden is the plain muted button.
+test('the stylesheet draws a shown panel\'s button in the interactive colour', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'internal', 'daemon', 'static', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
+  const rule = css.match(/\.panel-toggle\[aria-expanded="true"\]\s*\{([^}]*)\}/);
+  assert.ok(rule, 'no rule for a shown panel\'s button');
+  assert.match(rule[1], /color:\s*var\(--interactive\)/);
+  assert.match(rule[1], /border-color:\s*var\(--interactive\)/);
+  assert.doesNotMatch(rule[1], /background/, 'the interactive colour draws, it never fills');
+  const base = css.match(/\.panel-toggle\s*\{([^}]*)\}/);
+  assert.match(base[1], /color:\s*var\(--muted\)/);
+});
