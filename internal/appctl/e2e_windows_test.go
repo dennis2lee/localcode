@@ -945,12 +945,29 @@ func TestAppsInputRules(t *testing.T) {
 		e.fail(tg, "typing on an abandoned worker", "got %v, want not responding with the input already sent", err)
 	}
 	t.Logf("abandoned as wanted: %v", err)
-	_, after := e.editorValue(tg, "read after the abandoned typing")
+	// What was sent before the worker was given up on is still in
+	// Notepad's input queue for a moment: wait for the text to settle,
+	// then check it holds no more than the chunks the error says went in,
+	// and that nothing more comes.
+	var sent, steps int
+	if _, scanErr := fmt.Sscanf(err.Error()[strings.Index(err.Error(), "already sent (")+len("already sent ("):], "%d of %d steps", &sent, &steps); scanErr != nil {
+		e.fail(tg, "typing on an abandoned worker", "no step count in %q: %v", err, scanErr)
+	}
+	var after string
+	for deadline, last := time.Now().Add(5*time.Second), "\x00"; time.Now().Before(deadline); time.Sleep(500 * time.Millisecond) {
+		_, after = e.editorValue(tg, "read after the abandoned typing")
+		if after == last {
+			break
+		}
+		last = after
+	}
 	time.Sleep(time.Second)
 	_, later := e.editorValue(tg, "read a second after the abandoned typing")
 	typed := strings.Count(after, "abandoned") - strings.Count(before, "abandoned")
-	if typed == 0 || typed >= words || later != after {
-		e.fail(tg, "typing on an abandoned worker", "%d of %d words typed, and %d more a second later: the job went on", typed, words, strings.Count(later, "abandoned")-strings.Count(after, "abandoned"))
+	// A chunk is at most 32 UTF-16 units, and a word is ten of them.
+	most := (sent*32)/len("abandoned ") + 1
+	if typed == 0 || typed > most || sent >= steps || later != after {
+		e.fail(tg, "typing on an abandoned worker", "%d words typed for %d of %d chunks sent (at most %d), and %d more a second later: the job went on", typed, sent, steps, most, strings.Count(later, "abandoned")-strings.Count(after, "abandoned"))
 	}
 
 	// Closing does not wait for a call in flight, and the call ends soon
