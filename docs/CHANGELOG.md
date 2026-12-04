@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.191.1
+
+A page opened in front stays in front when its creation is slow to arrive.
+
+**Fixed**
+
+* Browser panel: a page a click opened in front was listed behind, and the conversation's tab was put back in front over it, when the browser's word of the new page came after the manager had settled the tabs it knew of. The tabs are no longer settled while the window holds a page the manager has not heard of yet (seen on the macOS CI runner under load; reproduced by reading a page's creation 400 ms late)
+* macOS: a browser that does not open its debugging port within 3 minutes is sampled for one second before it is stopped, and the error names the file (`localcode-browser-stall-*.txt` in the temporary folder)
+
+**Changed**
+
+* The gate vets the Windows and Linux builds' test files too, so a Windows-only test that does not compile fails here rather than on the Windows runner
+
 ## v0.191.0
 
 A conversation's own permission switch wins, repeats outlast a closed laptop, and deleting leaves nothing behind.
