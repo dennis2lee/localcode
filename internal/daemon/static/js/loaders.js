@@ -124,6 +124,8 @@ export async function loadSettings() {
     app.rdpAvailable = s.rdp_available === true;
     app.appsAvailable = s.apps_available === true;
     app.appsReason = typeof s.apps_reason === 'string' ? s.apps_reason : '';
+    app.appsSupported = s.apps_supported === true;
+    app.appsRequestable = s.apps_requestable === true;
     if (typeof s.translate_agent === 'string') app.translateAgent = s.translate_agent;
     if (typeof s.translate_target === 'string' && s.translate_target) app.translateTarget = s.translate_target;
     tellWindowTranslate();

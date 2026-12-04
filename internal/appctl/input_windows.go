@@ -31,14 +31,6 @@ const (
 	smYVirtualScreen  = 77
 	smCXVirtualScreen = 78
 	smCYVirtualScreen = 79
-
-	// chunkPause lets the app take one chunk before the next is checked
-	// and sent.
-	chunkPause = 15 * time.Millisecond
-
-	// inputLockWait is how long an action waits for another app's action
-	// to end before it gives up.
-	inputLockWait = 15 * time.Second
 )
 
 var procGetSystemMetrics = user32.NewProc("GetSystemMetrics")

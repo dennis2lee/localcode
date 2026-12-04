@@ -204,7 +204,7 @@ has.
 | `POST /api/settings/powershell` | `{"enabled"}`; off also closes every PowerShell terminal. Saved where there is no PowerShell (anywhere but Windows) too | `200 {"powershell", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the SSH request guard (see SSH below) |
 | `GET /api/powershell` | nothing | `200 [{"session", "title", "id", "target", "state"}]`: every PowerShell terminal open now, in any conversation | `403` refused by the SSH request guard (see SSH below); `404` no PowerShell (anywhere but Windows) |
 | `POST /api/settings/rdp` | `{"enabled"}`; off also closes every remote desktop connection. Saved where there is no remote desktop panel too | `200 {"rdp", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the request guard (as SSH's) |
-| `POST /api/settings/apps` | `{"enabled"}`; off also disconnects every app, and is never refused. Saved where apps cannot work (anywhere but Windows) too | `200 {"apps", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the request guard (as SSH's); `409` turning apps on while an app action is in flight or within 2 seconds after |
+| `POST /api/settings/apps` | `{"enabled"}`; off also disconnects every app, and is never refused. Saved where apps cannot work (anywhere but Windows and macOS) too. On macOS, turning apps on while macOS has not allowed localcode under Accessibility asks macOS to show its prompt, once a start | `200 {"apps", "applied": true, "persisted", "error"?}` | `400` bad body (text error); `403` refused by the request guard (as SSH's); `409` turning apps on while an app action is in flight or within 2 seconds after |
 | `GET /api/apps` | nothing | `200 [{"session", "session_title"?, "id", "exe", "title", "state"}]`: every connected app, in any conversation | `403` refused by the request guard, or a client on another computer |
 | `POST /api/browser/import` | nothing | `200 {"from", "profile", "skipped"}`: copies the person's Chrome or Edge profile in again and restarts the browser, closing every tab | `404` no browser in this daemon; `409` the browser setting is off; `400` no profile to copy |
 | `POST /api/settings/orchestrate` | `{"enabled"}` | `200 {"orchestrate", "applied": true, "persisted", "error"?}` | `400` bad body (text error) |
@@ -474,9 +474,12 @@ last worked in it, in Unix milliseconds.
 
 Application windows on the computer the daemon runs on, which the person
 connects to a conversation for its model to read and operate (the `apps`
-tool). Windows only: elsewhere the backend is never available, and
-`apps_available` in `GET /api/settings` is false with `apps_reason`.
-Apps also need the daemon to listen on a loopback address only.
+tool). Windows and macOS: elsewhere the backend is never available.
+`GET /api/settings` carries `apps_available` (false with `apps_reason`),
+`apps_supported` (this system has a backend) and `apps_requestable`
+(macOS only: apps wait only for the Accessibility permission, which
+turning apps on asks for, so a client leaves the switch usable). Apps
+also need the daemon to listen on a loopback address only.
 
 Every route has the SSH routes' request guard and answers only a client
 on this computer (a loopback address): a refusal is `403`. While an app

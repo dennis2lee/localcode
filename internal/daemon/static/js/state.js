@@ -96,6 +96,13 @@ export const app = {
   apps: false,
   appsAvailable: false,
   appsReason: '',
+  // appsSupported: this computer has apps at all (Windows, macOS), so the
+  // settings say why they cannot work now. appsRequestable: turning them
+  // on has the system ask the person for the permission they lack
+  // (macOS's Accessibility), so the switch can be turned on before they
+  // can work.
+  appsSupported: false,
+  appsRequestable: false,
   // Translate: the agent whose model translates a selection, and the
   // language every translation is into. See translate.js.
   translateAgent: '',

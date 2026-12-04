@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
-	"unicode/utf8"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -588,15 +587,6 @@ func (s *uiaState) textOf(el uintptr, max int) (string, bool, error) {
 	text := bstrString(b)
 	freeBSTR(b)
 	return text, true, nil
-}
-
-// cut shortens s to at most n characters, marking the cut.
-func cut(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n]) + "…"
 }
 
 // isChromiumClass reports whether a window class is Chromium's: Chrome,

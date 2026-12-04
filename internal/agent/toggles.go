@@ -325,6 +325,9 @@ func (l *Loop) routeApps(ctx context.Context, sessionID, text string) (bool, err
 	case want && l.Apps == nil:
 		b.WriteString("\nSaved, and it does nothing here: apps on this computer are part of the daemon, and this localcode has none.")
 	case want:
+		// On macOS, the system's own question for the Accessibility
+		// permission, once, while it is missing.
+		l.Apps.RequestAccess()
 		if ok, why := l.Apps.Available(); !ok {
 			b.WriteString("\nSaved, and apps cannot work here now: " + why + ".")
 		} else {

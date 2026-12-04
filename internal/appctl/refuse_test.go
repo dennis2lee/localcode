@@ -247,6 +247,43 @@ func TestTheReviewsMissingImagesAreRefused(t *testing.T) {
 	}
 }
 
+// Windows refuses the kinds of app macOS refuses: password stores, remote
+// desktops, virtual machines and terminals with windows of their own,
+// named in any case.
+func TestWindowsRefusesTheKindsMacOSRefuses(t *testing.T) {
+	for exe, want := range map[string]string{
+		"1Password.exe": "a password store", "Bitwarden.exe": "a password store",
+		"KeePassXC.exe": "a password store", "KeePass.exe": "a password store",
+		"AnyDesk.exe": "a remote desktop", "TeamViewer.exe": "a remote desktop",
+		"vncviewer.exe": "a remote desktop", "msrdc.exe": "a remote desktop",
+		"vmware.exe": "a virtual machine", "vmplayer.exe": "a virtual machine",
+		"VirtualBoxVM.exe": "a virtual machine", "vmconnect.exe": "a virtual machine",
+		"alacritty.exe": "a terminal: a shell runs anything", "wezterm-gui.exe": "a terminal: a shell runs anything",
+		"Hyper.exe": "a terminal: a shell runs anything", "Tabby.exe": "a terminal: a shell runs anything",
+		"Termius.exe": "a terminal: a shell runs anything", "MobaXterm.exe": "a terminal: a shell runs anything",
+		"putty.exe": "a terminal: a shell runs anything",
+	} {
+		if got := RefuseReason(exe, "SomeWindowClass", 0); got != want {
+			t.Errorf("%s: %q, want %q", exe, got, want)
+		}
+	}
+	// Every kind of app refused on macOS for what it reaches beyond its
+	// window is refused on Windows too.
+	windows := map[string]bool{}
+	for _, why := range refusedImages {
+		windows[why] = true
+	}
+	for _, why := range []string{"a password store", "a remote desktop", "a virtual machine", "a terminal: a shell runs anything", "a system tool"} {
+		mac := false
+		for _, w := range refusedBundles {
+			mac = mac || w == why
+		}
+		if !mac || !windows[why] {
+			t.Errorf("%q: refused on macOS %v, on Windows %v", why, mac, windows[why])
+		}
+	}
+}
+
 // What the address bar shows becomes an address to check: a host with no
 // scheme is a web page, and every other scheme stays the scheme it is.
 // (Review round 1: "javascript:123" was read as https://javascript:123,

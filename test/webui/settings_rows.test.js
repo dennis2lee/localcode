@@ -496,17 +496,18 @@ test('a browser restore switch the daemon refuses goes back, and says so', async
 });
 
 // Apps on this computer: the SSH row's shape, drawn where the daemon can
-// reach this computer's windows, and on Windows (the daemon has
-// PowerShell) also where it cannot just now, with the reason, since that
-// is something a person can change. Anywhere else there are no windows to
-// reach and no row.
-test('the apps row is shown where the daemon reaches windows, and on Windows says why it cannot', async () => {
+// reach this computer's windows, and where the computer has apps at all
+// (Windows, macOS: apps_supported) also where it cannot just now, with the
+// reason, since that is something a person can change. Anywhere else there
+// are no windows to reach and no row.
+test('the apps row is shown where the daemon reaches windows, and where it could says why it cannot', async () => {
   for (const [what, extra, hidden] of [
     ['a daemon that does not say', { apps: false }, true],
-    ['not Windows', { apps: false, apps_available: false, apps_reason: 'apps on this computer work on Windows only', powershell_available: false }, true],
-    ['Windows, unavailable with no reason given', { apps: false, apps_available: false, powershell_available: true }, true],
-    ['Windows, elevated', { apps: false, apps_available: false, apps_reason: 'localcode is running elevated', powershell_available: true }, false],
-    ['available', { apps: false, apps_available: true, powershell_available: true }, false],
+    ['Linux', { apps: false, apps_available: false, apps_reason: 'apps work on Windows and macOS only', apps_supported: false }, true],
+    ['Windows, unavailable with no reason given', { apps: false, apps_available: false, apps_supported: true }, true],
+    ['Windows, elevated', { apps: false, apps_available: false, apps_reason: 'localcode is running elevated', apps_supported: true }, false],
+    ['macOS, not allowed yet', { apps: false, apps_available: false, apps_reason: 'macOS has not allowed Terminal to control this computer', apps_supported: true, apps_requestable: true }, false],
+    ['available', { apps: false, apps_available: true, apps_supported: true }, false],
   ]) {
     const app = await withPowerShell(extra, { 'GET /api/apps': [] });
     app.el('settings-btn').click();
@@ -516,14 +517,24 @@ test('the apps row is shown where the daemon reaches windows, and on Windows say
 
   // Where it cannot work now: the reason in the note, the switch held
   // off, and no "How it asks" for a feature that cannot ask anything.
-  let app = await withPowerShell({ apps: false, apps_available: false, apps_reason: 'localcode is running elevated', powershell_available: true });
+  let app = await withPowerShell({ apps: false, apps_available: false, apps_reason: 'localcode is running elevated', apps_supported: true });
   app.el('settings-btn').click();
   await app.settle();
   assert.equal(app.el('apps-note').textContent, 'Not available now: localcode is running elevated');
   assert.equal(app.el('apps-checkbox').disabled, true);
   assert.equal(app.el('apps-how').hidden, true);
 
-  app = await withPowerShell({ apps: true, apps_available: true, powershell_available: true }, {
+  // On macOS before the Accessibility permission: the reason, and a
+  // switch that can be turned on, since turning it on is what has macOS
+  // ask for the permission.
+  app = await withPowerShell({ apps: false, apps_available: false, apps_reason: 'macOS has not allowed Terminal to control this computer', apps_supported: true, apps_requestable: true });
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('apps-note').textContent, 'Not available now: macOS has not allowed Terminal to control this computer');
+  assert.equal(app.el('apps-checkbox').disabled, false);
+  assert.equal(app.el('apps-how').hidden, true);
+
+  app = await withPowerShell({ apps: true, apps_available: true, apps_supported: true }, {
     'GET /api/apps': [],
     'GET /api/sessions/*/apps': { available: true, apps: [] },
   });
@@ -556,7 +567,7 @@ test('the apps row is shown where the daemon reaches windows, and on Windows say
 });
 
 test('the apps switch posts its setting, draws the section, and keeps a warning that it was not saved', async () => {
-  const app = await withPowerShell({ apps: false, apps_available: true, powershell_available: true }, {
+  const app = await withPowerShell({ apps: false, apps_available: true, apps_supported: true }, {
     'POST /api/settings/apps': (body) => ({ apps: body.enabled, applied: true, persisted: false, error: 'config.json is read-only' }),
     'GET /api/apps': [],
     'GET /api/sessions/*/apps': { available: true, apps: [] },
@@ -583,7 +594,7 @@ test('the apps switch posts its setting, draws the section, and keeps a warning 
 });
 
 test('an apps switch the daemon refuses goes back, and says so', async () => {
-  const app = await withPowerShell({ apps: false, apps_available: true, powershell_available: true }, {
+  const app = await withPowerShell({ apps: false, apps_available: true, apps_supported: true }, {
     'POST /api/settings/apps': { status: 409, body: { error: 'an app action just ran; answer again' } },
     'GET /api/apps': [],
   });
@@ -601,7 +612,7 @@ test('an apps switch the daemon refuses goes back, and says so', async () => {
 
 test('the apps row lists every app connected now, and disconnects one', async () => {
   let open = [{ session: 'sess-1', session_title: 'first session', id: 'a1', exe: 'notepad.exe', title: 'notes.txt - Notepad' }];
-  const app = await withPowerShell({ apps: true, apps_available: true, powershell_available: true }, {
+  const app = await withPowerShell({ apps: true, apps_available: true, apps_supported: true }, {
     'GET /api/apps': () => open,
     'GET /api/sessions/*/apps': { available: true, apps: [] },
     'DELETE /api/sessions/*/apps/*': () => { open = []; return { status: 204 }; },
@@ -614,4 +625,21 @@ test('the apps row lists every app connected now, and disconnects one', async ()
   await app.settle();
   assert.deepEqual(app.callsTo('DELETE', /\/apps\//).map((c) => c.path), ['/api/sessions/sess-1/apps/a1']);
   assert.deepEqual(rows(), ['No app is connected.']);
+});
+
+test('before the permission, the apps switch stays usable after a toggle and follows apps_requestable', async () => {
+  const app = await withPowerShell({ apps: false, apps_available: false, apps_reason: 'macOS has not allowed localcode to control this computer', apps_supported: true, apps_requestable: true }, {
+    'POST /api/settings/apps': (body) => ({ apps: body.enabled, applied: true, persisted: true }),
+    'GET /api/apps': [],
+    'GET /api/sessions/*/apps': { available: false, apps: [] },
+  });
+  app.el('settings-btn').click();
+  await app.settle();
+  const box = app.el('apps-checkbox');
+  box.checked = true; box.fire('change'); await app.settle();
+  box.checked = false; box.fire('change'); await app.settle();
+  assert.equal(box.disabled, false, 'turned off again, the switch can no longer be turned on');
+  announce(app, { apps_requestable: false });
+  await app.settle();
+  assert.equal(box.disabled, true, 'the switch did not follow apps_requestable');
 });

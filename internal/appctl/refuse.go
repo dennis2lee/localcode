@@ -39,7 +39,7 @@ const (
 	FlagNoPath
 	// FlagUnresolvedApp: a Store app's frame whose app process could not
 	// be found (minimized or suspended), so the image named is only the
-	// frame host's.
+	// frame host's. On macOS: an app whose bundle could not be read.
 	FlagUnresolvedApp
 )
 
@@ -67,6 +67,15 @@ var refusedImages = map[string]string{
 	"wsl.exe":             "a shell",
 	"bash.exe":            "a shell",
 	"mintty.exe":          "a terminal: a shell runs anything",
+	// Terminals with windows of their own, which no console class
+	// catches.
+	"alacritty.exe":   "a terminal: a shell runs anything",
+	"wezterm-gui.exe": "a terminal: a shell runs anything",
+	"hyper.exe":       "a terminal: a shell runs anything",
+	"tabby.exe":       "a terminal: a shell runs anything",
+	"termius.exe":     "a terminal: a shell runs anything",
+	"mobaxterm.exe":   "a terminal: a shell runs anything",
+	"putty.exe":       "a terminal: a shell runs anything",
 	// A shell with a window of its own (WPF), so no console class
 	// catches it.
 	"powershell_ise.exe": "a shell",
@@ -78,11 +87,23 @@ var refusedImages = map[string]string{
 	"control.exe":        "a system tool",
 	"procexp.exe":        "a system tool",
 	"procexp64.exe":      "a system tool",
-	// Remote Desktop: what it shows is another computer, driven by keys
-	// this one sends.
-	"mstsc.exe":   "a remote desktop",
-	"consent.exe": "the administrator prompt",
-	"logonui.exe": "the sign-in screen",
+	"1password.exe":      "a password store",
+	"bitwarden.exe":      "a password store",
+	"keepassxc.exe":      "a password store",
+	"keepass.exe":        "a password store",
+	// Remote desktops and virtual machines: what they show is another
+	// computer, driven by keys this one sends.
+	"mstsc.exe":        "a remote desktop",
+	"msrdc.exe":        "a remote desktop",
+	"anydesk.exe":      "a remote desktop",
+	"teamviewer.exe":   "a remote desktop",
+	"vncviewer.exe":    "a remote desktop",
+	"vmware.exe":       "a virtual machine",
+	"vmplayer.exe":     "a virtual machine",
+	"virtualboxvm.exe": "a virtual machine",
+	"vmconnect.exe":    "a virtual machine",
+	"consent.exe":      "the administrator prompt",
+	"logonui.exe":      "the sign-in screen",
 	// localcode's own images, for a desktop window that is another
 	// process than the daemon (after an update the window fronts a newer
 	// daemon started beside it).
@@ -147,6 +168,11 @@ func WarnText(exe string) string {
 	}
 	return ""
 }
+
+// AsksEach reports whether every action in a window of exe asks the
+// person: File Explorer, which reaches every folder and can open
+// programs.
+func AsksEach(exe string) bool { return strings.EqualFold(exe, "explorer.exe") }
 
 // IsBrowserImage reports whether exe is a browser whose active tab is
 // checked before every call.

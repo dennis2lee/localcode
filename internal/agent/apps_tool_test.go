@@ -436,7 +436,9 @@ func TestTypeAndSetValueAskEveryTimeWithTheText(t *testing.T) {
 
 func TestEveryActionInFileExplorerAsks(t *testing.T) {
 	w := newAppsWorld(t)
-	w.connect(t, appsWin(7, "explorer.exe", "Documents"))
+	win := appsWin(7, "explorer.exe", "Documents")
+	win.AskEach = appctl.AsksEach(win.Exe)
+	w.connect(t, win)
 	w.setAnswer(true, ScopeSession)
 	for i := 0; i < 3; i++ {
 		if res := w.call(t, map[string]any{"action": "invoke", "element": "e1"}); res.IsError {
@@ -1013,5 +1015,73 @@ func TestACommandTypedWhileAnAppActionSettlesIsRefused(t *testing.T) {
 	w.clk.add(appctl.ActionSettle)
 	if out := replyTo(t, l, "s1", "/permission-skip-all off"); strings.Contains(out, "answer again") {
 		t.Errorf("a command a moment later said %q", out)
+	}
+}
+
+// macBackend is the fake backend with macOS's key rules, as the macOS
+// backend has them.
+type macBackend struct{ *appctltest.Backend }
+
+func (macBackend) KeyRefusal(k appctl.KeyCombo, browser bool) string {
+	return appctl.KeyRefusalMac(k, browser)
+}
+
+// newMacAppsWorld is newAppsWorld with the backend macOS has.
+func newMacAppsWorld(t *testing.T) *appsWorld {
+	w := newAppsWorld(t)
+	m := appctl.NewManager(macBackend{w.back})
+	m.SetClock(w.clk.now)
+	m.SetListen("127.0.0.1", true)
+	m.SetViewing("s1")
+	w.loop.Apps, w.loop.CloseApps, w.m = m, m.CloseAll, m
+	return w
+}
+
+func TestKeysAreJudgedByTheBackendsOwnSystem(t *testing.T) {
+	w := newMacAppsWorld(t)
+	win := appsWin(3, "TextEdit", "Untitled")
+	win.Class = "com.apple.TextEdit"
+	tg := w.connect(t, win)
+	for _, keys := range []string{"cmd+tab", "cmd+space", "cmd+option+esc", "cmd+shift+q", "cmd+v", "cmd+shift+3", "ctrl+left"} {
+		if res := w.call(t, map[string]any{"action": "key", "keys": keys}); !res.Refused {
+			t.Errorf("%q: %+v", keys, res)
+		}
+	}
+	if len(w.questions()) != 0 || len(tg.Did("type")) != 0 {
+		t.Errorf("asked %v, sent %v", w.questions(), tg.Did("type"))
+	}
+	// Command is the app's own modifier on macOS: cmd+s saves.
+	if res := w.call(t, map[string]any{"action": "key", "keys": "cmd+s"}); res.IsError {
+		t.Fatalf("cmd+s: %+v", res)
+	}
+	if got := tg.Did("type"); len(got) != 1 || got[0] != "type combo win+s front" {
+		t.Errorf("the backend was handed %v", got)
+	}
+}
+
+func TestEveryActionInFinderAsks(t *testing.T) {
+	w := newMacAppsWorld(t)
+	win := appsWin(8, "Finder", "Documents")
+	win.Class = "com.apple.finder"
+	win.AskEach = appctl.AsksEachMac(win.Class)
+	w.connect(t, win)
+	w.setAnswer(true, ScopeSession)
+	for i := 0; i < 2; i++ {
+		if res := w.call(t, map[string]any{"action": "invoke", "element": "e1"}); res.IsError {
+			t.Fatal(res.Content)
+		}
+	}
+	if q := w.questions(); len(q) != 2 || q[0]["once"] != true {
+		t.Errorf("asked %d times: %v", len(q), q)
+	}
+}
+
+func TestTheAppsDescriptionNamesEachSystemsWays(t *testing.T) {
+	win, mac := appsDescription("windows"), appsDescription("darwin")
+	if !strings.Contains(win, "UI Automation") || !strings.Contains(win, "Windows-key combinations") || strings.Contains(win, "cmd+") {
+		t.Errorf("windows: %s", win)
+	}
+	if !strings.Contains(mac, "Accessibility API") || !strings.Contains(mac, "cmd+tab") || strings.Contains(mac, "UI Automation") || strings.Contains(mac, "Windows-key") {
+		t.Errorf("darwin: %s", mac)
 	}
 }

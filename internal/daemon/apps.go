@@ -67,6 +67,16 @@ func (d *Daemon) appsAvailability() (bool, string) {
 	return d.Apps.Available()
 }
 
+// appsSupported reports whether this computer has apps at all; on one
+// that does, the settings show why they cannot work now, since a person
+// can change that.
+func (d *Daemon) appsSupported() bool { return d.Apps != nil && appctl.Supported() }
+
+// appsRequestable reports whether turning apps on has the system ask the
+// person for the permission they lack (macOS's Accessibility), so the
+// switch can be turned on although apps cannot work yet.
+func (d *Daemon) appsRequestable() bool { return d.Apps != nil && d.Apps.CanRequestAccess() }
+
 // SetAppsListen tells apps where the daemon listens: they work only while
 // nothing but this computer can reach it.
 func (d *Daemon) SetAppsListen(host string, loopbackOnly bool) {
@@ -363,6 +373,10 @@ func (d *Daemon) handleSetApps(w http.ResponseWriter, r *http.Request) {
 	d.Loop.Config.SetAppsRuntime(req.Enabled)
 	if !req.Enabled {
 		d.closeAppsAll()
+	} else if d.Apps != nil {
+		// On macOS, the system's own question for the Accessibility
+		// permission, once, while it is missing.
+		d.Apps.RequestAccess()
 	}
 	seq, held := d.settingsChanged()
 	resp := map[string]any{"apps": held["apps"], "seq": seq, "epoch": d.settingsEpoch, "applied": true, "persisted": true}

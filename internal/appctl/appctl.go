@@ -1,11 +1,13 @@
 // Package appctl lets a conversation's model read and operate an
 // application window on the computer the daemon runs on, after the person
-// connected that window: its controls and text through UI Automation, a
-// picture of it, and pointer and keyboard input.
+// connected that window: its controls and text through UI Automation on
+// Windows and the Accessibility API on macOS, a picture of it, and
+// pointer and keyboard input.
 //
 // This file is the platform-neutral contract. The Windows backend is in
-// the *_windows.go files; every other platform gets a backend that is
-// never available (stub_other.go). The policy that does not need the
+// the *_windows.go files, the macOS backend in the *_darwin.go files;
+// every other platform gets a backend that is never available
+// (stub_other.go). The policy that does not need the
 // platform (which windows and keys are refused, the address check for
 // browsers, the fence around content, element ids, picture scaling) is in
 // policy.go so every platform tests it.
@@ -68,6 +70,10 @@ type Window struct {
 	Warn string `json:"warn,omitempty"`
 	// Browser: a web browser, whose active tab is checked on every call.
 	Browser bool `json:"browser,omitempty"`
+	// AskEach: every action in the window asks the person, whatever the
+	// rules say (a file manager, which reaches every folder and can open
+	// programs).
+	AskEach bool `json:"ask_each,omitempty"`
 }
 
 // Node is one control in a Read.
@@ -199,6 +205,11 @@ type Options struct {
 	Logf func(format string, args ...any)
 }
 
+// Supported reports whether this platform has a backend at all: Windows
+// and macOS. Elsewhere apps never work, whatever the setting says.
+func Supported() bool { return supported }
+
 // New returns this platform's backend: backend_windows.go on Windows,
-// stub_other.go elsewhere, where Available always reports false.
+// backend_darwin.go on macOS, stub_other.go elsewhere, where Available
+// always reports false.
 // (Declared per platform; this comment is the contract.)

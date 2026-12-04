@@ -1,0 +1,64 @@
+# Apps on this computer, end to end, on a macOS runner: the backend in
+# internal/appctl reading and operating real apps on the runner's screen
+# through the Accessibility API, CGWindowListCreateImage and posted
+# events. TextEdit (typed into under the English and the Korean input
+# source, read back, set, saved, clicked, pictured, minimized, hidden),
+# Terminal (refused), Finder (asks each time, read), and Chrome and
+# Safari on a page of the run's own (read, typed into, refused once the
+# page is on 127.0.0.1). See internal/appctl/e2e_darwin_test.go. A
+# failed step saves a picture of the screen, the window list and the
+# window's tree to the artifact. The runner trusts bash for
+# Accessibility (runner-images), which the test binary inherits.
+name: apps-macos-e2e
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - '.github/workflows/apps-macos-e2e.yml'
+      - 'internal/appctl/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-macos-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+
+      - name: The backend, end to end
+        timeout-minutes: 20
+        shell: bash
+        env:
+          LOCALCODE_APPS_E2E: '1'
+        run: |
+          mkdir -p out
+          export LOCALCODE_APPS_E2E_OUT="$PWD/out"
+          set +e
+          go test -count=1 -v -timeout 15m -run '^TestAppsMac' ./internal/appctl/ 2>&1 | tee out/go-test.log
+          status=${PIPESTATUS[0]}
+          set -e
+          exit $status
+
+      - name: The screen afterwards
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        run: screencapture -x out/after.png || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apps-macos-e2e
+          path: out

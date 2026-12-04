@@ -91,6 +91,8 @@ type Conn struct {
 	Handle  uint64 `json:"handle"`
 	Class   string `json:"class,omitempty"`
 	Browser bool   `json:"browser,omitempty"`
+	// AskEach: every action in it asks (Window.AskEach).
+	AskEach bool   `json:"ask_each,omitempty"`
 	Warn    string `json:"warn,omitempty"`
 	Held    bool   `json:"held"`
 	// State is one of the State constants.
@@ -188,6 +190,49 @@ func (m *Manager) ListenHost() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.listen
+}
+
+// keyRefuser is a backend whose system refuses other keys than Windows'
+// (macOS, where Command is the app's own modifier).
+type keyRefuser interface {
+	KeyRefusal(k KeyCombo, browser bool) string
+}
+
+// KeyRefusal says why the model may never press k in an app on this
+// computer, or "" when it may: the backend's own rules where it has them
+// (KeyRefusalMac on macOS), Windows' otherwise.
+func (m *Manager) KeyRefusal(k KeyCombo, browser bool) string {
+	if r, ok := m.backend.(keyRefuser); ok {
+		return r.KeyRefusal(k, browser)
+	}
+	return KeyRefusal(k, browser)
+}
+
+// accessRequester is a backend that can have the system ask the person
+// for the permission it works under (macOS's Accessibility).
+type accessRequester interface {
+	CanRequestAccess() bool
+	RequestAccess()
+}
+
+// CanRequestAccess reports whether apps cannot work for want of a
+// permission the system can be asked to have the person give.
+func (m *Manager) CanRequestAccess() bool {
+	m.mu.Lock()
+	loopback := m.loopback
+	m.mu.Unlock()
+	r, ok := m.backend.(accessRequester)
+	return ok && loopback && r.CanRequestAccess()
+}
+
+// RequestAccess has the system ask the person for that permission, once
+// per run, where the backend can and it is missing. Elsewhere it does
+// nothing.
+func (m *Manager) RequestAccess() {
+	if !m.CanRequestAccess() {
+		return
+	}
+	m.backend.(accessRequester).RequestAccess()
 }
 
 // Available reports whether apps can work now, and why not.
@@ -366,6 +411,7 @@ func (m *Manager) add(session string, w Window, t Target) (*conn, error) {
 			Handle:      w.Handle,
 			Class:       w.Class,
 			Browser:     w.Browser,
+			AskEach:     w.AskEach,
 			Warn:        w.Warn,
 			State:       StateConnected,
 			ConnectedAt: m.now().UnixMilli(),
@@ -544,13 +590,28 @@ func (m *Manager) CloseSession(sessions ...string) {
 	m.mu.Unlock()
 }
 
-// CloseAll disconnects every app, as turning apps off does.
+// CloseAll disconnects every app, as turning apps off and localcode
+// stopping do. A window whose call was still under way is let go when
+// the call ends; CloseAll waits up to closeWait for that, so what the
+// connection turned on in the app is turned off before localcode exits.
 func (m *Manager) CloseAll() {
 	m.closeWhere(func(*conn) bool { return true })
 	m.mu.Lock()
 	m.want = map[string]Want{}
 	m.mu.Unlock()
+	if w, ok := m.backend.(closeWaiter); ok {
+		w.WaitClosed(closeWait)
+	}
 }
+
+// closeWaiter is a backend that lets a closed window go after the call
+// under way on it ends (macOS).
+type closeWaiter interface {
+	WaitClosed(d time.Duration)
+}
+
+// closeWait bounds how long CloseAll waits for calls under way to end.
+const closeWait = 2 * time.Second
 
 func (m *Manager) closeWhere(match func(*conn) bool) {
 	m.mu.Lock()

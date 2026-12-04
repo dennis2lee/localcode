@@ -104,6 +104,10 @@ function applyAppsSwitch(d) {
     app.appsReason = d.apps_reason;
     moved = true;
   }
+  if (typeof d.apps_requestable === 'boolean' && d.apps_requestable !== app.appsRequestable) {
+    app.appsRequestable = d.apps_requestable;
+    moved = true;
+  }
   if (!moved) return;
   renderAppsPanel();
   refreshAppsIfOpen();

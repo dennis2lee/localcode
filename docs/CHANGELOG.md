@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.192.0
+
+Apps on this computer work on macOS.
+
+**Added**
+
+* macOS backend for apps on this computer: the window list, reading through the Accessibility API, pictures of a window, and pointer and keyboard input, with the same asking, hold and you-come-first rules as on Windows
+* macOS refusals: terminals, script runners, System Settings and other system tools, password stores, remote desktops, virtual machines, the Dock, the menu bar, the system's prompts, and an app macOS cannot name
+* macOS refused keys: Cmd+Tab, Cmd+Space, Force Quit, lock, log out, pictures of the whole screen, Cmd+V, and a browser's developer tools keys
+* Finder asks for every action, as File Explorer does
+* Chrome and other browsers but Safari get their accessibility mode turned on while connected, which is when they show their pages to the Accessibility API; the last connection to close, or localcode stopping, turns it off
+* Turning apps on asks macOS for the Accessibility permission while it is missing; the first picture asks for Screen Recording
+* `apps-macos-e2e.yml`: TextEdit, Terminal, Finder, Chrome and Safari driven on a macos-15 runner
+
+**Changed**
+
+* The settings row for apps shows on macOS while the Accessibility permission is missing, with the switch usable, so turning it on can ask for the permission
+* Key rules and the every-action question come from the backend of the system localcode runs on
+* Windows: a browser window with more parts than localcode looks through for its pages is refused. It was checked over the pages found
+* Windows refuses what macOS refuses: password stores (1Password, Bitwarden, KeePassXC, KeePass), more remote desktops (AnyDesk, TeamViewer, VNC Viewer, the Windows App client), virtual machine windows (VMware, VirtualBox, Hyper-V), and terminals with windows of their own (Alacritty, WezTerm, Hyper, Tabby, Termius, MobaXterm, PuTTY)
+
 ## v0.191.1
 
 A page opened in front stays in front when its creation is slow to arrive.

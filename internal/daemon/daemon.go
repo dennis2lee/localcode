@@ -548,6 +548,8 @@ func (d *Daemon) settingsSnapshot() map[string]any {
 		"apps":                 d.Loop.Config.AppsLive(),
 		"apps_available":       appsOK,
 		"apps_reason":          appsWhy,
+		"apps_supported":       d.appsSupported(),
+		"apps_requestable":     d.appsRequestable(),
 		"translate_agent":      d.Loop.TranslateAgent(),
 		"translate_target":     translateTarget(d),
 		"skip_permissions":     d.Loop.Config.PermissionsSkipped(),

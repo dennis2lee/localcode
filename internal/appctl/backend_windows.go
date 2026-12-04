@@ -5,7 +5,6 @@ package appctl
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -220,6 +219,9 @@ func storeApp(frame uintptr, framePID uint32) (uint32, bool) {
 	return 0, false
 }
 
+// supported: Windows has a backend.
+const supported = true
+
 func (b *backend) window(f facts) Window {
 	w := Window{
 		Token:     SignToken(b.secret, WindowID{Handle: uint64(f.hwnd), PID: f.pid, Created: f.created}),
@@ -232,6 +234,7 @@ func (b *backend) window(f facts) Window {
 		Minimized: f.minimized,
 		Refused:   f.refused(),
 		Browser:   IsBrowserImage(f.exe),
+		AskEach:   AsksEach(f.exe),
 	}
 	if w.Refused == "" {
 		w.Warn = WarnText(f.exe)
@@ -379,6 +382,3 @@ func computerName(kind uintptr) string {
 	}
 	return windows.UTF16ToString(buf[:n])
 }
-
-// errNotConnected is a call on a target after Close.
-var errNotConnected = errors.New("the app is no longer connected")

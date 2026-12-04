@@ -570,3 +570,59 @@ func TestRefreshLeavesAHeldAppsTitleAsItWas(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// macLike is the fake backend with what the macOS backend adds: its own
+// key rules, and a permission the system can be asked for.
+type macLike struct {
+	*appctltest.Backend
+	missing bool
+	asked   int
+}
+
+func (*macLike) KeyRefusal(k appctl.KeyCombo, browser bool) string {
+	return appctl.KeyRefusalMac(k, browser)
+}
+
+func (b *macLike) CanRequestAccess() bool { return b.missing }
+
+func (b *macLike) RequestAccess() {
+	if b.missing {
+		b.asked++
+	}
+}
+
+func TestTheManagerUsesTheBackendsOwnRules(t *testing.T) {
+	plain := appctl.NewManager(appctltest.New())
+	mac := &macLike{Backend: appctltest.New(), missing: true}
+	m := appctl.NewManager(mac)
+	cmdS, _ := appctl.ParseKeys("cmd+s")
+	cmdTab, _ := appctl.ParseKeys("cmd+tab")
+	if plain.KeyRefusal(cmdS, false) == "" || m.KeyRefusal(cmdS, false) != "" {
+		t.Error("cmd+s: Windows refuses the Windows key, macOS lets the app have Command")
+	}
+	if m.KeyRefusal(cmdTab, false) == "" {
+		t.Error("cmd+tab is let through on macOS")
+	}
+	if plain.CanRequestAccess() {
+		t.Error("a backend with nothing to ask says it can ask")
+	}
+	plain.RequestAccess()
+	m.SetListen("0.0.0.0", false)
+	if m.CanRequestAccess() {
+		t.Error("a permission is offered while apps cannot work for the address")
+	}
+	m.RequestAccess()
+	if mac.asked != 0 {
+		t.Error("the permission was asked for while apps cannot work for the address")
+	}
+	m.SetListen("127.0.0.1", true)
+	if !m.CanRequestAccess() {
+		t.Error("the permission to ask for is not reported")
+	}
+	m.RequestAccess()
+	mac.missing = false
+	m.RequestAccess()
+	if mac.asked != 1 || m.CanRequestAccess() {
+		t.Errorf("asked %d times", mac.asked)
+	}
+}

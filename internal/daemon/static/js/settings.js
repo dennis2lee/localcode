@@ -742,12 +742,13 @@ function renderAppsSetting(outcome) {
   const warning = unsavedWarning('apps', outcome);
   const why = app.appsAvailable ? '' : (app.appsReason || '');
   const row = sshEl('apps-settings');
-  if (row) row.hidden = !(app.appsAvailable || (why && app.powershellAvailable));
+  if (row) row.hidden = !(app.appsAvailable || (why && app.appsSupported));
   const box = sshEl('apps-checkbox');
   if (!box) return;
   box.checked = !!app.apps;
-  // Off can always be chosen; on only where it can work.
-  box.disabled = appsOut || (!app.appsAvailable && !app.apps);
+  // Off can always be chosen; on only where it can work, or where turning
+  // it on has the system ask for the permission it lacks.
+  box.disabled = appsOut || (!app.appsAvailable && !app.apps && !app.appsRequestable);
   const warn = sshEl('apps-warn');
   if (warn) {
     warn.textContent = warning || '';
@@ -780,7 +781,7 @@ async function toggleApps() {
     if (note) note.textContent = `Not changed: ${err}`;
   } finally {
     appsOut = false;
-    box.disabled = !app.appsAvailable && !app.apps;
+    box.disabled = !app.appsAvailable && !app.apps && !app.appsRequestable;
   }
 }
 

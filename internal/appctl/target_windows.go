@@ -7,9 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"net"
-	"net/netip"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,52 +20,9 @@ import (
 
 // One connected window.
 
-// Budgets for a read, as the design sets them.
-const (
-	defaultReadNodes = 300
-	maxReadNodes     = 800
-	readTextBudget   = 24 * 1024
-	maxNameRunes     = 400
-	maxValueRunes    = 4000
-	maxTextRunes     = 16 * 1024
-	maxFindResults   = 50
-	findVisitBudget  = 4000
-	readVisitBudget  = 6000
-	maxDepth         = 64
-
-	// documentWait is how long the first read of a Chromium window waits
-	// for its document: Chromium turns accessibility on when a client
-	// first asks, and the page's tree arrives a moment later.
-	documentWait = 5 * time.Second
-	// maxSiblings bounds the children of one element a document search
-	// looks at: a list of tens of thousands is not where a page is.
-	maxSiblings = 500
-	// minDocumentSide is the smallest a document is to count as a page
-	// the window shows: a page a person can see, read or click.
-	minDocumentSide = 16
-
-	// fingerprintBudget bounds one look at what an action changed, so
-	// the report of an action cannot outlast the action.
-	fingerprintBudget = 1500 * time.Millisecond
-
-	// workingQuiet is how long after the person's own input in the app
-	// the model's input and actions are refused: they are working in it.
-	workingQuiet = 10 * time.Second
-	// frontQuiet is how long the person must have left the computer
-	// alone before the model may bring a window to the front.
-	frontQuiet = 3 * time.Second
-)
-
 // skipHungCheckForTest lets the end-to-end test send a UI Automation call
 // into a stuck app, to see the timeouts and the watchdog end it.
 var skipHungCheckForTest atomic.Bool
-
-// allowAddressForTest is one of this computer's own network addresses
-// the end-to-end test serves its chat page on, taken off the addresses
-// a browser's tab is refused on. Every page this computer serves is
-// refused otherwise, and the test needs one it may act in; loopback
-// stays refused whatever this holds.
-var allowAddressForTest atomic.Pointer[string]
 
 type target struct {
 	b        *backend
@@ -100,17 +54,9 @@ type target struct {
 	// a place in that frame, and only there.
 	shown Frame
 
-	dnsMu sync.Mutex
-	dns   map[string]dnsAnswer
+	// hosts keeps which host names resolve to this computer.
+	hosts hostCache
 }
-
-type dnsAnswer struct {
-	local bool
-	at    time.Time
-}
-
-// errClosed is a call on, or still running when, the connection closed.
-var errClosed = fmt.Errorf("%w: %v", ErrGone, errNotConnected)
 
 // do runs fn on the connection's worker after the checks every call
 // makes. The worker's UI Automation client is fn's to use. Results come
@@ -390,8 +336,8 @@ func (s *uiaState) firstChildExists(el uintptr) bool {
 }
 
 // searchDocuments walks the control view breadth first, not into
-// documents, for the documents on screen and the address bar. Each
-// element's children are looked at up to maxSiblings.
+// documents, for the documents on screen and the address bar. A search
+// cut short gives none, and refuses (see the end).
 func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 	root, err := s.fromHandle(t.hwnd, s.small)
 	if err != nil {
@@ -408,12 +354,17 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 	queue := []item{{root, 0}}
 	var docs []found
 	var ds docSet
+	cut := false
 	defer func() {
 		for _, it := range queue {
 			release(it.el)
 		}
 	}()
-	for visits := 0; len(queue) > 0 && visits < 1500 && t.halted(s, w) == nil; visits++ {
+	for visits := 0; len(queue) > 0 && t.halted(s, w) == nil; visits++ {
+		if visits == maxDocumentVisits {
+			cut = true
+			break
+		}
 		it := queue[0]
 		queue = queue[1:]
 		w.alive()
@@ -430,17 +381,16 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 			ds.omnibox = it.el
 			continue
 		}
-		if it.depth < 16 {
-			n := 0
-			for c := s.firstChild(it.el, s.small); c != 0; n++ {
-				if n >= maxSiblings {
-					release(c)
-					break
-				}
-				queue = append(queue, item{c, it.depth + 1})
-				w.alive()
-				c = s.nextSibling(c, s.small)
+		n := 0
+		for c := s.firstChild(it.el, s.small); c != 0; n++ {
+			if it.depth >= maxDocumentDepth || n >= maxSiblings {
+				cut = true
+				release(c)
+				break
 			}
+			queue = append(queue, item{c, it.depth + 1})
+			w.alive()
+			c = s.nextSibling(c, s.small)
 		}
 		release(it.el)
 	}
@@ -450,8 +400,10 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 	}
 	// A search cut short found only some of the documents: none is
 	// given, since a check over some of them is no check. It is cut
-	// short by the call being stopped, or by a step the app did not
-	// answer, which ends every step after it.
+	// short by the call being stopped, by a step the app did not answer,
+	// which ends every step after it, and by the walk's bounds: an
+	// element with more than maxSiblings children, children below
+	// maxDocumentDepth, more than maxDocumentVisits elements.
 	if err := t.halted(s, w); err != nil {
 		ds.release()
 		return docSet{}, err
@@ -459,6 +411,10 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 	if s.timeouts > 0 {
 		ds.release()
 		return docSet{}, fmt.Errorf("%w: %s stopped answering", ErrNotResponding, t.exe)
+	}
+	if cut {
+		ds.release()
+		return docSet{}, errDocumentsCut
 	}
 	return ds, nil
 }
@@ -523,76 +479,7 @@ func (t *target) checkURL(s *uiaState, w *worker) error {
 	if err != nil {
 		return err
 	}
-	local := t.b.localNames()
-	if allowed := allowAddressForTest.Load(); allowed != nil {
-		kept := make([]string, 0, len(local))
-		for _, l := range local {
-			if l != *allowed {
-				kept = append(kept, l)
-			}
-		}
-		local = kept
-	}
-	for i, raw := range urls {
-		subject := "the active tab"
-		if i > 0 {
-			subject = paneSubject
-		}
-		if why := urlRefusal(raw, local, subject); why != "" {
-			return fmt.Errorf("%w: %s", ErrRefused, why)
-		}
-		if u, _ := url.Parse(raw); u != nil {
-			if host := HostOfURL(u); host != "" && t.resolvesHere(host) {
-				return fmt.Errorf("%w: the host %s of a page this window shows is this computer, where localcode itself is served", ErrRefused, host)
-			}
-		}
-	}
-	return nil
-}
-
-// resolvesHere reports whether a host name resolves to this machine: a
-// name that points at 127.0.0.1 reaches the daemon as surely as
-// "localhost" does. Answers are kept for 30 seconds; a name that does
-// not resolve within the bound is taken as not this machine, since the
-// browser could not reach it either.
-func (t *target) resolvesHere(host string) bool {
-	if _, err := netip.ParseAddr(host); err == nil {
-		return false
-	}
-	if _, ok := browserIP(host); ok {
-		return false
-	}
-	t.dnsMu.Lock()
-	if a, ok := t.dns[host]; ok && time.Since(a.at) < 30*time.Second {
-		t.dnsMu.Unlock()
-		return a.local
-	}
-	t.dnsMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	local := false
-	if err == nil {
-		mine := LocalAddresses()
-		for _, a := range addrs {
-			a = a.Unmap()
-			if localIP(a) {
-				local = true
-			}
-			for _, m := range mine {
-				if a == m {
-					local = true
-				}
-			}
-		}
-	}
-	t.dnsMu.Lock()
-	if t.dns == nil {
-		t.dns = map[string]dnsAnswer{}
-	}
-	t.dns[host] = dnsAnswer{local: local, at: time.Now()}
-	t.dnsMu.Unlock()
-	return local
+	return t.hosts.pagesRefusal(urls, t.b.localNames())
 }
 
 // walk reads the tree under root.

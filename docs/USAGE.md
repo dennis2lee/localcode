@@ -701,7 +701,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `browser_path` | Chrome or Edge in the usual places | The browser program to run instead |
 | `powershell` | `false` | PowerShell terminals on this computer, in the PowerShell panel. Windows only. `/powershell`, Tools tab. See [PowerShell](#powershell). |
 | `rdp` | `false` | Remote desktops through Windows' own Remote Desktop client, in the remote desktop panel. The desktop window on Windows only. `/rdp`, Tools tab. See [Remote desktop](#remote-desktop). |
-| `apps` | `false` | Application windows on this computer that you connect, for the model to read and work in. Windows only. `/apps`, Tools tab. See [Apps on this computer](#apps-on-this-computer). |
+| `apps` | `false` | Application windows on this computer that you connect, for the model to read and work in. Windows and macOS. `/apps`, Tools tab. See [Apps on this computer](#apps-on-this-computer). |
 | `translate` | default agent, English | `{"agent", "target"}`: the agent whose model translates a selection, and the language, one line of at most 40 characters (anything else means English). The agent is not checked at load; an unknown one fails each translation. Tools tab. See [Translate](#translate). |
 | `powershell_path` | `powershell.exe` | The shell the PowerShell panel starts: `powershell.exe` (Windows PowerShell), `pwsh.exe` (PowerShell 7), or a full path to either |
 | `model_invocable` | `false` | Whether the model may run commands at all. On opens nothing by itself: each built-in must be in `model_commands`, and each custom command or skill opts in from its frontmatter. `/model-invocable`, Tools tab. See [/model-invocable](#model-invocable). |
@@ -2767,7 +2767,7 @@ On/off commands, answered by the daemon, so the TUI and the Web UI share them. N
 | `/ssh restore` | `ssh_restore` | on | A restart opens each conversation's SSH connections again |
 | `/powershell` | `powershell` | off | PowerShell terminals for the model, in the PowerShell panel. Windows only; elsewhere it saves and does nothing. Off closes every terminal. See [PowerShell](#powershell). |
 | `/rdp` | `rdp` | off | Remote desktops for the model, in the desktop window on Windows; elsewhere it saves and does nothing. Off closes every connection. See [Remote desktop](#remote-desktop). |
-| `/apps` | `apps` | off | Application windows on this computer that you connect, for the model. Windows only. Off disconnects every app. See [Apps on this computer](#apps-on-this-computer). |
+| `/apps` | `apps` | off | Application windows on this computer that you connect, for the model. Windows and macOS; elsewhere it saves and does nothing. Off disconnects every app. See [Apps on this computer](#apps-on-this-computer). |
 | `/orchestrate` | `orchestrate` | off | The specialist roster, `Task`, `TaskBackground`, `TaskCollect`, the delegation policy and `Orchestrate`. The reply names the agents it can delegate to, or says there are none. See [Orchestration](#orchestration). |
 | `/auto-delegate` | `auto_delegate` (`enabled`) | off | Sends matching prompts to a cheaper agent. The reply names the target, or says no `auto_delegate` block is configured. See [Auto delegation](#auto-delegation). |
 | `/keep-going` | `keep_going` | on | Carry-on nudge for models whose ID contains `muse`. The reply says what it means for this conversation's model. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
@@ -5823,7 +5823,7 @@ The `rdp` tool asks inside the tool, before each action. `rdp_connect` and `rdp_
 
 ### Apps on this computer
 
-Connect a window on this Windows computer (File Explorer, Notepad, a browser, a chat app) to a conversation, and the model reads it and works in it while you keep working beside it. Off until you turn it on. Windows only.
+Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit, a browser, a chat app) to a conversation, and the model reads it and works in it while you keep working beside it. Off until you turn it on. Windows and macOS.
 
 | To | Do |
 |---|---|
@@ -5836,10 +5836,11 @@ Connect a window on this Windows computer (File Explorer, Notepad, a browser, a 
 
 | Condition | Rule |
 |---|---|
-| Where it works | Windows, with localcode listening on this computer only (the default `127.0.0.1`), not running as administrator, on an unlocked desktop. Otherwise the **Apps** section and the settings row say why it is unavailable. |
+| Where it works | Windows and macOS, with localcode listening on this computer only (the default `127.0.0.1`) and the computer unlocked. On Windows, localcode does not run as administrator. On macOS, localcode does not run as root, runs in the session on the screen, and macOS allows it under Accessibility (see [Apps on macOS](#apps-on-macos)). Otherwise the **Apps** section and the settings row say why it is unavailable. |
 | Who connects | Only you, from this computer. Connecting needs a key press or click of yours in the last 3 seconds. The model cannot connect a window. |
-| Windows that cannot be connected | localcode's own windows; terminals and shells (Windows Terminal, console windows, cmd, PowerShell, WSL, Git Bash); the taskbar and the desktop; Task Manager, Registry Editor, Settings, management consoles, the consent and sign-in screens; a program running at a higher level than localcode; a window whose program cannot be identified. The picker shows each with the reason. |
-| Warnings in the picker | A browser: the model reaches every tab of that window, signed in as you, including tabs opened later. File Explorer: it reaches every folder and can open programs, so every action there asks. |
+| Windows that cannot be connected, on Windows | localcode's own windows; terminals and shells (Windows Terminal, console windows, cmd, PowerShell and its ISE, WSL, Git Bash, Alacritty, WezTerm, Hyper, Tabby, Termius, MobaXterm, PuTTY); the taskbar and the desktop; Task Manager, Registry Editor, Settings, Control Panel, System Configuration, management consoles, Process Explorer; 1Password, Bitwarden, KeePassXC and KeePass; Remote Desktop, AnyDesk, TeamViewer and VNC Viewer; VMware Workstation and Player, VirtualBox and Hyper-V's virtual machine windows; the consent and sign-in screens; a program running at a higher level than localcode; a window whose program cannot be identified. The picker shows each with the reason. |
+| Windows that cannot be connected, on macOS | localcode's own windows; terminals (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm and others, also run without their app); Script Editor, Automator, Shortcuts; System Settings, Activity Monitor, Disk Utility, Directory Utility; Keychain Access, Passwords, 1Password, Bitwarden, KeePassXC; Screen Sharing, AnyDesk, VNC Viewer and other remote desktops; Parallels, VMware Fusion, UTM and VirtualBox; the Dock, the menu bar, Control Center, Notification Center, Spotlight, the sign-in screen and password prompts; an app running as another user or as root; a window whose program or app cannot be identified. A hidden app's windows are listed with the reason and can be connected once shown. A window on another Space can be missing from the list: bring it to this Space to connect it. |
+| Warnings in the picker | A browser (on macOS its installed web apps too): the model reaches every tab of that window, signed in as you, including tabs opened later. File Explorer and Finder: they reach every folder and can open programs, so every action there asks. |
 | Limits | 4 windows per conversation, 16 in all. A window belongs to one conversation at a time. |
 | Lifetime | In memory only. A connection ends when the window closes or changes program, when you disconnect it, when the conversation is archived or deleted, when the setting is turned off, and when localcode restarts or updates. |
 
@@ -5848,20 +5849,20 @@ Connect a window on this Windows computer (File Explorer, Notepad, a browser, a 
 | Action | What it does |
 |---|---|
 | `list` | The apps connected to this conversation |
-| `read`, `find`, `text` | The window's controls as a tree through UI Automation (role, name, value, rectangle, what each can do), a search by role and name, the text of a document or a long list |
+| `read`, `find`, `text` | The window's controls as a tree through UI Automation on Windows and the Accessibility API on macOS (role, name, value, rectangle, what each can do), a search by role and name, the text of a document or a long list |
 | `screenshot` | A picture of the window, shown in the conversation and sent to a model that is sent images |
 | `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value` | A control's own action, without the pointer |
 | `click`, `drag`, `scroll`, `type`, `key` | Pointer and keyboard input |
 | `wait` | Up to 10 seconds for the window to change |
 
-**What asks first** (rule key `apps_input`, subject `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`):
+**What asks first** (rule key `apps_input`, subject `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello` on Windows, `TextEdit click` or `Google Chrome type hello` on macOS):
 
 | Action | With no rule |
 |---|---|
 | Reading (`list`, `read`, `find`, `text`, `screenshot`, `wait`) | Nothing, once you connected the window |
 | The first other action in a window | Asks. **Allow for session** covers that window until it is disconnected, and not after a restart. There is no **Always allow**. |
 | `type`, `set_value` | Every time, with the text shown |
-| Any action in File Explorer | Every time |
+| Any action in File Explorer or Finder | Every time |
 
 | Rule | Effect |
 |---|---|
@@ -5891,8 +5892,10 @@ Connect a window on this Windows computer (File Explorer, Notepad, a browser, a 
 
 **What keeps input where it belongs:**
 * Before every click and every piece of text, localcode checks that the window in front is the connected one (its own dialogs and menus included), that the point is inside it, and that it is not a program running at a higher level. Otherwise the action stops with the reason.
-* Refused keys: any Windows-key combination, **Alt+Tab**, **Alt+Esc**, **Ctrl+Esc**, **Ctrl+Shift+Esc**, any **Ctrl+Alt** combination, and **Ctrl+V**, **Shift+Insert** and **Ctrl+Shift+V**, which paste your clipboard (the model types the text instead). In a browser also the developer tools keys: **F12**, **Ctrl+Shift+I**, **Ctrl+Shift+J**, **Ctrl+Shift+C**, **Ctrl+Shift+K**.
-* In a browser, the address of every page the window shows (the active tab, and a split view, a side panel or developer tools beside it) is checked before and after every read and action. The model is refused when any of them is on this computer (localcode's own pages included), is not a web address (`file:`, `javascript:`, the browser's own pages), or matches a `browser` deny rule.
+* Refused keys on Windows: any Windows-key combination, **Alt+Tab**, **Alt+Esc**, **Ctrl+Esc**, **Ctrl+Shift+Esc**, any **Ctrl+Alt** combination, and **Ctrl+V**, **Shift+Insert** and **Ctrl+Shift+V**, which paste your clipboard (the model types the text instead). In a browser also the developer tools keys: **F12**, **Ctrl+Shift+I**, **Ctrl+Shift+J**, **Ctrl+Shift+C**, **Ctrl+Shift+K**.
+* Refused keys on macOS: **Cmd+Tab**, **Cmd+`**, **Cmd+Space**, **Ctrl+Space**, **Cmd+Option+Esc** (Force Quit), **Ctrl+Cmd+Q** (lock), **Cmd+Shift+Q** (log out), **Cmd+Option+H**, **Cmd+Option+D**, **Cmd+F5** (VoiceOver), **Ctrl** with an arrow key (Mission Control and Spaces), **Ctrl+F1**, **Ctrl+F2**, **Ctrl+F3**, **Ctrl+F4**, **Ctrl+F6**, **Ctrl+F7**, **Ctrl+F8** (the keyboard focus keys), **Cmd+Shift+3** to **6** (pictures of the screen), and **Cmd+V**, which pastes your clipboard. In a browser also **F12**, **Cmd+Option+I**, **J**, **C**, **K**, **E**, and **Cmd+Shift+C**, **I**, **J**. Combinations name Command as `cmd` and Option as `option`, such as `cmd+s`.
+* On macOS, input also waits while secure keyboard entry is on (a password field has the keyboard, or an app such as Terminal turned it on).
+* In a browser, the address of every page the window shows (the active tab, and a split view, a side panel or developer tools beside it) is checked before and after every read and action. The model is refused when any of them is on this computer (localcode's own pages included), is not a web address (`file:`, `javascript:`, the browser's own pages), or matches a `browser` deny rule, and when the window has more parts than localcode looks through for its pages (an element with more than 500 children, parts nested more than 16 deep, more than 1500 parts outside the pages). A frame inside a page is not checked on its own.
 * While an app action runs and for 2 seconds after it, localcode refuses every change made through it except the ones that stop or restrict the model: turning apps off, holding or disconnecting an app, stopping a turn or a task, removing tasks, and an ordinary message. A permission answer, a rule or setting change, connecting, releasing a hold, deleting a conversation, a slash command and a `!` line are refused. Answer again a moment later. This keeps the model from approving its own questions through a window it can see.
 * What the model reads from a window comes back between markers it cannot predict, marked as data and not instructions.
 
@@ -5902,11 +5905,30 @@ Connect a window on this Windows computer (File Explorer, Notepad, a browser, a 
 * Pictures are saved under `~/.localcode/snapshots/apps/<session>/`, readable by your account only, removed with the conversation, and swept after `snapshot_max_age_days`.
 * A picture is refused while the window is minimized: localcode never restores a window to take one. Reading works while it is minimized.
 * Element ids (`e12`) last while the element exists. An id whose element is gone answers "element gone; read again".
-* A password field is read without its value.
+* A password field is read without its value. On macOS, `set_value` refuses it (`type` into it instead), and a text field whose kind cannot be read is taken for a password field.
 * Text is typed as characters, whatever the keyboard layout or input method.
+* A drag that stops partway is let go where it reached. When another window now covers that point, it is let go at its start; when both are covered, where it reached.
 * The model is offered the tool only while a client on this computer (the Web UI, the desktop window or the TUI) shows the conversation.
 
 </details>
+
+#### Apps on macOS
+
+macOS asks you to allow two permissions. Accessibility is required. Screen Recording is needed for pictures only.
+
+| Permission | Needed for | How |
+|---|---|---|
+| Accessibility | Everything: the window list, reading and input | Turning apps on asks macOS to show its prompt once. Allow the app the **Apps** section names: the terminal localcode runs in (Terminal for the LocalCode app, whose launcher opens Terminal), or the desktop window's app. System Settings, Privacy & Security, Accessibility. |
+| Screen & System Audio Recording | `screenshot` only | The first picture asks macOS to show its prompt, and is refused. Allow it, then ask again. Reading and acting work without it. |
+
+| Situation | Rule |
+|---|---|
+| An update of localcode | macOS can drop the permission of an app that is not signed. Turn it off and on again in System Settings. |
+| A minimized window | Reading works. Pictures and input are refused: localcode never restores a window. |
+| A hidden app, or a window on another Space or behind a full-screen app | Every call is refused until you show the app or bring the window to this Space. The connection stays. |
+| A browser window | It must show a web page. A window whose page address cannot be read is refused, as is a page on this computer. |
+| Chrome, Edge, Firefox and other browsers but Safari, and Electron apps | They show their pages to the Accessibility API only in accessibility mode, which screen readers turn on. localcode turns it on when it connects, and off when the last connection to that app closes or localcode stops. The app uses more memory while it is on. A mode a screen reader turned on is left on. |
+| Keys | `cmd` is Command and `option` is Option. Text is typed as characters under any input source, Korean included. |
 
 ### Leaving the project
 

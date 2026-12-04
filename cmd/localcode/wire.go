@@ -447,7 +447,8 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 
 	// Apps on this computer: windows the person connects to a
 	// conversation, read and operated through the platform's backend (UI
-	// Automation and Windows' input; elsewhere a backend that is never
+	// Automation and Windows' input on Windows, the Accessibility API and
+	// posted events on macOS; elsewhere a backend that is never
 	// available). Registered unconditionally and hidden per turn, like
 	// the panels above: whether it is offered depends on a setting that
 	// moves, on the backend being able to work now (the desktop can be
@@ -636,6 +637,10 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 		browserManager.Close()
 		// SSH connections end with the daemon that holds them.
 		sshManager.CloseAll("localcode stopped", true)
+		// So do the apps: closing one also turns off what it turned on in
+		// the app (a browser's full Accessibility tree), which outlives
+		// the daemon otherwise.
+		appsManager.CloseAll()
 		if loop.PowerShell != nil {
 			loop.PowerShell.CloseAll("localcode stopped", true)
 		}
