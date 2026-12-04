@@ -5059,7 +5059,7 @@ Above the address bar is the conversation's tab strip. The panel shows the page 
 | Input on the page | Effect |
 |---|---|
 | A click, a drag, the wheel, keys, a paste | Go to the page |
-| **Cmd** (macOS) or **Ctrl** (elsewhere) with **A**, **C**, **X**, **V**, **Z** | Act on the page. Copy and paste use the system clipboard. |
+| **Cmd** (macOS) or **Ctrl** (elsewhere) with **A**, **C**, **X**, **V**, **Z** | Act on the page. **C** and **X** put the selected text on your clipboard (a selection in the page or the selected part of a text box; never a password field), so you can paste it into the prompt box or any other program. **V** types your clipboard's text where the page's focus is. The Edit menu's Copy, Cut and Paste do the same. |
 | The same with **Shift** held | Only **Z** (redo) and **V** (paste) act |
 | **Ctrl** or **Cmd** with plus, minus, **0**, or the wheel | Zooms the window. Not sent to the page. |
 | A link with the wheel, or with **Ctrl** or **Cmd** held | Opens in a tab behind the one shown |

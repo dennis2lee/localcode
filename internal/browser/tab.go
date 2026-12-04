@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"localcode/internal/cdp"
 )
@@ -581,6 +582,54 @@ func (t *Tab) Capture(ctx context.Context, s Shot) (Captured, error) {
 		}
 	}
 	return out, err
+}
+
+// selectionScript is the page's selected text as a copy takes it: the
+// selected part of a focused text box, else the page's own selection,
+// looked for through a focused frame of the same origin and an open
+// shadow root. A password field gives nothing, as a browser's own copy
+// does.
+const selectionScript = `(() => {
+  const pick = (doc) => {
+    let a = doc.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    if (a && (a.tagName === 'IFRAME' || a.tagName === 'FRAME')) {
+      try { const s = pick(a.contentDocument); if (s) return s; } catch (e) {}
+    }
+    if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && String(a.type).toLowerCase() !== 'password'))) {
+      try {
+        if (typeof a.selectionStart === 'number' && a.selectionEnd > a.selectionStart) return a.value.slice(a.selectionStart, a.selectionEnd);
+      } catch (e) {}
+    }
+    const s = doc.getSelection ? doc.getSelection() : null;
+    return s ? String(s) : '';
+  };
+  return pick(document);
+})()`
+
+// maxSelection bounds what one copy carries back to the person's
+// clipboard.
+const maxSelection = 1 << 20
+
+// Selection is the text selected in the page, for the person's copy.
+//
+// The browser runs headless, and a headless browser keeps a clipboard of
+// its own: the copy command a Ctrl+C in the panel sends puts the text
+// there, out of reach of the person's other programs. So the panel asks
+// for the selection and writes it to the person's clipboard itself.
+func (t *Tab) Selection(ctx context.Context) (string, error) {
+	var s string
+	if err := t.eval(ctx, selectionScript, &s); err != nil {
+		return "", err
+	}
+	if len(s) > maxSelection {
+		cut := maxSelection
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut]
+	}
+	return s, nil
 }
 
 // eval runs expression in the page and decodes its value into out.
