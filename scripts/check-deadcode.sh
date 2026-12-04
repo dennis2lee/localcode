@@ -20,13 +20,28 @@
 # The tool is pinned as a tool dependency in go.mod (`go get -tool`), so
 # this runs the same version everywhere and needs no network beyond what
 # building the project already needs.
+#
+# The analysis is always of the macOS build, whatever system runs it. What
+# is reachable depends on the system built for: internal/appctl has a
+# backend on macOS and Windows and a stub everywhere else, so a Linux host
+# reports more functions than a macOS one (53 more at v0.192.0). One
+# allowlist can describe one build, and the gate runs on both. The tool
+# itself is built for the host, because a GOOS set for `go tool` would
+# build it for macOS too.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 allow="scripts/deadcode.allow"
 [ -f "$allow" ] || { echo "check-deadcode: $allow is missing" >&2; exit 1; }
 
-report="$(go tool deadcode -test=false ./cmd/localcode 2>&1)" || {
+bin="$(mktemp -d)"
+trap 'rm -rf "$bin"' EXIT
+GOOS= GOARCH= go build -o "$bin/deadcode" golang.org/x/tools/cmd/deadcode || {
+	echo "check-deadcode: could not build deadcode" >&2
+	exit 1
+}
+
+report="$(GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 "$bin/deadcode" -test=false ./cmd/localcode 2>&1)" || {
 	echo "check-deadcode: deadcode did not run:" >&2
 	printf '%s\n' "$report" >&2
 	exit 1

@@ -71,10 +71,12 @@ Project rules for agents working in this repo.
     which type-checks the test files a build skips (a `*_windows_test.go`
     among them). Windows and Linux are release targets built from this
     machine, so a break in either is a break in the release.
-  * `scripts/check-deadcode.sh` — `go tool deadcode` over `./cmd/localcode`,
-    diffed against `scripts/deadcode.allow`. It fails on a function
-    nothing reaches that is not already known, and on an allowlist entry
-    that is no longer reported. The "written, tested, never called" shape
+  * `scripts/check-deadcode.sh` — `go tool deadcode` over `./cmd/localcode`
+    built for macOS on any host, diffed against `scripts/deadcode.allow`.
+    A Linux build reaches less of `internal/appctl`, so one allowlist
+    holds for one target. It fails on a function nothing reaches that is
+    not already known, and on an allowlist entry that is no longer
+    reported. The "written, tested, never called" shape
     has shipped twice (v0.55.0, v0.57.0); `-test=false` is what makes it
     visible, at the cost of listing the functions only tests call.
   * The Web UI suite (1,333 tests in 115 files, deliberately also run by
