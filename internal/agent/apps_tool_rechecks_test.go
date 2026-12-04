@@ -407,3 +407,39 @@ func TestAnUnreadablePaneIsRefusedAsTheBackendSaid(t *testing.T) {
 		t.Errorf("got %q, want %q", res.Content, want)
 	}
 }
+
+// The app list reads each browser's title as it goes, while the person
+// may end or hold another of them. An app that ended after the list was
+// taken is not read (its window has been let go), and a title read
+// while the person held the app is not given. (Review round 4: the first
+// crashed the daemon on a nil target; the second gave the held window's
+// title.)
+func TestTheAppListReadsTitlesWhileThePersonActs(t *testing.T) {
+	w := newAppsWorld(t)
+	first := appsWin(9, "msedge.exe", "Example - Edge")
+	first.Browser = true
+	second := appsWin(10, "chrome.exe", "News - Chrome")
+	second.Browser = true
+	tg1 := w.connect(t, first)
+	w.connect(t, second)
+	var once sync.Once
+	tg1.Set(func(t *appctltest.Target) {
+		t.Address = "https://example.com/"
+		t.OnCall = func(call string) {
+			if call == "addresses" {
+				once.Do(func() {
+					w.m.End("s1", "a2", "the window closed")
+					w.m.Hold("s1", "a1", true)
+					tg1.Set(func(t *appctltest.Target) { t.W.Title = "Private Mail - Edge" })
+				})
+			}
+		}
+	})
+	res := w.call(t, map[string]any{"action": "list"})
+	if strings.Contains(res.Content, "Private Mail") || strings.Contains(res.Content, "News - Chrome") {
+		t.Errorf("list gives a title read while the person acted: %s", res.Content)
+	}
+	if !strings.Contains(res.Content, "a1") || !strings.Contains(res.Content, "a2") {
+		t.Errorf("%s", res.Content)
+	}
+}

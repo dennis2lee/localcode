@@ -1026,19 +1026,34 @@ func (l *Loop) RemoveAppsSnapshots(sessionID string) {
 // browserTitle is a browser's title as the app list gives it. The title
 // is the page's, so it is read now, between two checks that the model
 // may work in every page the window shows. A title kept from earlier may
-// be a page's it may not, and is never given.
+// be a page's it may not, and is never given. The reading is registered
+// as a read, so a hold or a disconnect meanwhile stops it, and the app is
+// asked after it whether it is still the model's to read.
 func (t AppsTool) browserTitle(ctx context.Context, sessionID string, c appctl.Conn) string {
 	if c.State != appctl.StateConnected {
 		return "(title not given while it is " + c.State + ")"
 	}
-	const withheld = "(title not given: it shows a page the model may not work in)"
-	_, target, err := t.loop.Apps.Get(sessionID, c.ID)
-	if err != nil || t.page(ctx, ctx, sessionID, c, target) != nil {
-		return withheld
+	const notNow = "(title not given)"
+	rctx, done, err := t.loop.Apps.BeginRead(ctx, sessionID, c.ID)
+	if err != nil {
+		return notNow
 	}
-	w, err := target.Info(ctx)
-	if err != nil || t.page(ctx, ctx, sessionID, c, target) != nil {
-		return withheld
+	defer done()
+	// The list was taken before: the app may have ended, and its
+	// window been let go, since.
+	now, target, err := t.loop.Apps.Get(sessionID, c.ID)
+	if err != nil || target == nil || appsUsable(now) != nil {
+		return notNow
+	}
+	if t.page(ctx, rctx, sessionID, c, target) != nil {
+		if rctx.Err() != nil {
+			return notNow
+		}
+		return "(title not given: it shows a page the model may not work in)"
+	}
+	w, err := target.Info(rctx)
+	if err != nil || t.after(ctx, rctx, sessionID, c, target) != nil {
+		return notNow
 	}
 	return fmt.Sprintf("%q", appctl.Printable(w.Title, appctl.TitleMax))
 }

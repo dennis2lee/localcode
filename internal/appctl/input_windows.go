@@ -495,10 +495,13 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 		}
 		if took && quiet && !w.dead.Load() {
 			// Under the lock, which a check between typed chunks may
-			// have let go: taken again at once when it is free.
+			// have let go: taken again when it is free now, without
+			// waiting, or the front is left as it is.
 			if !locked {
-				if u, err := t.lockInput(ctx, w); err == nil {
-					unlock, locked = u, true
+				select {
+				case t.b.inputLock <- struct{}{}:
+					unlock, locked = func() { <-t.b.inputLock }, true
+				default:
 				}
 			}
 			if locked {
