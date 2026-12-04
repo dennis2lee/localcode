@@ -201,28 +201,37 @@ func AvailabilityReason(h HostState) string {
 // localcode's own Web UI is served there, and a model that could drive it
 // could answer its own permission questions.
 func URLRefusal(raw string, local []string) string {
+	return urlRefusal(raw, local, "the active tab")
+}
+
+// paneSubject names, in a refusal, a page a browser window shows beside
+// its active tab, so the refusal does not blame the tab.
+const paneSubject = "a page shown beside the active tab (a split view, a side panel or developer tools)"
+
+// urlRefusal is URLRefusal for the page subject names.
+func urlRefusal(raw string, local []string, subject string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "the address of the active tab could not be read"
+		return "the address of " + subject + " could not be read"
 	}
 	if strings.EqualFold(raw, "about:blank") {
 		return ""
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" {
-		return "the address of the active tab could not be read"
+		return "the address of " + subject + " could not be read"
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "http", "https":
 	default:
-		return "the active tab is not a web page (" + strings.ToLower(u.Scheme) + ":)"
+		return subject + " is not a web page (" + strings.ToLower(u.Scheme) + ":)"
 	}
 	host := HostOfURL(u)
 	if host == "" {
-		return "the address of the active tab has no host"
+		return "the address of " + subject + " has no host"
 	}
 	if IsLocalHost(host, local) {
-		return "the active tab is on this computer (" + host + "), where localcode itself is served"
+		return subject + " is on this computer (" + host + "), where localcode itself is served"
 	}
 	return ""
 }
@@ -231,14 +240,15 @@ func URLRefusal(raw string, local []string) string {
 // or a trailing dot.
 func HostOfURL(u *url.URL) string {
 	h := strings.ToLower(u.Hostname())
-	return strings.TrimSuffix(h, ".")
+	// Every trailing dot: "localhost.." reaches localhost too.
+	return strings.TrimRight(h, ".")
 }
 
 // IsLocalHost reports whether host names this machine: localhost and its
 // subdomains, a loopback or unspecified address in any spelling a browser
 // accepts, or one of local.
 func IsLocalHost(host string, local []string) bool {
-	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	host = strings.TrimRight(strings.ToLower(strings.Trim(host, "[]")), ".")
 	if host == "" {
 		return false
 	}
@@ -249,7 +259,7 @@ func IsLocalHost(host string, local []string) bool {
 		return true
 	}
 	for _, l := range local {
-		l = strings.TrimSuffix(strings.ToLower(strings.Trim(strings.TrimSpace(l), "[]")), ".")
+		l = strings.TrimRight(strings.ToLower(strings.Trim(strings.TrimSpace(l), "[]")), ".")
 		if l == "" {
 			continue
 		}
@@ -423,6 +433,25 @@ func AddressBarURL(v string) string {
 		return "https://" + v
 	}
 	return v
+}
+
+// sameAddress reports whether a page's address and what the address bar
+// shows (read through AddressBarURL) are one page: host and port, path
+// and query alike. The scheme is left aside, since the bar leaves
+// "http://" out and AddressBarURL then puts "https://" in, and so are a
+// trailing slash and the fragment.
+func sameAddress(page, bar string) bool {
+	p, err := url.Parse(strings.TrimSpace(page))
+	if err != nil || p.Host == "" {
+		return false
+	}
+	b, err := url.Parse(strings.TrimSpace(bar))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(p.Host, b.Host) &&
+		strings.TrimSuffix(p.EscapedPath(), "/") == strings.TrimSuffix(b.EscapedPath(), "/") &&
+		p.RawQuery == b.RawQuery
 }
 
 // isSchemeName reports whether s can be a URL scheme: a letter, then

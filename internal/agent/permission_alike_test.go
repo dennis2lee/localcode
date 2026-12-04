@@ -85,6 +85,7 @@ func TestEveryFieldThatIsShownOrGrantedSeparatesTheKey(t *testing.T) {
 		"dir":         func(a *tools.Ask) string { a.Dir = "/x"; return "/w/a.go" },
 		"workspace":   func(a *tools.Ask) string { a.Workspace = "/q"; return "/w/a.go" },
 		"once":        func(a *tools.Ask) string { a.Once = true; return "/w/a.go" },
+		"ephemeral":   func(a *tools.Ask) string { a.Ephemeral = true; return "/w/a.go" },
 	}
 	for name, change := range variants {
 		a := base

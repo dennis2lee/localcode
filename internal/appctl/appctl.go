@@ -168,8 +168,11 @@ type Backend interface {
 type Target interface {
 	// Info is the window as it is now.
 	Info(ctx context.Context) (Window, error)
-	// URL is the active tab's address for a browser; "" otherwise.
-	URL(ctx context.Context) (string, error)
+	// Addresses are the addresses of every page a browser window shows:
+	// the active tab's first, then each one beside it (a split view, a
+	// side panel, docked developer tools). None for a window that is not
+	// a browser. A page whose address cannot be read is an error.
+	Addresses(ctx context.Context) ([]string, error)
 	Read(ctx context.Context, opts ReadOptions) ([]Node, error)
 	Find(ctx context.Context, role, name string) ([]Node, error)
 	Text(ctx context.Context, element string) (string, error)

@@ -1,6 +1,7 @@
 package appctl
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -145,10 +146,43 @@ func TestURLRefusal(t *testing.T) {
 		"http://runner-01:4096/",
 		"http://RUNNER-01.corp.example./",
 		"https:///nohost",
+		// Every trailing dot, as the address check strips them: found
+		// by the second review, where one was stripped here.
+		"http://localhost...:4096/",
+		"http://RUNNER-01..:4096/",
 	}
 	for _, u := range refused {
 		if URLRefusal(u, local) == "" {
 			t.Errorf("%q allowed", u)
+		}
+	}
+}
+
+// Each of the three takes every trailing dot off, on its own: the
+// address check above would pass with one of them taking one.
+func TestEveryTrailingDotIsTakenOff(t *testing.T) {
+	u, _ := url.Parse("http://LocalHost...:4096/")
+	if got := HostOfURL(u); got != "localhost" {
+		t.Errorf("HostOfURL = %q", got)
+	}
+	if !IsLocalHost("localhost...", nil) || !IsLocalHost("127.0.0.1..", nil) {
+		t.Error("a loopback name with dots after it is not this computer")
+	}
+	if !IsLocalHost("runner-01", []string{"RUNNER-01.."}) {
+		t.Error("one of this computer's names, written with dots after it, is not this computer")
+	}
+}
+
+// A page shown beside the active tab is refused as that page: the
+// refusal does not tell the model its active tab is what was refused.
+func TestARefusedPaneIsNamedAsThePane(t *testing.T) {
+	for _, u := range []string{"edge://settings", "http://localhost:4096/", "", "https:///nohost"} {
+		tab, pane := urlRefusal(u, nil, "the active tab"), urlRefusal(u, nil, paneSubject)
+		if tab == "" || pane == "" {
+			t.Fatalf("%q: tab %q, pane %q", u, tab, pane)
+		}
+		if strings.Contains(pane, "the active tab is") || strings.Contains(pane, "of the active tab") || !strings.Contains(pane, "beside the active tab") {
+			t.Errorf("%q: the pane's refusal blames the tab: %s", u, pane)
 		}
 	}
 }
@@ -281,5 +315,36 @@ func TestAStoreFrameKeepsItsApp(t *testing.T) {
 	}
 	if sameApp(40, 7, 41, 7, true) || sameApp(40, 7, 40, 8, true) {
 		t.Error("another app in the frame reads as the same")
+	}
+}
+
+// The page a browser's address bar shows is found among the window's
+// pages by its address, as the bar shows it.
+func TestThePageTheAddressBarShowsIsFound(t *testing.T) {
+	alike := map[string]string{
+		"http://10.1.0.106:47815/chat":   "10.1.0.106:47815/chat",
+		"https://example.com/":           "example.com",
+		"https://Example.com/a?q=1#part": "example.com/a?q=1",
+		"https://example.com/a/":         "https://example.com/a",
+		"http://[2001:db8::1]:8080/x":    "[2001:db8::1]:8080/x",
+		"edge://settings":                "edge://settings",
+		"https://example.com/caf%C3%A9":  "example.com/caf%C3%A9",
+	}
+	for page, bar := range alike {
+		if !sameAddress(page, AddressBarURL(bar)) {
+			t.Errorf("%q is not the page the bar shows as %q", page, bar)
+		}
+	}
+	unlike := map[string]string{
+		"devtools://devtools/bundled/devtools_app.html": "10.1.0.106:47815/chat",
+		"http://10.1.0.106:47815/other":                 "10.1.0.106:47815/chat",
+		"http://10.1.0.106:47816/chat":                  "10.1.0.106:47815/chat",
+		"https://example.com/a?q=2":                     "example.com/a?q=1",
+		"":                                              "example.com",
+	}
+	for page, bar := range unlike {
+		if sameAddress(page, AddressBarURL(bar)) {
+			t.Errorf("%q is taken for the page the bar shows as %q", page, bar)
+		}
 	}
 }

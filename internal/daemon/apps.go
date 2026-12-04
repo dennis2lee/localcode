@@ -439,9 +439,9 @@ func appsSettledRoute(r *http.Request) bool {
 //   - DELETE .../apps/{app}: a disconnect.
 //   - POST .../cancel and POST /api/tasks/{task}/cancel: stopping a turn
 //     or a task; DELETE .../tasks and .../tasks/{task}: removing tasks,
-//     running ones included; DELETE /api/sessions/{id}: deleting one
-//     conversation, which disconnects its apps. Deleting every
-//     conversation is not: it stops nothing more than these do.
+//     running ones included. Deleting a conversation is not: the one
+//     whose app action runs has a turn in progress and is refused
+//     anyway, so it stops nothing, and any other is destroyed.
 //   - POST .../messages: an ordinary message. A command or a "!" line is
 //     refused then by the loop (appsSettlingRefusal).
 //   - PUT /api/window/state and the panels' size posts: the page writes
@@ -462,8 +462,7 @@ func appsOpenRoute(method, p string) bool {
 	switch method {
 	case http.MethodDelete:
 		switch {
-		case len(rest) == 0,
-			len(rest) == 1 && rest[0] == "tasks",
+		case len(rest) == 1 && rest[0] == "tasks",
 			len(rest) == 2 && rest[0] == "tasks",
 			len(rest) == 2 && rest[0] == "apps":
 			return true

@@ -140,9 +140,12 @@ type Target struct {
 	// Address is the active tab's address a browser reports; URLErr an
 	// error in its place. URLs, when not empty, are answered first, one
 	// per call, before Address: a page that moves between two checks.
+	// Panes are the addresses of the pages shown beside the active tab
+	// (a split view, a side panel), reported after it.
 	Address string
 	URLs    []string
 	URLErr  error
+	Panes   []string
 	// Nodes is what Read and Find answer; TextOut what Text answers.
 	Nodes   []appctl.Node
 	TextOut string
@@ -164,7 +167,7 @@ type Target struct {
 	// ActErr, when set, is what every action answers, while reads and
 	// Info still work: a refusal the backend makes at input time.
 	ActErr error
-	// Calls records every call, as "info", "url", "read", "find Button
+	// Calls records every call, as "info", "addresses", "read", "find Button
 	// OK", "text e1", "screenshot", "act invoke e1 ", "pointer click
 	// e1 0,0 front", "type text hello front", "type combo ctrl+s
 	// front", "wait 1s".
@@ -238,25 +241,25 @@ func (t *Target) Info(context.Context) (appctl.Window, error) {
 	return t.Info0(), nil
 }
 
-func (t *Target) URL(context.Context) (string, error) {
-	t.record("url")
+func (t *Target) Addresses(context.Context) ([]string, error) {
+	t.record("addresses")
 	if err := t.err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.URLErr != nil {
-		return "", t.URLErr
+		return nil, t.URLErr
 	}
 	if !t.W.Browser {
-		return "", nil
+		return nil, nil
 	}
+	active := t.Address
 	if len(t.URLs) > 0 {
-		next := t.URLs[0]
+		active = t.URLs[0]
 		t.URLs = t.URLs[1:]
-		return next, nil
 	}
-	return t.Address, nil
+	return append([]string{active}, t.Panes...), nil
 }
 
 func (t *Target) Read(ctx context.Context, opts appctl.ReadOptions) ([]appctl.Node, error) {

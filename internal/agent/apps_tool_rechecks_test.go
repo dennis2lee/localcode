@@ -256,3 +256,124 @@ func TestABackendRefusalReachesTheModelUnchanged(t *testing.T) {
 		t.Errorf("got %q, want %q", res.Content, want)
 	}
 }
+
+// Found by the second review.
+
+// Every page a browser window shows is checked, not only the largest: a
+// split view, a side panel or docked developer tools beside an allowed
+// tab is on the screen, in a picture and under a click too.
+func TestAPageBesideTheActiveTabIsChecked(t *testing.T) {
+	w := newAppsWorld(t)
+	win := appsWin(9, "msedge.exe", "Example - Edge")
+	win.Browser = true
+	tg := w.connect(t, win)
+	w.loop.Config.AddPermissionRuleRuntime(BrowserToolName, config.PermissionRule{Match: "*bank.example*", Decision: config.DecisionDeny})
+	for _, pane := range []string{"https://bank.example/accounts", "http://127.0.0.1:4096/", "edge://settings/passwords"} {
+		tg.Set(func(t *appctltest.Target) {
+			t.Address = "https://example.com/"
+			t.Panes = []string{pane}
+			t.Calls = nil
+		})
+		for _, in := range []map[string]any{{"action": "read"}, {"action": "screenshot"}, {"action": "click", "x": 5, "y": 5}} {
+			res := w.call(t, in)
+			if !res.Refused || !strings.Contains(res.Content, "beside its active tab") || strings.Contains(res.Content, "the browser's active tab") {
+				t.Errorf("%s beside the tab, %v: %+v", pane, in["action"], res)
+			}
+		}
+		if got := tg.Did("read"); len(got) != 0 {
+			t.Errorf("%s beside the tab: read %v", pane, got)
+		}
+		if got := tg.Did("screenshot"); len(got) != 0 {
+			t.Errorf("%s beside the tab: pictured %v", pane, got)
+		}
+		if got := tg.Did("pointer"); len(got) != 0 {
+			t.Errorf("%s beside the tab: clicked %v", pane, got)
+		}
+	}
+	tg.Set(func(t *appctltest.Target) { t.Panes = []string{"https://example.org/"} })
+	if res := w.call(t, map[string]any{"action": "read"}); res.IsError {
+		t.Errorf("an allowed page beside an allowed tab: %+v", res)
+	}
+}
+
+// The person holding or disconnecting a browser while its pages are
+// checked for a read stops the read as theirs, not as the turn
+// cancelled and not as an address that could not be read.
+func TestAPageCheckThePersonStopsIsTheirs(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		stop func(w *appsWorld)
+		err  error
+		want string
+	}{
+		{"hold", func(w *appsWorld) { w.m.Hold("s1", "a1", true) }, context.Canceled, "stopped: the user held or disconnected a1"},
+		{"disconnect", func(w *appsWorld) { w.m.Disconnect("s1", "a1") }, fmt.Errorf("%w: the app is no longer connected", appctl.ErrGone), "a1 (msedge.exe) ended"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newAppsWorld(t)
+			win := appsWin(10, "msedge.exe", "Example - Edge")
+			win.Browser = true
+			tg := w.connect(t, win)
+			var once sync.Once
+			tg.Set(func(t *appctltest.Target) {
+				t.OnCall = func(call string) {
+					if call == "addresses" {
+						once.Do(func() { c.stop(w) })
+					}
+				}
+				// What the backend answers a call its context or its
+				// connection ended under.
+				t.URLErr = c.err
+			})
+			res := w.call(t, map[string]any{"action": "read"})
+			if res.Content == tools.CancelledResult().Content || !strings.Contains(res.Content, c.want) {
+				t.Errorf("got %+v, want %q", res, c.want)
+			}
+			if len(tg.Did("read")) != 0 {
+				t.Error("read after the person stopped it")
+			}
+		})
+	}
+}
+
+// A focus brings the window forward, so it waits for the person to leave
+// the keyboard and mouse alone, as a click does: the person has just
+// clicked Allow.
+func TestAFocusWaitsForThePersonsQuiet(t *testing.T) {
+	w := newAppsWorld(t)
+	tg := w.connect(t, notepadWin(12))
+	appsFrontWait = time.Second
+	// 2.9 seconds since the person's last input on the manager's clock,
+	// which stands still: frontQuiet waits out its whole second.
+	w.back.Touch(w.clk.now().Add(-appsFrontQuiet + 100*time.Millisecond))
+	start := time.Now()
+	res := w.call(t, map[string]any{"action": "focus", "element": "e1"})
+	if res.IsError {
+		t.Fatalf("%+v", res)
+	}
+	if d := time.Since(start); d < 500*time.Millisecond {
+		t.Errorf("the focus went %v after the person's input, without waiting for quiet", d)
+	}
+	if len(tg.Did("act focus")) != 1 {
+		t.Errorf("%v", tg.Calls)
+	}
+}
+
+// An app list gives a browser's title only when the model may work in
+// the pages it shows: the title is the page's.
+func TestARefusedPagesTitleIsNotListed(t *testing.T) {
+	w := newAppsWorld(t)
+	win := appsWin(9, "msedge.exe", "Salary statement - Bank - Edge")
+	win.Browser = true
+	tg := w.connect(t, win)
+	w.loop.Config.AddPermissionRuleRuntime(BrowserToolName, config.PermissionRule{Match: "*bank.example*", Decision: config.DecisionDeny})
+	tg.Set(func(t *appctltest.Target) { t.Address = "https://bank.example/statement" })
+	res := w.call(t, map[string]any{"action": "list"})
+	if strings.Contains(res.Content, "Salary") || !strings.Contains(res.Content, "may not work in") {
+		t.Errorf("list gives a refused page's title: %s", res.Content)
+	}
+	tg.Set(func(t *appctltest.Target) { t.Address = "https://example.com/" })
+	if res := w.call(t, map[string]any{"action": "list"}); !strings.Contains(res.Content, "Salary statement") {
+		t.Errorf("list leaves out an allowed page's title: %s", res.Content)
+	}
+}

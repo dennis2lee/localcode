@@ -4,7 +4,8 @@
   composer that sends on Enter (as chat apps do, so a line break typed
   as Enter would send early), a Send button, the list of sent messages,
   a checkbox and a select. Every send and toggle is posted to the test's
-  server, which records it.
+  server, which records it. Last, a button 100 unnamed groups down, more
+  steps below the page than a read counts as depth.
 -->
 <html lang="en">
 <head>
@@ -32,6 +33,7 @@
     <option>High</option>
   </select>
 </p>
+<div id="deep-host"></div>
 <script>
   const composer = document.getElementById('composer');
   const list = document.getElementById('messages');
@@ -57,6 +59,20 @@
   document.getElementById('urgent').addEventListener('change', (e) => {
     post('/toggle', e.target.checked ? 'on' : 'off');
   });
+  (function () {
+    let host = document.getElementById('deep-host');
+    for (let i = 0; i < 100; i++) {
+      const g = document.createElement('div');
+      g.setAttribute('role', 'group');
+      host.appendChild(g);
+      host = g;
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'Deep';
+    b.addEventListener('click', () => post('/toggle', 'deep'));
+    host.appendChild(b);
+  })();
 </script>
 </body>
 </html>

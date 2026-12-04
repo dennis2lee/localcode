@@ -141,7 +141,9 @@ func (t *target) do(ctx context.Context, fn func(s *uiaState, w *worker) error) 
 			return err
 		}
 		s.timeouts = 0
+		s.ctx = ctx
 		err = fn(s, w)
+		s.ctx = nil
 		if err == nil && s.timeouts > 0 {
 			// The walk stopped short because the app stopped
 			// answering; what it read is not the window.
@@ -173,6 +175,11 @@ func callTarget[T any](t *target, ctx context.Context, fn func(s *uiaState, w *w
 	default:
 	}
 	return v, err
+}
+
+// halted is stopped for the call s is running.
+func (t *target) halted(s *uiaState, w *worker) error {
+	return t.stopped(s.callCtx(), w)
 }
 
 // stopped reports whether a call in flight should end now: the
@@ -272,21 +279,43 @@ func (t *target) Info(ctx context.Context) (Window, error) {
 	return t.b.window(f), nil
 }
 
-func (t *target) URL(ctx context.Context) (string, error) {
+func (t *target) Addresses(ctx context.Context) ([]string, error) {
 	if !t.browser {
-		return "", nil
+		return nil, nil
 	}
-	return callTarget(t, ctx, func(s *uiaState, w *worker) (string, error) {
-		return t.readURL(s, w)
+	return callTarget(t, ctx, func(s *uiaState, w *worker) ([]string, error) {
+		return t.pageURLs(s, w)
 	})
 }
 
 // docSet is what a search of a browser window found: every document on
-// screen that is not inside another, the largest first (the page a read
-// starts at), and the address bar when the search passed one.
+// screen that is not inside another, the active tab's first (the page a
+// read starts at), and the address bar when the search passed one.
 type docSet struct {
 	docs    []uintptr
 	omnibox uintptr
+}
+
+// activeFirst puts the active tab's document first: the one whose address
+// is the address bar's. Documents come largest first, and the largest is
+// not always the tab: developer tools docked beside a page can be larger
+// than it. With no address bar to read, or none alike, the largest stays
+// first.
+func (d *docSet) activeFirst() {
+	if len(d.docs) < 2 {
+		return
+	}
+	bar := omniboxURL(d.omnibox)
+	if bar == "" {
+		return
+	}
+	for i, doc := range d.docs {
+		if v, err := currentString(doc, propValueValue); err == nil && sameAddress(v, bar) {
+			copy(d.docs[1:i+1], d.docs[:i])
+			d.docs[0] = doc
+			return
+		}
+	}
 }
 
 func (d *docSet) main() uintptr {
@@ -339,10 +368,16 @@ func (t *target) findDocuments(s *uiaState, w *worker) (docSet, error) {
 	deadline := time.Now().Add(wait)
 	for {
 		ds, err := t.searchDocuments(s, w)
-		if err != nil || (ds.main() != 0 && s.firstChildExists(ds.main())) || time.Now().After(deadline) || t.closed.Load() {
+		if err != nil || (ds.main() != 0 && s.firstChildExists(ds.main())) || time.Now().After(deadline) {
+			if err == nil {
+				ds.activeFirst()
+			}
 			return ds, err
 		}
 		ds.release()
+		if err := t.halted(s, w); err != nil {
+			return docSet{}, err
+		}
 		w.alive()
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -378,7 +413,7 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 			release(it.el)
 		}
 	}()
-	for visits := 0; len(queue) > 0 && visits < 1500 && !t.closed.Load(); visits++ {
+	for visits := 0; len(queue) > 0 && visits < 1500 && t.halted(s, w) == nil; visits++ {
 		it := queue[0]
 		queue = queue[1:]
 		w.alive()
@@ -413,26 +448,13 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 	for _, d := range docs {
 		ds.docs = append(ds.docs, d.el)
 	}
+	// A search cut short found only some of the documents: none is
+	// given, since a check over some of them is no check.
+	if err := t.halted(s, w); err != nil {
+		ds.release()
+		return docSet{}, err
+	}
 	return ds, nil
-}
-
-// readURL is the active tab's address: the main document's value, which
-// is its URL in Chromium and Firefox; else what the address bar shows.
-func (t *target) readURL(s *uiaState, w *worker) (string, error) {
-	ds, err := t.findDocuments(s, w)
-	if err != nil {
-		return "", err
-	}
-	defer ds.release()
-	if main := ds.main(); main != 0 {
-		if v, err := currentString(main, propValueValue); err == nil && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v), nil
-		}
-	}
-	if v := omniboxURL(ds.omnibox); v != "" {
-		return v, nil
-	}
-	return "", fmt.Errorf("%w: the address of the active tab could not be read", ErrRefused)
 }
 
 // omniboxURL is the address bar's address, as an address to check.
@@ -501,11 +523,12 @@ func (t *target) checkURL(s *uiaState, w *worker) error {
 		}
 		local = kept
 	}
-	for _, raw := range urls {
-		if why := URLRefusal(raw, local); why != "" {
-			if len(urls) > 1 {
-				why = "of the pages this window shows, " + why
-			}
+	for i, raw := range urls {
+		subject := "the active tab"
+		if i > 0 {
+			subject = paneSubject
+		}
+		if why := urlRefusal(raw, local, subject); why != "" {
 			return fmt.Errorf("%w: %s", ErrRefused, why)
 		}
 		if u, _ := url.Parse(raw); u != nil {
@@ -584,7 +607,7 @@ func (k *walk) visit(el uintptr, depth int, parentName string) {
 	k.w.alive()
 	k.visits++
 	if k.stopped || k.visits > k.budget || depth > maxDepth || len(k.nodes) >= k.max || k.text > readTextBudget ||
-		k.t.closed.Load() || k.w.dead.Load() {
+		k.t.halted(k.s, k.w) != nil {
 		k.stopped = true
 		release(el)
 		return
@@ -688,7 +711,7 @@ func (t *target) startAt(s *uiaState, w *worker, id string) (uintptr, error) {
 	if strings.TrimSpace(id) == "" {
 		return t.readRoot(s, w, s.full)
 	}
-	el, _, err := t.resolve(s, id, s.full)
+	el, _, err := t.resolve(s, w, id, s.full)
 	return el, err
 }
 
@@ -698,7 +721,7 @@ func (t *target) startAt(s *uiaState, w *worker, id string) (uintptr, error) {
 // an element can leave the window it was read in (a browser tab dragged
 // out into a window of its own keeps its elements), and an id must never
 // reach a window that was not connected.
-func (t *target) resolve(s *uiaState, id string, cache uintptr) (uintptr, props, error) {
+func (t *target) resolve(s *uiaState, w *worker, id string, cache uintptr) (uintptr, props, error) {
 	id = strings.TrimSpace(id)
 	e := s.ids.get(id)
 	if e == nil {
@@ -714,7 +737,14 @@ func (t *target) resolve(s *uiaState, id string, cache uintptr) (uintptr, props,
 		release(u)
 		return 0, props{}, fmt.Errorf("%w (%s is now %s %q, was %s %q)", ErrStale, id, RoleName(p.ct), p.name, RoleName(e.ct), e.name)
 	}
-	if !t.inWindow(s, u) {
+	in, err := t.inWindow(s, w, u)
+	if err != nil {
+		// The walk up did not finish: the app stopped answering, or the
+		// call was stopped. The element may well be in the window.
+		release(u)
+		return 0, props{}, err
+	}
+	if !in {
 		release(u)
 		s.ids.forget(id)
 		return 0, props{}, fmt.Errorf("%w (%s is no longer in this window)", ErrStale, id)
@@ -722,25 +752,39 @@ func (t *target) resolve(s *uiaState, id string, cache uintptr) (uintptr, props,
 	return u, p, nil
 }
 
+// maxParentHops bounds inWindow's walk up. A read collapses chains of
+// unnamed single-child wrappers without counting them as depth, and a
+// read under an element starts its depth again, so an element a read
+// gave can be far more than maxDepth steps below a window handle.
+const maxParentHops = 512
+
 // inWindow reports whether el is part of the connected window: the
 // nearest window handle at or above it is the window's, one of its own
-// windows (a dialog, a popup), or a menu its process opened.
-func (t *target) inWindow(s *uiaState, el uintptr) bool {
+// windows (a dialog, a popup), or a menu its process opened. An error is
+// a walk that did not finish.
+func (t *target) inWindow(s *uiaState, w *worker, el uintptr) (bool, error) {
 	cur := el
 	addRef(cur)
 	defer func() { release(cur) }()
-	for i := 0; i < maxDepth; i++ {
+	for i := 0; i < maxParentHops; i++ {
 		if h := cachedHandle(cur); h != 0 {
-			return t.owns(h)
+			return t.owns(h), nil
+		}
+		w.alive()
+		if err := t.halted(s, w); err != nil {
+			return false, err
 		}
 		p := s.parent(cur, s.small)
 		if p == 0 {
-			return false
+			if s.timeouts > 0 {
+				return false, fmt.Errorf("%w: %s stopped answering", ErrNotResponding, t.exe)
+			}
+			return false, nil
 		}
 		release(cur)
 		cur = p
 	}
-	return false
+	return false, nil
 }
 
 func (t *target) Find(ctx context.Context, role, name string) ([]Node, error) {
@@ -783,7 +827,7 @@ func (t *target) Text(ctx context.Context, element string) (string, error) {
 		if err := t.checkURL(s, w); err != nil {
 			return "", err
 		}
-		el, p, err := t.resolve(s, element, s.full)
+		el, p, err := t.resolve(s, w, element, s.full)
 		if err != nil {
 			return "", err
 		}
@@ -875,7 +919,7 @@ func (t *target) Act(ctx context.Context, action, element, value string) (Change
 		if err := t.checkURL(s, w); err != nil {
 			return Change{}, err
 		}
-		el, p, err := t.resolve(s, element, s.full)
+		el, p, err := t.resolve(s, w, element, s.full)
 		if err != nil {
 			return Change{}, err
 		}
@@ -987,6 +1031,12 @@ func (t *target) checkURLAfter(s *uiaState, w *worker) error {
 		return nil
 	}
 	if err := t.checkURL(s, w); err != nil {
+		if stop := t.halted(s, w); stop != nil {
+			// The call was stopped (a hold, a disconnect) once the action
+			// was done: nothing after it is read, and the model is told it
+			// was done, so it is not done again.
+			return fmt.Errorf("%w: the action was done, and then stopped (%v)", ErrRefused, stop)
+		}
 		return fmt.Errorf("after the action: %w", err)
 	}
 	return nil

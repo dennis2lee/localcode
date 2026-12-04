@@ -197,7 +197,7 @@ func (t *target) Pointer(ctx context.Context, p Pointer, front bool) (Change, er
 		}
 	}
 	return t.inject(ctx, front, func(s *uiaState, w *worker, f Frame) ([]chunk, error) {
-		at, err := t.pointAt(s, f, p.Element, p.X, p.Y)
+		at, err := t.pointAt(s, w, f, p.Element, p.X, p.Y)
 		if err != nil {
 			return nil, err
 		}
@@ -268,7 +268,7 @@ func (t *target) coordsCurrent(now Frame) error {
 
 // pointAt is the screen point an action lands on: an element's centre as
 // it is now, or a point of the last picture.
-func (t *target) pointAt(s *uiaState, f Frame, element string, x, y int) (point, error) {
+func (t *target) pointAt(s *uiaState, w *worker, f Frame, element string, x, y int) (point, error) {
 	if strings.TrimSpace(element) == "" {
 		if err := t.coordsCurrent(f); err != nil {
 			return point{}, err
@@ -280,7 +280,7 @@ func (t *target) pointAt(s *uiaState, f Frame, element string, x, y int) (point,
 		}
 		return point{int32(sx), int32(sy)}, nil
 	}
-	el, _, err := t.resolve(s, element, s.small)
+	el, _, err := t.resolve(s, w, element, s.small)
 	if err != nil {
 		return point{}, err
 	}
@@ -313,7 +313,7 @@ func (t *target) scrollPattern(ctx context.Context, element string, dx, dy int32
 		if err := t.checkURL(s, w); err != nil {
 			return result{}, err
 		}
-		el, _, err := t.resolve(s, element, s.small)
+		el, _, err := t.resolve(s, w, element, s.small)
 		if err != nil {
 			return result{}, err
 		}
@@ -374,17 +374,19 @@ func (t *target) lockInput(ctx context.Context, w *worker) (func(), error) {
 // taken if allowed and needed, each chunk checked and sent, and the
 // change reported. A job the watchdog gives up on sends nothing more:
 // every chunk checks first that its worker is still the connection's.
+//
+// The daemon-wide input lock is held only over Win32 calls that cannot
+// hang on the app's UI Automation provider (taking the front, the
+// checks before each chunk, SendInput, putting the pointer and the front
+// back). Every UI Automation call (the address check, the plan, the
+// fingerprints) runs outside it: a worker the watchdog gives up on in
+// one of those holds nothing, and input to every other app goes on.
 func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, w *worker, f Frame) ([]chunk, error)) (Change, error) {
 	var sent, total atomic.Int32
 	ch, err := callTarget(t, ctx, func(s *uiaState, w *worker) (Change, error) {
 		if !w.dpiAware {
 			return Change{}, errNotDPIAware
 		}
-		unlock, err := t.lockInput(ctx, w)
-		if err != nil {
-			return Change{}, err
-		}
-		defer unlock()
 		if err := t.personWorking(); err != nil {
 			return Change{}, err
 		}
@@ -400,6 +402,23 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 		}
 		total.Store(int32(len(chunks)))
 		before := t.fingerprint(ctx, s, w)
+		unlock, err := t.lockInput(ctx, w)
+		if err != nil {
+			return Change{}, err
+		}
+		locked := true
+		unlockOnce := func() {
+			if locked {
+				locked = false
+				unlock()
+			}
+		}
+		defer unlockOnce()
+		// The plan and the fingerprint can outlast the watchdog: a job
+		// given up on meanwhile does not take the front.
+		if err := t.stopped(ctx, w); err != nil {
+			return Change{}, err
+		}
 		start := time.Now()
 		prev, took, err := t.ensureFront(front)
 		if err != nil {
@@ -443,10 +462,17 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 				letGo = c.letGo
 				time.Sleep(chunkPause)
 				// A page that moved mid-typing stops the rest of the text.
+				// The check reads the window, so it runs without the lock,
+				// which is taken again before the next chunk.
 				if t.browser && c.keys && i < len(chunks)-1 {
+					unlockOnce()
 					if err := t.checkURL(s, w); err != nil {
 						return err
 					}
+					if unlock, err = t.lockInput(ctx, w); err != nil {
+						return err
+					}
+					locked = true
 				}
 			}
 			letGo = nil
@@ -464,6 +490,7 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 		if took && quiet && !w.dead.Load() {
 			t.restoreFront(prev)
 		}
+		unlockOnce()
 		if runErr != nil {
 			if n := sent.Load(); n > 0 {
 				return Change{}, fmt.Errorf("after %d of %d steps: %w", n, len(chunks), runErr)
@@ -559,6 +586,11 @@ func (t *target) beforeChunk(ctx context.Context, w *worker, c chunk, start time
 				return fmt.Errorf("%w: a mouse button, or a Shift, Ctrl, Alt or Windows key, is held down", ErrBusy)
 			}
 		}
+	}
+	// The responding check above waits up to a second: a job given up
+	// on meanwhile does not move the pointer either.
+	if err := t.stopped(ctx, w); err != nil {
+		return fmt.Errorf("stopped: %w", err)
 	}
 	return nil
 }

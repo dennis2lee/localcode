@@ -232,27 +232,37 @@ type AddressCheck struct {
 // page is one of those and approving its own questions there is what the
 // model must not reach; and a page a browser deny rule names.
 func (c AddressCheck) Refusal(raw string) string {
+	return c.refusal(raw, "the browser's active tab")
+}
+
+// PaneRefusal is Refusal for a page the browser shows beside its active
+// tab, named as that page rather than as the tab.
+func (c AddressCheck) PaneRefusal(raw string) string {
+	return c.refusal(raw, "a page the browser shows beside its active tab (a split view, a side panel or developer tools)")
+}
+
+func (c AddressCheck) refusal(raw, subject string) string {
 	addr := strings.TrimSpace(raw)
 	if addr == "" {
-		return "the address of the browser's active tab could not be read"
+		return "the address of " + subject + " could not be read"
 	}
 	if strings.EqualFold(addr, "about:blank") {
 		return ""
 	}
 	u, elided, err := parseAddress(addr)
 	if err != nil {
-		return fmt.Sprintf("the address of the browser's active tab is not one the model may work in: %v", err)
+		return fmt.Sprintf("the address of %s is not one the model may work in: %v", subject, err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Sprintf("the browser's active tab is a %s: page; the model works only in http and https pages", u.Scheme)
+		return fmt.Sprintf("%s is a %s: page; the model works only in http and https pages", subject, u.Scheme)
 	}
 	// Every trailing dot: "localhost.." reaches localhost too.
 	host := strings.TrimRight(strings.ToLower(u.Hostname()), ".")
 	if host == "" {
-		return "the browser's active tab has no host"
+		return subject + " has no host"
 	}
 	if c.local(host) {
-		return fmt.Sprintf("the browser's active tab is a page on this computer (%s), which can be localcode's own", host)
+		return fmt.Sprintf("%s is a page on this computer (%s), which can be localcode's own", subject, host)
 	}
 	if c.Denied != nil {
 		// As shown and as written out again, and with the scheme the
@@ -266,7 +276,7 @@ func (c AddressCheck) Refusal(raw string) string {
 		}
 		for _, a := range seen {
 			if c.Denied(a) {
-				return fmt.Sprintf("a permission rule for %q denies %s", "browser", a)
+				return fmt.Sprintf("%s is %s, which a permission rule for %q denies", subject, a, "browser")
 			}
 		}
 	}

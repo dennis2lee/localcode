@@ -255,8 +255,9 @@ type appsCall struct {
 	done string
 	// everyTime: asked every time, whatever was answered before.
 	everyTime bool
-	// input: the action injects pointer or keyboard input, which needs
-	// the window in front.
+	// input: the action needs the window in front, and waits first for
+	// the person to leave the keyboard and mouse alone: pointer or
+	// keyboard input, and a focus, which brings the window forward.
 	input bool
 	act   func(ctx context.Context, t appctl.Target) (appctl.Change, error)
 }
@@ -279,7 +280,7 @@ func (t AppsTool) Execute(ctx context.Context, input json.RawMessage) tools.Resu
 	m := t.loop.Apps
 	switch in.Action {
 	case "list":
-		return t.list(sessionID)
+		return t.list(ctx, sessionID)
 	case "connect", "hold", "release", "disconnect":
 		return appsRefused("only the user connects, holds, releases and disconnects apps. %s", appsConnectHow)
 	}
@@ -397,6 +398,7 @@ func (t AppsTool) prepare(c appctl.Conn, in appsInput, element string) (appsCall
 		return appsCall{
 			describe: fmt.Sprintf("%s element %s", action, element),
 			done:     fmt.Sprintf("%s: %s", appsPast(action), element),
+			input:    action == "focus",
 			act: func(ctx context.Context, tg appctl.Target) (appctl.Change, error) {
 				return tg.Act(ctx, action, element, "")
 			},
@@ -608,7 +610,7 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 	if m.Working(c.Handle) {
 		return appsRefused("the user is working in %s (%s); try again in a few seconds", c.ID, c.Exe)
 	}
-	if r := t.page(ctx, sessionID, c, target); r != nil {
+	if r := t.page(ctx, ctx, sessionID, c, target); r != nil {
 		return *r
 	}
 	if ok, why := t.permit(ctx, c, call, subject); !ok {
@@ -622,7 +624,7 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 	if r := t.recheck(ctx, sessionID, c, subject); r != nil {
 		return *r
 	}
-	if r := t.page(ctx, sessionID, c, target); r != nil {
+	if r := t.page(ctx, ctx, sessionID, c, target); r != nil {
 		return *r
 	}
 	if call.input {
@@ -640,7 +642,7 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		done()
 		return *r
 	}
-	if r := t.page(ctx, sessionID, c, target); r != nil {
+	if r := t.page(ctx, actx, sessionID, c, target); r != nil {
 		done()
 		return *r
 	}
@@ -652,7 +654,7 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 	}
 	// A page that moved to an address the model may not work in ends the
 	// action there, with why.
-	if r := t.page(ctx, sessionID, c, target); r != nil {
+	if r := t.page(ctx, ctx, sessionID, c, target); r != nil {
 		r.Content = call.done + ", and then: " + r.Content
 		return *r
 	}
@@ -723,20 +725,28 @@ func (t AppsTool) frontQuiet(ctx context.Context) {
 	}
 }
 
-// page is the refusal for a browser whose active tab the model may not
-// work in, or nil: asked before every read and action in a browser, and
-// again after.
-func (t AppsTool) page(ctx context.Context, sessionID string, c appctl.Conn, target appctl.Target) *tools.Result {
+// page is the refusal for a browser one of whose shown pages the model
+// may not work in, or nil: asked before every read and action in a
+// browser, and again after. Every page the window shows is checked (the
+// active tab, and a split view, a side panel or developer tools beside
+// it), since each is on the screen, in a picture and under a click. The
+// window is reached with octx, the read's or the action's own context,
+// which a hold or a disconnect ends; ctx is the turn's, so a page check
+// the person stopped is not told as the turn cancelled.
+func (t AppsTool) page(ctx, octx context.Context, sessionID string, c appctl.Conn, target appctl.Target) *tools.Result {
 	if !c.Browser {
 		return nil
 	}
-	addr, err := target.URL(ctx)
-	if errors.Is(err, appctl.ErrGone) {
-		r := t.failed(ctx, sessionID, c, err)
-		return &r
-	}
+	addrs, err := target.Addresses(octx)
 	if err != nil {
-		addr = ""
+		if octx.Err() != nil && ctx.Err() == nil && !errors.Is(err, appctl.ErrGone) {
+			err = octx.Err()
+		}
+		if errors.Is(err, appctl.ErrGone) || errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			r := t.failed(ctx, sessionID, c, err)
+			return &r
+		}
+		addrs = nil
 	}
 	check := appctl.AddressCheck{
 		ListenHost: t.loop.Apps.ListenHost(),
@@ -745,9 +755,19 @@ func (t AppsTool) page(ctx context.Context, sessionID string, c appctl.Conn, tar
 			return t.loop.Config != nil && t.loop.Config.DeniedAnywhere(BrowserToolName, u)
 		},
 	}
-	if why := check.Refusal(addr); why != "" {
-		r := appsRefused("%s (%s): %s", c.ID, c.Exe, why)
-		return &r
+	if len(addrs) == 0 {
+		// Unreadable: the check refuses an empty address.
+		addrs = []string{""}
+	}
+	for i, addr := range addrs {
+		why := check.Refusal(addr)
+		if i > 0 {
+			why = check.PaneRefusal(addr)
+		}
+		if why != "" {
+			r := appsRefused("%s (%s): %s", c.ID, c.Exe, why)
+			return &r
+		}
 	}
 	return nil
 }
@@ -802,7 +822,7 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 		return t.failed(ctx, sessionID, c, err)
 	}
 	defer done()
-	if r := t.page(rctx, sessionID, c, target); r != nil {
+	if r := t.page(ctx, rctx, sessionID, c, target); r != nil {
 		return *r
 	}
 	var header, body string
@@ -847,14 +867,14 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 		if err != nil {
 			return t.failed(ctx, sessionID, c, err)
 		}
-		if r := t.after(ctx, sessionID, c, target); r != nil {
+		if r := t.after(ctx, rctx, sessionID, c, target); r != nil {
 			return *r
 		}
 		return tools.Result{Content: fmt.Sprintf("Waited up to %.1f seconds in %s (%s).%s", d.Seconds(), c.ID, c.Exe, appsChange(change))}
 	case "screenshot":
 		return t.screenshot(ctx, rctx, sessionID, c, target)
 	}
-	if r := t.after(ctx, sessionID, c, target); r != nil {
+	if r := t.after(ctx, rctx, sessionID, c, target); r != nil {
 		return *r
 	}
 	return tools.Result{Content: header + "\n" + appctl.NewFence().Wrap(body)}
@@ -863,7 +883,7 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 // after is the refusal for what a read found once it had it, or nil: the
 // person held the app meanwhile, or the browser moved to a page the model
 // may not read. What was read is not given.
-func (t AppsTool) after(ctx context.Context, sessionID string, c appctl.Conn, target appctl.Target) *tools.Result {
+func (t AppsTool) after(ctx, rctx context.Context, sessionID string, c appctl.Conn, target appctl.Target) *tools.Result {
 	now, _, err := t.loop.Apps.Get(sessionID, c.ID)
 	if err != nil {
 		r := appsRefused("%s was disconnected meanwhile", c.ID)
@@ -872,7 +892,7 @@ func (t AppsTool) after(ctx context.Context, sessionID string, c appctl.Conn, ta
 	if r := appsUsable(now); r != nil {
 		return r
 	}
-	return t.page(ctx, sessionID, c, target)
+	return t.page(ctx, rctx, sessionID, c, target)
 }
 
 // appsNodes is a read's elements, one line each, indented by depth.
@@ -924,7 +944,7 @@ func (t AppsTool) screenshot(ctx, rctx context.Context, sessionID string, c appc
 	if err != nil {
 		return t.failed(ctx, sessionID, c, err)
 	}
-	if r := t.after(ctx, sessionID, c, target); r != nil {
+	if r := t.after(ctx, rctx, sessionID, c, target); r != nil {
 		return *r
 	}
 	path, err := t.saveShot(sessionID, pic.PNG)
@@ -1001,7 +1021,7 @@ func (l *Loop) RemoveAppsSnapshots(sessionID string) {
 }
 
 // list is the conversation's apps.
-func (t AppsTool) list(sessionID string) tools.Result {
+func (t AppsTool) list(ctx context.Context, sessionID string) tools.Result {
 	apps := t.loop.Apps.List(sessionID)
 	if len(apps) == 0 {
 		return tools.Result{Content: "No app is connected to this conversation. " + appsConnectHow}
@@ -1014,7 +1034,15 @@ func (t AppsTool) list(sessionID string) tools.Result {
 			fmt.Fprintf(&b, "%s: %s, %s by the user\n", c.ID, c.Exe, c.State)
 			continue
 		}
-		fmt.Fprintf(&b, "%s: %s %q, %s", c.ID, c.Exe, c.Title, c.State)
+		title := fmt.Sprintf("%q", c.Title)
+		if c.Browser && c.State == appctl.StateConnected {
+			// A browser's title is its page's: the title of a page the
+			// model may not work in is not given either.
+			if _, target, err := t.loop.Apps.Get(sessionID, c.ID); err != nil || t.page(ctx, ctx, sessionID, c, target) != nil {
+				title = "(its title is not given: it shows a page the model may not work in)"
+			}
+		}
+		fmt.Fprintf(&b, "%s: %s %s, %s", c.ID, c.Exe, title, c.State)
 		switch c.State {
 		case appctl.StateEnded:
 			fmt.Fprintf(&b, " (%s)", c.Ended)

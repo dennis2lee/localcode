@@ -539,7 +539,7 @@ func (b *PermissionBroker) audience(sessionID string) audience {
 // single answer.
 func alikeKey(tool, subject, description, rule string, ask tools.Ask) string {
 	h := sha256.New()
-	for _, f := range []string{tool, subject, description, rule, ask.Outside.String(), ask.Dir, ask.Workspace, fmt.Sprint(ask.Once)} {
+	for _, f := range []string{tool, subject, description, rule, ask.Outside.String(), ask.Dir, ask.Workspace, fmt.Sprint(ask.Once), fmt.Sprint(ask.Ephemeral)} {
 		fmt.Fprintf(h, "%d:%s\x00", len(f), f)
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])

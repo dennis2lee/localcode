@@ -109,6 +109,7 @@ func TestABrowserPageOnThisComputerIsRefused(t *testing.T) {
 		"http://DESKTOP-ABC.local/",
 		"http://192.168.1.20:8080/",
 		"http://[fe80::1]/",
+		"http://localhost...:4096/",
 		"http://evil.example@127.0.0.1/",
 		"localhost:4096/",
 		"127.0.0.1:4096/settings",
@@ -160,6 +161,15 @@ func TestABrowserDenyRuleRefusesThePage(t *testing.T) {
 	}
 	if why := c.Refusal("https://shop.example/"); why != "" {
 		t.Errorf("a page no rule names is refused: %s", why)
+	}
+	// A page beside the active tab is refused as that page.
+	if why := c.PaneRefusal("https://bank.example/account"); !strings.Contains(why, "bank.example") {
+		t.Errorf("a denied page beside the tab: %q", why)
+	}
+	for _, u := range []string{"", "edge://settings", "http://localhost/"} {
+		if why := c.PaneRefusal(u); why == "" || strings.Contains(why, "the browser's active tab") || !strings.Contains(why, "beside its active tab") {
+			t.Errorf("%q beside the tab: %q", u, why)
+		}
 	}
 }
 

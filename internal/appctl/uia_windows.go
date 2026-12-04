@@ -3,6 +3,7 @@
 package appctl
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -198,6 +199,18 @@ type uiaState struct {
 	docWaited bool
 	// timeouts counts walker steps that timed out in the current call.
 	timeouts int
+	// ctx is the current call's context, set by do for the call's
+	// length: a long walk ends when the call is stopped (a hold, a
+	// disconnect, a turn cancelled), not when it is done.
+	ctx context.Context
+}
+
+// callCtx is the current call's context.
+func (s *uiaState) callCtx() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
 }
 
 // maxElementIDs bounds the elements one connection keeps named. Each is

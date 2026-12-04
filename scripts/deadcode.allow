@@ -114,8 +114,10 @@ internal/appctl/refuse.go:ipv4Number
 internal/appctl/refuse.go:isSchemeName
 internal/appctl/refuse.go:localIP
 internal/appctl/refuse.go:notInFrontReason
+internal/appctl/refuse.go:sameAddress
 internal/appctl/refuse.go:sameApp
 internal/appctl/refuse.go:startsWithDigits
+internal/appctl/refuse.go:urlRefusal
 internal/appctl/roles.go:RoleMatches
 internal/appctl/roles.go:RoleName
 internal/appctl/roles.go:collapses

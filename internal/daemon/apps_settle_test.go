@@ -29,7 +29,6 @@ var appsOpenWhileSettling = map[string]string{
 	"POST /api/tasks/{taskId}/cancel":                "stopping a task",
 	"DELETE /api/sessions/{id}/tasks/{taskId}":       "removing a task, running or not",
 	"DELETE /api/sessions/{id}/tasks":                "removing a conversation's tasks, running or not",
-	"DELETE /api/sessions/{id}":                      "deleting a conversation, which disconnects its apps",
 	"POST /api/sessions/{id}/messages":               "an ordinary message; a command or ! line is refused by the loop",
 	"PUT /api/window/state":                          "the page's own display preferences, which a refusal loses",
 	"POST /api/sessions/{id}/ssh/{term}/size":        "a panel's size, posted as the page lays out",
@@ -114,6 +113,10 @@ func TestPrivilegedRoutesWaitWhileAnAppActionSettles(t *testing.T) {
 		{"POST", "/api/update/install", map[string]any{}},
 		{"POST", "/api/daemon/shutdown", map[string]any{}},
 		{"DELETE", "/api/sessions", nil},
+		// Deleting one conversation: refused for the one whose action
+		// runs (its turn is in progress) and so stopping nothing, while
+		// it would destroy any other.
+		{"DELETE", "/api/sessions/s2", nil},
 	} {
 		raw, _ := json.Marshal(rt.body)
 		req := httptest.NewRequest(rt.method, "http://127.0.0.1"+rt.path, bytes.NewReader(raw))

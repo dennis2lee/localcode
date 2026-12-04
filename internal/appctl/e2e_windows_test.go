@@ -929,17 +929,29 @@ func TestAppsInputRules(t *testing.T) {
 		e.fail(tg, "the connection's worker", "%v", err)
 	}
 	_, before := e.editorValue(tg, "read before the abandoned typing")
+	// A second connection to the window reads it while the first types.
+	watch := e.attach(hwnd)
 	abandoned := make(chan error, 1)
 	const words = 500
 	go func() {
 		_, err := tg.Type(ctx, Keys{Text: strings.Repeat("abandoned ", words)}, true)
 		abandoned <- err
 	}()
-	// Given up on while the text is still going in. Timed, not counted:
-	// the raw input sink sees no event for a character typed as Unicode
+	// Given up on while the text is still going in: once the first of it
+	// is in Notepad, read through the second connection. Not timed (250
+	// ms once passed with no chunk sent yet), and not counted: the raw
+	// input sink sees no event for a character typed as Unicode
 	// (VK_PACKET), so its count does not move while text is typed.
-	time.Sleep(250 * time.Millisecond)
+	if err := eventually(10*time.Second, func() error {
+		if _, v := e.editorValue(watch, "read while the text goes in"); strings.Count(v, "abandoned") <= strings.Count(before, "abandoned") {
+			return errors.New("none of the text is in Notepad yet")
+		}
+		return nil
+	}); err != nil {
+		e.fail(tg, "typing on an abandoned worker", "%v", err)
+	}
 	w.dead.Store(true)
+	watch.Close()
 	err = <-abandoned
 	if !errors.Is(err, ErrNotResponding) || !strings.Contains(err.Error(), "already sent") {
 		e.fail(tg, "typing on an abandoned worker", "got %v, want not responding with the input already sent", err)
@@ -969,6 +981,54 @@ func TestAppsInputRules(t *testing.T) {
 	if typed == 0 || typed > most || sent >= steps || later != after {
 		e.fail(tg, "typing on an abandoned worker", "%d words typed for %d of %d chunks sent (at most %d), and %d more a second later: the job went on", typed, sent, steps, most, strings.Count(later, "abandoned")-strings.Count(after, "abandoned"))
 	}
+
+	// A UI Automation call that hangs past the watchdog, here the plan:
+	// the job holds no input lock meanwhile, so input to other apps goes
+	// on, and when it wakes it neither takes the front nor types.
+	// (Review round 2: the lock was taken before the plan, so a job given
+	// up on there held it, and once awake it brought its window forward.)
+	other, _ := e.notepad()
+	if err := eventually(5*time.Second, func() error {
+		if ancestor(foreground(), gaRootOwner) != other {
+			return errors.New("the second Notepad is not in front")
+		}
+		return nil
+	}); err != nil {
+		e.fail(nil, "the second Notepad", "%v", err)
+	}
+	_, before = e.editorValue(tg, "read before the hung plan")
+	woke := make(chan struct{})
+	_, err = tg.inject(ctx, true, func(*uiaState, *worker, Frame) ([]chunk, error) {
+		defer close(woke)
+		time.Sleep(watchdogAfter + 2*time.Second)
+		strokes, err := textChunks("hungplan", false)
+		if err != nil {
+			return nil, err
+		}
+		return []chunk{{recs: keyRecs(strokes[0]), keys: true}}, nil
+	})
+	if !errors.Is(err, ErrNotResponding) {
+		e.fail(tg, "the hung plan", "got %v, want not responding", err)
+	}
+	select {
+	case tg.b.inputLock <- struct{}{}:
+		<-tg.b.inputLock
+	default:
+		e.fail(tg, "the hung plan", "the input lock is held by the job the watchdog gave up on")
+	}
+	second := e.attach(other)
+	if _, err := second.Type(ctx, Keys{Text: "meanwhile"}, true); err != nil {
+		e.fail(second, "type into another app while the plan hangs", "%v", err)
+	}
+	<-woke
+	time.Sleep(2 * time.Second)
+	if fg := foreground(); ancestor(fg, gaRootOwner) == hwnd {
+		e.fail(tg, "the hung plan", "the job given up on brought its window to the front")
+	}
+	if _, after := e.editorValue(tg, "read after the hung plan"); strings.Count(after, "hungplan") != strings.Count(before, "hungplan") {
+		e.fail(tg, "the hung plan", "the job given up on typed: %q", after)
+	}
+	second.Close()
 
 	// Closing does not wait for a call in flight, and the call ends soon
 	// after. (Review round 1: Close blocked behind a ten-second wait.)
@@ -1255,8 +1315,8 @@ func TestAppsEdge(t *testing.T) {
 	tg := e.attach(hwnd)
 	before := patternQIFailures.Load()
 
-	if u, err := tg.URL(ctx); err != nil || !strings.HasPrefix(u, pageURL) {
-		e.fail(tg, "the page's address", "URL() = %q, %v; want %s", u, err, pageURL)
+	if u, err := tg.Addresses(ctx); err != nil || len(u) == 0 || !strings.HasPrefix(u[0], pageURL) {
+		e.fail(tg, "the page's address", "Addresses() = %q, %v; want %s first", u, err, pageURL)
 	}
 	// A page this computer serves is refused on any of its addresses,
 	// not only on loopback.
@@ -1365,6 +1425,69 @@ func TestAppsEdge(t *testing.T) {
 		e.fail(tg, "the click reached the page", "the click at (%d, %d) in a %dx%d picture: %v", cx, cy, pic.W, pic.H, err)
 	}
 
+	// A button 100 unnamed groups down: a read collapses the groups, so
+	// it gives the button an id at a small depth, and that id acts,
+	// though the walk up from it to a window handle is longer than a
+	// read's depth. (Review round 2: the walk up stopped at 64 steps and
+	// called the button no longer in this window.)
+	nodes, err := tg.Read(ctx, ReadOptions{MaxNodes: maxReadNodes})
+	if err != nil {
+		e.fail(tg, "read the deep button", "%v", err)
+	}
+	var deep Node
+	for _, n := range nodes {
+		if n.Role == "Button" && n.Name == "Deep" {
+			deep = n
+		}
+	}
+	if deep.ID == "" {
+		e.fail(tg, "read the deep button", "no Button \"Deep\" in:\n%s", dumpNodes(nodes))
+	}
+	if _, err := tg.Act(ctx, "invoke", deep.ID, ""); err != nil {
+		e.fail(tg, "invoke the deep button", "%s at depth %d: %v", deep.ID, deep.Depth, err)
+	}
+	if err := eventually(10*time.Second, func() error {
+		if _, toggles, _ := chat.snapshot(); len(toggles) == 0 || toggles[len(toggles)-1] != "deep" {
+			return fmt.Errorf("toggles %q", toggles)
+		}
+		return nil
+	}); err != nil {
+		e.fail(tg, "the deep button reached the page", "%v", err)
+	}
+
+	// A call stopped while it walks the window (a hold, a disconnect, a
+	// turn cancelled) stops at the walk's next step, not when the walk
+	// is done: the search for documents, the walk up from an element,
+	// and a read's walk down. (Review round 2: only a closed connection
+	// stopped them.)
+	cctx, cancel := context.WithCancel(ctx)
+	visits, err := callTarget(tg, cctx, func(s *uiaState, w *worker) (int, error) {
+		root, err := tg.readRoot(s, w, s.full)
+		if err != nil {
+			return 0, err
+		}
+		cancel()
+		if _, err := tg.searchDocuments(s, w); !errors.Is(err, context.Canceled) {
+			release(root)
+			return 0, fmt.Errorf("the document search: %v, want cancelled", err)
+		}
+		el, _, err := tg.resolve(s, w, deep.ID, s.small)
+		if err == nil {
+			release(el)
+		}
+		if !errors.Is(err, context.Canceled) {
+			release(root)
+			return 0, fmt.Errorf("the walk up from %s: %v, want cancelled", deep.ID, err)
+		}
+		k := &walk{t: tg, s: s, w: w, f: tg.frame(), max: maxReadNodes, budget: readVisitBudget, values: true}
+		k.visit(root, 0, "")
+		return k.visits, nil
+	})
+	cancel()
+	if err != nil || visits != 1 {
+		e.fail(tg, "a call stopped while it walks", "%v; the read's walk visited %d elements after the stop, want 1", err, visits)
+	}
+
 	// Every page the window shows, as the address check sees them: a
 	// split view, a side panel or docked developer tools would each be
 	// one more.
@@ -1443,10 +1566,11 @@ func TestAppsEdge(t *testing.T) {
 
 	// Developer tools docked beside the page are a second document of
 	// the window, on the screen and under a click: every call refuses
-	// while they are open. The test opens them itself (F12 is refused to
-	// the model in a browser). (Review round 1: only the largest
+	// while they are open. The test opens them itself (their keys are
+	// refused to the model in a browser), with Ctrl+Shift+I: Edge asks
+	// first on a profile's first F12. (Review round 1: only the largest
 	// document was checked.)
-	f12, _ := rdp.KeyStrokes("f12")
+	f12, _ := rdp.KeyStrokes("ctrl+shift+i")
 	procSetForegroundWindow.Call(hwnd)
 	time.Sleep(300 * time.Millisecond)
 	if err := sendInputs(keyRecs(f12)); err != nil {
@@ -1469,8 +1593,21 @@ func TestAppsEdge(t *testing.T) {
 		t.Logf("developer tools did not dock in the window within 15s (a window of their own?); the two-document case is not tried")
 	} else {
 		t.Logf("with developer tools open: %v", second)
-		if _, err := tg.Read(ctx, ReadOptions{}); !errors.Is(err, ErrRefused) {
+		// The tools can be larger than the page: the page is still the
+		// active tab, found by the address bar. (Review round 2's fix ran
+		// here with the tools first, read from and named as the tab.)
+		if u, err := tg.Addresses(ctx); err != nil || len(u) < 2 || !strings.HasPrefix(u[0], pageURL) {
+			e.fail(tg, "the active tab with developer tools docked", "Addresses() = %q, %v; want the page first", u, err)
+		}
+		_, err := tg.Read(ctx, ReadOptions{})
+		if !errors.Is(err, ErrRefused) {
 			e.fail(tg, "read with developer tools docked", "got %v, want refused", err)
+		}
+		// Refused for the tools, not for the page. (Review round 2: the
+		// refusal said the active tab was not a web page.)
+		t.Logf("the read with developer tools docked: %v", err)
+		if strings.Contains(err.Error(), "the active tab is") {
+			e.fail(tg, "read with developer tools docked", "the refusal blames the tab: %v", err)
 		}
 		if _, err := tg.Screenshot(ctx); !errors.Is(err, ErrRefused) {
 			e.fail(nil, "a picture with developer tools docked", "got %v, want refused", err)
@@ -1519,8 +1656,8 @@ func TestAppsEdge(t *testing.T) {
 	if _, err := tg.Type(ctx, Keys{Text: "x"}, true); !errors.Is(err, ErrRefused) {
 		t.Errorf("step refused on 127.0.0.1: Type() = %v", err)
 	}
-	if u, err := tg.URL(ctx); err != nil || !strings.Contains(u, "127.0.0.1") {
-		t.Errorf("step refused on 127.0.0.1: URL() = %q, %v", u, err)
+	if u, err := tg.Addresses(ctx); err != nil || len(u) == 0 || !strings.Contains(u[0], "127.0.0.1") {
+		t.Errorf("step refused on 127.0.0.1: Addresses() = %q, %v", u, err)
 	}
 	if n := patternQIFailures.Load() - before; n != 0 {
 		t.Errorf("%d pattern interfaces could not be asked for by IID", n)
