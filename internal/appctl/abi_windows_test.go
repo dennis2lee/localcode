@@ -54,6 +54,7 @@ func TestTheElementSlotsKeepTheHeadersShape(t *testing.T) {
 		{slotElemCurrentHasKeyboardFocus, slotElemCachedHasKeyboardFocus},
 		{slotElemCurrentIsEnabled, slotElemCachedIsEnabled},
 		{slotElemCurrentIsPassword, slotElemCachedIsPassword},
+		{slotElemCurrentNativeWindow, slotElemCachedNativeWindow},
 		{slotElemCurrentIsOffscreen, slotElemCachedIsOffscreen},
 		{slotElemCurrentFrameworkID, slotElemCachedFrameworkID},
 		{slotElemCurrentBoundingRect, slotElemCachedBoundingRect},

@@ -42,11 +42,23 @@ import (
 const e2eSecret = "apps e2e: a secret only this test knows"
 
 var (
-	procBitBlt       = gdi32.NewProc("BitBlt")
-	procPostMessageW = user32.NewProc("PostMessageW")
+	procBitBlt          = gdi32.NewProc("BitBlt")
+	procPostMessageW    = user32.NewProc("PostMessageW")
+	procSetWindowPos    = user32.NewProc("SetWindowPos")
+	procShowWindow      = user32.NewProc("ShowWindow")
+	procGetDpiForWindow = user32.NewProc("GetDpiForWindow")
 )
 
-const wmClose = 0x0010
+const (
+	wmClose = 0x0010
+
+	swpNoMove     = 0x0002
+	swpNoZOrder   = 0x0004
+	swpNoActivate = 0x0010
+
+	swMinimize = 6
+	swRestore  = 9
+)
 
 func e2eGate(t *testing.T) {
 	t.Helper()
@@ -422,6 +434,9 @@ func TestAppsUIASlots(t *testing.T) {
 		nname := cachedString(root, slotElemCurrentName)
 		check("Element 55/23 Name", cname == nname && strings.Contains(cname, "Notepad"), "cached %q current %q", cname, nname)
 		check("Element 62 CachedClassName", cachedString(root, slotElemCachedClassName) == "Notepad", "= %q", cachedString(root, slotElemCachedClassName))
+		var curHandle uintptr
+		comCall(root, slotElemCurrentNativeWindow, uintptr(unsafe.Pointer(&curHandle)))
+		check("Element 68/36 NativeWindowHandle", cachedHandle(root) == hwnd && curHandle == hwnd, "cached %#x current %#x, want %#x", cachedHandle(root), curHandle, hwnd)
 		cfw, nfw := cachedString(root, slotElemCachedFrameworkID), cachedString(root, slotElemCurrentFrameworkID)
 		check("Element 72/40 FrameworkId", cfw == "Win32" && nfw == "Win32", "cached %q current %q", cfw, nfw)
 		check("Element 60/28 IsEnabled", cachedBool(root, slotElemCachedIsEnabled) && cachedBool(root, slotElemCurrentIsEnabled), "not enabled")
@@ -638,6 +653,12 @@ func TestAppsNotepad(t *testing.T) {
 	if cfg, err := png.DecodeConfig(bytes.NewReader(pic.PNG)); err != nil || cfg.Width != pic.W || cfg.Height != pic.H || pic.Scale < 1 {
 		e.fail(tg, "screenshot", "PNG %+v %v, picture %dx%d scale %v", cfg, err, pic.W, pic.H, pic.Scale)
 	}
+	// For a run on a scaled display, where a picture of an app that is
+	// not DPI aware may be drawn smaller than its window (unverified on
+	// the runner, which is at 96).
+	dpi, _, _ := procGetDpiForWindow.Call(hwnd)
+	fb, _ := frameBounds(hwnd)
+	t.Logf("Notepad's window is at %d DPI; its frame is %dx%d, its picture %dx%d at scale %.3f", dpi, fb.w(), fb.h(), pic.W, pic.H, pic.Scale)
 
 	// A click placed from the picture: after ctrl+a, a click inside the
 	// editor clears the selection, so the "Z" typed next is added. A
@@ -659,6 +680,20 @@ func TestAppsNotepad(t *testing.T) {
 		e.fail(tg, "read after the click", "value %q: the click at (%d, %d) did not land in the editor", v, cx, cy)
 	}
 	final := v
+
+	// The window changes size: the picture's coordinates no longer mean
+	// the place the model saw, and a click by them is refused.
+	if wr, ok := windowRect(hwnd); ok {
+		procSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(wr.w()+120), uintptr(wr.h()+40), swpNoMove|swpNoZOrder|swpNoActivate)
+		time.Sleep(300 * time.Millisecond)
+		_, err := tg.Pointer(ctx, Pointer{Kind: "click", X: cx, Y: cy}, true)
+		if !errors.Is(err, ErrStale) || !strings.Contains(err.Error(), "changed size") {
+			e.fail(tg, "a click by an old picture's coordinates", "got %v, want stale: the window changed size", err)
+		}
+		if _, v := e.editorValue(tg, "read after the refused click"); v != final {
+			e.fail(tg, "a click by an old picture's coordinates", "the editor changed: %q, was %q", v, final)
+		}
+	}
 
 	// Save As: Notepad's own dialog, owned by it, so input reaches it.
 	dir := t.TempDir()
@@ -705,6 +740,17 @@ func TestAppsNotepad(t *testing.T) {
 		return nil
 	}); err != nil {
 		e.fail(tg, "the title after saving", "%v", err)
+	}
+
+	// A minimized window is not focused: focusing would restore it.
+	edit, _ = e.editorValue(tg, "find the editor to focus")
+	procShowWindow.Call(hwnd, swMinimize)
+	time.Sleep(500 * time.Millisecond)
+	_, err = tg.Act(ctx, "focus", edit.ID, "")
+	stillMinimized := isIconic(hwnd)
+	procShowWindow.Call(hwnd, swRestore)
+	if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "minimized") || !stillMinimized {
+		e.fail(tg, "focus a minimized window", "got %v (minimized after: %v), want refused as minimized", err, stillMinimized)
 	}
 	if n := patternQIFailures.Load() - before; n != 0 {
 		t.Errorf("%d pattern interfaces could not be asked for by IID", n)
@@ -764,11 +810,21 @@ func TestAppsInputRules(t *testing.T) {
 	cover := waitWindow(5*time.Second, func(h uintptr) bool { return windowText(h) == "apps-e2e-cover" })
 	procSetForegroundWindow.Call(hwnd)
 	time.Sleep(300 * time.Millisecond)
+	// A read first: coordinates are a picture's or a read's, and mean
+	// nothing before one.
+	if _, err := tg.Read(ctx, ReadOptions{}); err != nil {
+		e.fail(tg, "read before a click", "%v", err)
+	}
 	f := tg.frame()
 	px, py := f.ToPicture(cx, cy)
 	_, err := tg.Pointer(ctx, Pointer{Kind: "click", X: px, Y: py}, false)
 	if !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "is over") {
-		e.fail(tg, "a click on a covered point", "got %v, want a refusal naming the window over it", err)
+		e.fail(tg, "a click on a covered point", "got %v, want a refusal saying another window is over it", err)
+	}
+	// The covering window is another program's: the model is not told
+	// which.
+	if strings.Contains(strings.ToLower(err.Error()), "powershell") || strings.Contains(err.Error(), "WindowsForms") {
+		e.fail(tg, "a click on a covered point", "the refusal names the other program: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)
 	if b, _ := os.ReadFile(log); strings.Contains(string(b), "MOUSE") {
@@ -850,6 +906,76 @@ func TestAppsInputRules(t *testing.T) {
 		e.fail(tg, "type with Shift held", "got %v", err)
 	}
 	resetSink()
+
+	// A held mouse button: the person mid-drag. Pressed over Notepad's
+	// own editor, so the press itself only places the caret.
+	fb, _ = frameBounds(hwnd)
+	setCursorPos(int(fb.Left)+fb.w()/2, int(fb.Top)+fb.h()/2)
+	if err := sendInputs([]inputRec{mouseRec(mouseeventfLeftDown, 0)}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tg.Type(ctx, Keys{Text: "d"}, true)
+	_ = sendInputs([]inputRec{mouseRec(mouseeventfLeftUp, 0)})
+	if !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "mouse button") {
+		e.fail(tg, "type with the left button held", "got %v", err)
+	}
+	resetSink()
+
+	// The watchdog gives up on a worker while it types: the job sends
+	// nothing more, and the model is told the input already went in.
+	// (Review round 1: an abandoned job typed on, outside the lock.)
+	w, err := callTarget(tg, ctx, func(_ *uiaState, w *worker) (*worker, error) { return w, nil })
+	if err != nil {
+		e.fail(tg, "the connection's worker", "%v", err)
+	}
+	_, before := e.editorValue(tg, "read before the abandoned typing")
+	abandoned := make(chan error, 1)
+	base := theSink.injected.Load()
+	go func() {
+		_, err := tg.Type(ctx, Keys{Text: strings.Repeat("abandoned ", 120)}, true)
+		abandoned <- err
+	}()
+	// Given up on once some of the text is in: the sink counts the keys
+	// as they go.
+	for deadline := time.Now().Add(10 * time.Second); theSink.injected.Load()-base < 40 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	w.dead.Store(true)
+	err = <-abandoned
+	if !errors.Is(err, ErrNotResponding) || !strings.Contains(err.Error(), "already sent") {
+		e.fail(tg, "typing on an abandoned worker", "got %v, want not responding with the input already sent", err)
+	}
+	t.Logf("abandoned as wanted: %v", err)
+	_, after := e.editorValue(tg, "read after the abandoned typing")
+	time.Sleep(time.Second)
+	_, later := e.editorValue(tg, "read a second after the abandoned typing")
+	typed := strings.Count(after, "abandoned") - strings.Count(before, "abandoned")
+	if typed == 0 || typed >= 120 || later != after {
+		e.fail(tg, "typing on an abandoned worker", "%d of 120 words typed, and %d more a second later: the job went on", typed, strings.Count(later, "abandoned")-strings.Count(after, "abandoned"))
+	}
+
+	// Closing does not wait for a call in flight, and the call ends soon
+	// after. (Review round 1: Close blocked behind a ten-second wait.)
+	waited := make(chan error, 1)
+	go func() {
+		_, err := tg.Wait(ctx, 10*time.Second)
+		waited <- err
+	}()
+	time.Sleep(500 * time.Millisecond)
+	start := time.Now()
+	tg.Close()
+	if took := time.Since(start); took > 200*time.Millisecond {
+		e.fail(nil, "close during a wait", "Close took %v", took)
+	}
+	select {
+	case err := <-waited:
+		if !errors.Is(err, ErrGone) {
+			e.fail(nil, "close during a wait", "the wait ended with %v, want the app gone", err)
+		}
+		t.Logf("the wait ended %v after the close: %v", time.Since(start).Round(time.Millisecond), err)
+	case <-time.After(3 * time.Second):
+		e.fail(nil, "close during a wait", "the wait did not end within 3s of the close")
+	}
 }
 
 // TestAppsExplorer: File Explorer on a folder the test made: items read,
@@ -1221,6 +1347,129 @@ func TestAppsEdge(t *testing.T) {
 		return nil
 	}); err != nil {
 		e.fail(tg, "the click reached the page", "the click at (%d, %d) in a %dx%d picture: %v", cx, cy, pic.W, pic.H, err)
+	}
+
+	// Every page the window shows, as the address check sees them: a
+	// split view, a side panel or docked developer tools would each be
+	// one more.
+	urls, err := callTarget(tg, ctx, func(s *uiaState, w *worker) ([]string, error) { return tg.pageURLs(s, w) })
+	if err != nil {
+		e.fail(tg, "the window's pages", "%v", err)
+	}
+	t.Logf("the window shows %d page(s): %q", len(urls), urls)
+
+	// Another app has the focus and is typed into: what Edge's actions
+	// report never includes it. (Review round 1: a Chromium target's
+	// report read the focused element, and its text, of any app.)
+	np, _ := e.notepad()
+	note := e.attach(np)
+	if _, err := note.Type(ctx, Keys{Text: "private words"}, true); err != nil {
+		e.fail(note, "type into the other app", "%v", err)
+	}
+	fp, err := callTarget(tg, ctx, func(s *uiaState, w *worker) (fingerprint, error) { return tg.fingerprint(ctx, s, w), nil })
+	if err != nil || fp.focus != "" {
+		e.fail(tg, "the focus in another app", "Edge's report sees the focus %q (%v)", fp.focus, err)
+	}
+	waitedCh := make(chan Change, 1)
+	go func() {
+		ch, err := tg.Wait(ctx, 3*time.Second)
+		if err != nil {
+			t.Logf("Edge's wait: %v", err)
+		}
+		waitedCh <- ch
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if _, err := note.Type(ctx, Keys{Text: " and more"}, true); err != nil {
+		e.fail(note, "type into the other app during Edge's wait", "%v", err)
+	}
+	if ch := <-waitedCh; ch.Changed || ch.Focus != "" {
+		e.fail(tg, "a wait while another app is typed into", "Edge's wait reports %+v", ch)
+	}
+
+	// A line break typed into Notepad while Edge, a Chromium app, has
+	// the focus: it goes as Notepad's Enter, decided from Notepad's own
+	// windows and not from where the focus was. (Review round 1: the
+	// person's focus decided it.)
+	procSetForegroundWindow.Call(hwnd)
+	if _, err := tg.Act(ctx, "focus", composer.ID, ""); err != nil {
+		e.fail(tg, "focus Edge's composer", "%v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, err := note.Type(ctx, Keys{Text: "\nline after"}, true); err != nil {
+		e.fail(note, "type a line break into Notepad from Edge's focus", "%v", err)
+	}
+	if _, v := e.editorValue(note, "read Notepad's line break"); !strings.HasSuffix(crlf(v), "and more\nline after") || strings.Contains(v, "\v") {
+		e.fail(note, "read Notepad's line break", "value %q, want a plain line break before \"line after\"", v)
+	}
+
+	// An id that names an element of another window is refused, and
+	// forgotten. Edge's own ids never come to name Notepad's elements
+	// by themselves; a tab dragged out into a window of its own is how
+	// one would, and this stands in for it. (Review round 1: an id
+	// followed its element into an unconnected window.)
+	foreign, err := callTarget(tg, ctx, func(s *uiaState, w *worker) (string, error) {
+		el, err := s.fromHandle(np, s.full)
+		if err != nil {
+			return "", err
+		}
+		p := readCached(el, true)
+		return s.ids.name(runtimeKey(p.rid), p.name, p.ct, el), nil
+	})
+	if err != nil || foreign == "" {
+		e.fail(tg, "name an element of another window", "%q %v", foreign, err)
+	}
+	if _, err := tg.Act(ctx, "focus", foreign, ""); !errors.Is(err, ErrStale) || !strings.Contains(err.Error(), "no longer in this window") {
+		e.fail(tg, "act on another window's element", "got %v, want stale: no longer in this window", err)
+	}
+	if _, err := tg.Read(ctx, ReadOptions{Root: foreign}); !errors.Is(err, ErrStale) {
+		e.fail(tg, "read below another window's element", "got %v, want stale", err)
+	}
+
+	// Developer tools docked beside the page are a second document of
+	// the window, on the screen and under a click: every call refuses
+	// while they are open. The test opens them itself (F12 is refused to
+	// the model in a browser). (Review round 1: only the largest
+	// document was checked.)
+	f12, _ := rdp.KeyStrokes("f12")
+	procSetForegroundWindow.Call(hwnd)
+	time.Sleep(300 * time.Millisecond)
+	if err := sendInputs(keyRecs(f12)); err != nil {
+		t.Fatal(err)
+	}
+	var second error
+	_ = eventually(15*time.Second, func() error {
+		urls, err := callTarget(tg, ctx, func(s *uiaState, w *worker) ([]string, error) { return tg.pageURLs(s, w) })
+		switch {
+		case err != nil:
+			second = err
+			return nil
+		case len(urls) > 1:
+			second = fmt.Errorf("pages %q", urls)
+			return nil
+		}
+		return errors.New("one page")
+	})
+	if second == nil {
+		t.Logf("developer tools did not dock in the window within 15s (a window of their own?); the two-document case is not tried")
+	} else {
+		t.Logf("with developer tools open: %v", second)
+		if _, err := tg.Read(ctx, ReadOptions{}); !errors.Is(err, ErrRefused) {
+			e.fail(tg, "read with developer tools docked", "got %v, want refused", err)
+		}
+		if _, err := tg.Screenshot(ctx); !errors.Is(err, ErrRefused) {
+			e.fail(nil, "a picture with developer tools docked", "got %v, want refused", err)
+		}
+		procSetForegroundWindow.Call(hwnd)
+		time.Sleep(300 * time.Millisecond)
+		if err := sendInputs(keyRecs(f12)); err != nil {
+			t.Fatal(err)
+		}
+		if err := eventually(15*time.Second, func() error {
+			_, err := tg.Read(ctx, ReadOptions{})
+			return err
+		}); err != nil {
+			e.fail(nil, "close the developer tools", "a read still refuses: %v", err)
+		}
 	}
 
 	// The tab moves to 127.0.0.1: from then on every call refuses.
