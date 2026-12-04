@@ -449,10 +449,16 @@ func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 		ds.docs = append(ds.docs, d.el)
 	}
 	// A search cut short found only some of the documents: none is
-	// given, since a check over some of them is no check.
+	// given, since a check over some of them is no check. It is cut
+	// short by the call being stopped, or by a step the app did not
+	// answer, which ends every step after it.
 	if err := t.halted(s, w); err != nil {
 		ds.release()
 		return docSet{}, err
+	}
+	if s.timeouts > 0 {
+		ds.release()
+		return docSet{}, fmt.Errorf("%w: %s stopped answering", ErrNotResponding, t.exe)
 	}
 	return ds, nil
 }
@@ -481,15 +487,19 @@ func (t *target) pageURLs(s *uiaState, w *worker) ([]string, error) {
 	}
 	defer ds.release()
 	var out []string
-	for _, d := range ds.docs {
+	for i, d := range ds.docs {
 		v, err := currentString(d, propValueValue)
 		if v = strings.TrimSpace(v); err != nil || v == "" {
 			// The address bar speaks for the one page of a window
 			// that shows one.
-			if b := omniboxURL(ds.omnibox); len(ds.docs) == 1 && b != "" {
+			b := omniboxURL(ds.omnibox)
+			switch {
+			case len(ds.docs) == 1 && b != "":
 				v = b
-			} else {
-				return nil, fmt.Errorf("%w: a page this window shows has no address that could be read", ErrRefused)
+			case i > 0:
+				return nil, fmt.Errorf("%w: the address of %s could not be read", ErrRefused, paneSubject)
+			default:
+				return nil, fmt.Errorf("%w: the address of the active tab could not be read", ErrRefused)
 			}
 		}
 		out = append(out, v)

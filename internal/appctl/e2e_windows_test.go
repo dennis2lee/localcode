@@ -1030,6 +1030,37 @@ func TestAppsInputRules(t *testing.T) {
 	}
 	second.Close()
 
+	// The person works in the window while the plan is made: the action
+	// is refused before it sends. Stood in for by the sink's own record
+	// of input in the window. (Review round 3: the checks before each
+	// chunk see only input after the lock is taken, which is after the
+	// plan.)
+	procSetForegroundWindow.Call(hwnd)
+	if err := eventually(5*time.Second, func() error {
+		if ancestor(foreground(), gaRootOwner) != hwnd {
+			return errors.New("Notepad is not in front")
+		}
+		return nil
+	}); err != nil {
+		e.fail(tg, "Notepad in front again", "%v", err)
+	}
+	_, before = e.editorValue(tg, "read before the person works in the window")
+	_, err = tg.inject(ctx, true, func(*uiaState, *worker, Frame) ([]chunk, error) {
+		theSink.note(time.Now(), hwnd)
+		strokes, err := textChunks("workedin", false)
+		if err != nil {
+			return nil, err
+		}
+		return []chunk{{recs: keyRecs(strokes[0]), keys: true}}, nil
+	})
+	resetSink()
+	if !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "working in") {
+		e.fail(tg, "the person works in the window during the plan", "got %v, want busy: you are working in it", err)
+	}
+	if _, after := e.editorValue(tg, "read after the person worked in the window"); strings.Count(after, "workedin") != strings.Count(before, "workedin") {
+		e.fail(tg, "the person works in the window during the plan", "the input went in: %q", after)
+	}
+
 	// Closing does not wait for a call in flight, and the call ends soon
 	// after. (Review round 1: Close blocked behind a ten-second wait.)
 	waited := make(chan error, 1)
@@ -1486,6 +1517,21 @@ func TestAppsEdge(t *testing.T) {
 	cancel()
 	if err != nil || visits != 1 {
 		e.fail(tg, "a call stopped while it walks", "%v; the read's walk visited %d elements after the stop, want 1", err, visits)
+	}
+
+	// A step the app does not answer ends every step after it: the
+	// documents found before it are not taken for the window's. Stood in
+	// for by the count of timed-out steps, which is what a timeout sets.
+	// (Review round 3: a timed-out search gave the pages found so far,
+	// and an address check over them passed.)
+	_, err = callTarget(tg, ctx, func(s *uiaState, w *worker) (struct{}, error) {
+		s.timeouts = 1
+		_, err := tg.searchDocuments(s, w)
+		s.timeouts = 0
+		return struct{}{}, err
+	})
+	if !errors.Is(err, ErrNotResponding) {
+		e.fail(tg, "a document search that timed out", "got %v, want not responding", err)
 	}
 
 	// Every page the window shows, as the address check sees them: a

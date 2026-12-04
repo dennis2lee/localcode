@@ -372,8 +372,38 @@ func TestARefusedPagesTitleIsNotListed(t *testing.T) {
 	if strings.Contains(res.Content, "Salary") || !strings.Contains(res.Content, "may not work in") {
 		t.Errorf("list gives a refused page's title: %s", res.Content)
 	}
-	tg.Set(func(t *appctltest.Target) { t.Address = "https://example.com/" })
-	if res := w.call(t, map[string]any{"action": "list"}); !strings.Contains(res.Content, "Salary statement") {
-		t.Errorf("list leaves out an allowed page's title: %s", res.Content)
+	// The page moves to one the model may work in before the title kept
+	// for the poll is read again: the title given is the one now.
+	tg.Set(func(t *appctltest.Target) {
+		t.Address = "https://example.com/"
+		t.W.Title = "Example Domain - Edge"
+	})
+	res = w.call(t, map[string]any{"action": "list"})
+	if strings.Contains(res.Content, "Salary") || !strings.Contains(res.Content, "Example Domain") {
+		t.Errorf("list gives a title kept from a refused page, or not the one now: %s", res.Content)
+	}
+	// An ended browser's title is the last one kept, whatever page it
+	// was on: not given.
+	tg.Set(func(t *appctltest.Target) { t.W.Title = "Salary statement - Bank - Edge" })
+	w.m.Refresh(context.Background(), "s1")
+	w.m.End("s1", "a1", "the window closed")
+	res = w.call(t, map[string]any{"action": "list"})
+	if strings.Contains(res.Content, "Salary") || !strings.Contains(res.Content, "ended") {
+		t.Errorf("list gives an ended browser's title: %s", res.Content)
+	}
+}
+
+// A page beside the tab whose address the backend could not read is
+// refused as the backend said, naming that page and not the tab.
+func TestAnUnreadablePaneIsRefusedAsTheBackendSaid(t *testing.T) {
+	w := newAppsWorld(t)
+	win := appsWin(9, "msedge.exe", "Example - Edge")
+	win.Browser = true
+	tg := w.connect(t, win)
+	refusal := fmt.Errorf("%w: the address of a page shown beside the active tab (a split view, a side panel or developer tools) could not be read", appctl.ErrRefused)
+	tg.Set(func(t *appctltest.Target) { t.URLErr = refusal })
+	res := w.call(t, map[string]any{"action": "read"})
+	if want := "a1 (msedge.exe): " + refusal.Error(); !res.Refused || res.Content != want {
+		t.Errorf("got %q, want %q", res.Content, want)
 	}
 }

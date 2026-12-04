@@ -414,9 +414,15 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 			}
 		}
 		defer unlockOnce()
+		w.alive()
 		// The plan and the fingerprint can outlast the watchdog: a job
 		// given up on meanwhile does not take the front.
 		if err := t.stopped(ctx, w); err != nil {
+			return Change{}, err
+		}
+		// Nor does the person's own work in the window while they ran:
+		// the checks before each chunk see only input after start.
+		if err := t.personWorking(); err != nil {
 			return Change{}, err
 		}
 		start := time.Now()
@@ -488,7 +494,16 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 			setCursorPos(int(cursor.X), int(cursor.Y))
 		}
 		if took && quiet && !w.dead.Load() {
-			t.restoreFront(prev)
+			// Under the lock, which a check between typed chunks may
+			// have let go: taken again at once when it is free.
+			if !locked {
+				if u, err := t.lockInput(ctx, w); err == nil {
+					unlock, locked = u, true
+				}
+			}
+			if locked {
+				t.restoreFront(prev)
+			}
 		}
 		unlockOnce()
 		if runErr != nil {

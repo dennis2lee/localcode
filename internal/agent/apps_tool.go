@@ -742,7 +742,10 @@ func (t AppsTool) page(ctx, octx context.Context, sessionID string, c appctl.Con
 		if octx.Err() != nil && ctx.Err() == nil && !errors.Is(err, appctl.ErrGone) {
 			err = octx.Err()
 		}
-		if errors.Is(err, appctl.ErrGone) || errors.Is(err, context.Canceled) || ctx.Err() != nil {
+		// The backend's own refusal (a page whose address could not be
+		// read, named as the tab or the page beside it) is given as it
+		// said it.
+		if errors.Is(err, appctl.ErrGone) || errors.Is(err, context.Canceled) || errors.Is(err, appctl.ErrRefused) || ctx.Err() != nil {
 			r := t.failed(ctx, sessionID, c, err)
 			return &r
 		}
@@ -1020,6 +1023,26 @@ func (l *Loop) RemoveAppsSnapshots(sessionID string) {
 	}
 }
 
+// browserTitle is a browser's title as the app list gives it. The title
+// is the page's, so it is read now, between two checks that the model
+// may work in every page the window shows. A title kept from earlier may
+// be a page's it may not, and is never given.
+func (t AppsTool) browserTitle(ctx context.Context, sessionID string, c appctl.Conn) string {
+	if c.State != appctl.StateConnected {
+		return "(title not given while it is " + c.State + ")"
+	}
+	const withheld = "(title not given: it shows a page the model may not work in)"
+	_, target, err := t.loop.Apps.Get(sessionID, c.ID)
+	if err != nil || t.page(ctx, ctx, sessionID, c, target) != nil {
+		return withheld
+	}
+	w, err := target.Info(ctx)
+	if err != nil || t.page(ctx, ctx, sessionID, c, target) != nil {
+		return withheld
+	}
+	return fmt.Sprintf("%q", appctl.Printable(w.Title, appctl.TitleMax))
+}
+
 // list is the conversation's apps.
 func (t AppsTool) list(ctx context.Context, sessionID string) tools.Result {
 	apps := t.loop.Apps.List(sessionID)
@@ -1035,12 +1058,8 @@ func (t AppsTool) list(ctx context.Context, sessionID string) tools.Result {
 			continue
 		}
 		title := fmt.Sprintf("%q", c.Title)
-		if c.Browser && c.State == appctl.StateConnected {
-			// A browser's title is its page's: the title of a page the
-			// model may not work in is not given either.
-			if _, target, err := t.loop.Apps.Get(sessionID, c.ID); err != nil || t.page(ctx, ctx, sessionID, c, target) != nil {
-				title = "(its title is not given: it shows a page the model may not work in)"
-			}
+		if c.Browser {
+			title = t.browserTitle(ctx, sessionID, c)
 		}
 		fmt.Fprintf(&b, "%s: %s %s, %s", c.ID, c.Exe, title, c.State)
 		switch c.State {
