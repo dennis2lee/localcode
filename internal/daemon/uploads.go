@@ -82,6 +82,9 @@ func (d *Daemon) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.unmarkUploads(id)
+	if uploadProbe != nil {
+		uploadProbe(id)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("create uploads dir: %w", err))
 		return
@@ -143,3 +146,8 @@ func (d *Daemon) uploadsDirFor(id string) (string, error) {
 	}
 	return filepath.Join(root, id), nil
 }
+
+// uploadProbe is test-only: it runs where an upload has found its
+// conversation and is about to write. Nil in every build that is not
+// running that test.
+var uploadProbe func(id string)

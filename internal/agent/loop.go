@@ -630,6 +630,17 @@ func (l *Loop) StopSessionTree(sessionID string) ([]string, func()) {
 // tasks one tree at a time made the wait the sum of every task's
 // unwinding rather than the longest of them.
 func (l *Loop) StopSessionTrees(roots []string) ([]string, func()) {
+	ids, release := l.ClaimSessionTrees(roots)
+	l.StopClaimed(ids)
+	return ids, release
+}
+
+// ClaimSessionTrees is the claim StopSessionTrees takes, and nothing
+// more: admission into every tree is closed and the ids are returned,
+// and nothing is stopped. For a caller that may still refuse once it
+// knows the whole tree (a turn running in one of its sessions), and then
+// releases with nothing changed. StopClaimed does the rest.
+func (l *Loop) ClaimSessionTrees(roots []string) ([]string, func()) {
 	var ids []string
 	releases := make([]func(), 0, len(roots))
 	for _, root := range roots {
@@ -637,16 +648,21 @@ func (l *Loop) StopSessionTrees(roots []string) ([]string, func()) {
 		ids = append(ids, tree...)
 		releases = append(releases, release)
 	}
+	return ids, func() {
+		for _, release := range releases {
+			release()
+		}
+	}
+}
+
+// StopClaimed stops the background tasks of sessions ClaimSessionTrees
+// claimed, waits for them, and clears the loop state each was holding.
+func (l *Loop) StopClaimed(ids []string) {
 	if l.Tasks != nil {
 		l.Tasks.StopSession(ids)
 	}
 	for _, id := range ids {
 		l.ClearSessionState(id)
-	}
-	return ids, func() {
-		for _, release := range releases {
-			release()
-		}
 	}
 }
 

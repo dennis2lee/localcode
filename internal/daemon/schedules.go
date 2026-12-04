@@ -62,60 +62,61 @@ func (d *Daemon) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	id, sid := r.PathValue("id"), r.PathValue("sid")
 	entry, found := d.Loop.Schedules.Get(id, sid)
-	// A turn somebody started in a kept run's conversation is writing to
-	// it: refused, all or nothing, before anything is removed, as a task
-	// delete refuses (deleteTasks). Exclusive, so a message arriving for a
-	// run being deleted is refused rather than queued.
+	// Every run transcript the booking kept, not only the latest: a repeat
+	// keeps several (Keep), and the older ones were left behind where
+	// nothing listed them. With the tasks a run started, as the retention
+	// cap prunes them.
+	//
+	// The trees are claimed first, so no task is added under a run while
+	// this looks; then a turn somebody started in any session of them
+	// refuses the delete, all or nothing, before anything is stopped or
+	// removed, as a task delete refuses (deleteTasks). Exclusive, so a
+	// message arriving for a session being deleted is refused rather than
+	// queued. The claims are released last, after the sessions are gone.
+	//
+	// A run that fires between the read of the booking above and its
+	// cancel below is not among them and is left, as it was before.
+	var runs, ids []string
+	release := func() {}
+	if found {
+		runs = scheduleRuns(entry)
+		ids, release = d.Loop.ClaimSessionTrees(runs)
+		ids = uniqueStrings(ids)
+	}
+	defer release()
 	_, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var held []string
 	defer func() {
-		for _, run := range held {
-			d.turns.end(run)
+		for _, s := range held {
+			d.turns.end(s)
 		}
 	}()
-	if found {
-		// The runs and the tasks under them, each once: a conversation's
-		// delete stops a task's work, not a turn somebody started in it.
-		var claim []string
-		for _, run := range scheduleRuns(entry) {
-			claim = append(claim, run)
-			claim = append(claim, d.Loop.Store.Descendants(run)...)
+	for _, s := range ids {
+		if !d.turns.beginExclusive(s, cancel) {
+			writeError(w, http.StatusConflict, fmt.Errorf("%s, a run of this scheduled task or a task it started, has a turn in progress", s))
+			return
 		}
-		for _, id := range uniqueStrings(claim) {
-			if !d.turns.beginExclusive(id, cancel) {
-				writeError(w, http.StatusConflict, fmt.Errorf("%s, a run of this scheduled task or a task it started, has a turn in progress", id))
-				return
-			}
-			held = append(held, id)
-		}
+		held = append(held, s)
 	}
 	if !d.Loop.Schedules.Cancel(id, sid) {
 		writeError(w, http.StatusNotFound, errNoSuchSchedule)
 		return
 	}
 	if found {
-		// Every run transcript the booking kept, not only the latest: a
-		// repeat keeps several (Keep), and the older ones were left behind
-		// where nothing listed them. With the tasks a run started, as the
-		// retention cap prunes them, stopped first as a conversation's
-		// delete stops them (handleDeleteSession).
-		//
 		// Best effort: a run session that is already gone is not an error
 		// worth failing the delete over, and the row is removed either way.
-		runs := scheduleRuns(entry)
-		ids, release := d.Loop.StopSessionTrees(runs)
+		d.Loop.StopClaimed(ids)
 		for _, run := range runs {
 			_ = d.Loop.Store.DeleteTree(run)
 		}
 		var gone []string
-		for _, id := range ids {
-			if _, err := d.Loop.Store.Get(id); err != nil {
-				gone = append(gone, id)
+		for _, s := range ids {
+			if _, err := d.Loop.Store.Get(s); err != nil {
+				gone = append(gone, s)
 			}
 		}
 		d.forgetDeleted(gone)
-		release()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

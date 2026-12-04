@@ -28,7 +28,7 @@ import (
 // log that mentions the id for another reason (a fork records its
 // source's) keeps the files too, which errs the safe way.
 //
-// So a delete marks the conversation (uploadsGone, holding the sessions
+// So a deleted conversation is marked (uploadsGone, holding the sessions
 // directory it was deleted from), and a sweep removes the uploads of
 // each marked conversation that has no metadata in that directory and
 // that no log there mentions. A conversation kept because a log mentioned
@@ -57,20 +57,44 @@ import (
 const uploadsGone = ".deleted"
 
 // uploadSweep runs one sweep at a time, and one more after it for every
-// delete that came while it ran. Its own lock, not uploadsMu: a fork
-// read-holds that one for as long as it copies.
+// delete that came while it ran. pending is the conversations deleted
+// since, to mark. Its own lock, not uploadsMu: a fork read-holds that one
+// for as long as it copies.
 type uploadSweep struct {
 	mu      sync.Mutex
 	running bool
 	again   bool
+	pending []string
 }
 
-// forgetUploads marks the conversations just deleted that have uploads,
-// and sweeps, in the background.
+// forgetUploads has the conversations just deleted marked and swept, in
+// the background.
+//
+// Marked by the sweep, under uploadsMu, and not here: an upload that
+// found its conversation before the delete holds the lock read while it
+// writes, and a mark made beside it was either missed (no directory yet,
+// so nothing to mark) or taken off again by the upload. Under the lock,
+// the mark comes after the upload's file, or the upload finds the
+// conversation gone.
 func (d *Daemon) forgetUploads(ids []string) {
 	if d.UploadsDir == "" || d.Loop == nil || d.Loop.Store == nil || d.Loop.Store.Dir() == "" {
 		return
 	}
+	s := &d.uploadSweep
+	s.mu.Lock()
+	s.pending = append(s.pending, ids...)
+	s.mu.Unlock()
+	d.sweepUploadsLater()
+}
+
+// markUploads marks the conversations deleted since the last sweep that
+// have uploads. Called with uploadsMu held.
+func (d *Daemon) markUploads() {
+	s := &d.uploadSweep
+	s.mu.Lock()
+	ids := s.pending
+	s.pending = nil
+	s.mu.Unlock()
 	storeDir := d.Loop.Store.Dir()
 	marks := filepath.Join(d.UploadsDir, uploadsGone)
 	for _, id := range ids {
@@ -84,7 +108,6 @@ func (d *Daemon) forgetUploads(ids []string) {
 			_ = writeFileAtomic(filepath.Join(marks, id), []byte(storeDir))
 		}
 	}
-	d.sweepUploadsLater()
 }
 
 // unmarkUploads takes the mark off conversation id: it is a conversation
@@ -129,6 +152,7 @@ func (d *Daemon) sweepUploadsLater() {
 func (d *Daemon) sweepUploads() {
 	d.uploadsMu.Lock()
 	defer d.uploadsMu.Unlock()
+	d.markUploads()
 	storeDir := d.Loop.Store.Dir()
 	marks := filepath.Join(d.UploadsDir, uploadsGone)
 	entries, err := os.ReadDir(marks)

@@ -413,3 +413,27 @@ func TestAnUploadTheConversationIsDeletedDuringIsRefused(t *testing.T) {
 		t.Errorf("the late file is there: %v", err)
 	}
 }
+
+// An upload whose conversation is deleted after the upload found it, and
+// before it wrote, leaves nothing behind: the mark comes after the file.
+// A mark made beside the upload was missed when the upload made the
+// directory after it, or taken off by the upload, and the file stayed for
+// good (seen in about one try in a hundred, without a hook).
+func TestAnUploadAndADeleteAtOnceLeaveNothing(t *testing.T) {
+	w := newUploadsWorld(t, upA)
+	uploadProbe = func(id string) {
+		uploadProbe = nil
+		if code, body := deleteRequest(t, w.srv.URL+"/api/sessions/"+id); code != http.StatusNoContent {
+			t.Errorf("delete %s: %d %s", id, code, body)
+		}
+	}
+	t.Cleanup(func() { uploadProbe = nil })
+	if code := w.upload(t, upA, "race.txt"); code != http.StatusOK {
+		t.Fatalf("upload: %d", code)
+	}
+	sweepIdle(t, w.d)
+	w.d.sweepUploads()
+	if w.kept(upA) {
+		t.Error("the uploads of a conversation deleted while one was written stayed")
+	}
+}

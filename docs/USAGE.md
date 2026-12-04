@@ -6128,7 +6128,7 @@ The booking details window is titled by the name, or by the prompt's first line.
 <summary>Details: the TUI list, cancel against delete, restarts, API routes</summary>
 
 * `/show-scheduled-task` prints one block per booking: `s1  pending  2026-09-01 09:00 (in 3.2 hours)  <name>  (booked by the model)`, then the prompt's first line, then the last error.
-* `/schedule cancel <id>` removes the booking and leaves its run transcripts. **delete** in the panel also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn runs in one of them.
+* `/schedule cancel <id>` removes the booking and leaves its run transcripts. **delete** in the panel also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn you started runs in one of them.
 * Ids are short and belong to the conversation (`s1`, `s2`). An id is never reused, even after a cancel.
 * Bookings live on the conversation's own log, so the rows survive a reload and show in every window on the daemon. A restart rebuilds them from the log and arms the ones still in the future.
 * A run that was going when localcode stopped is marked `failed` with `localcode stopped while this was running`.
