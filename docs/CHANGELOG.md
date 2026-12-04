@@ -16,7 +16,7 @@ Apps on this computer: connect a window on Windows, and the model reads and work
 
 **Safety**
 
-* Only the person connects a window, with a key press or click of theirs in the last 3 seconds; the model has no way to
+* Only the person connects a window, with a key press or click of theirs in the last 3 seconds; the model has no way to connect one
 * Refused windows: localcode's own, terminals and shells, the taskbar and desktop, system tools, programs running at a higher level
 * Input checked before every chunk: the window in front, its focus, the point under the pointer, the integrity level; refused keys (Windows-key combinations, Alt+Tab, Ctrl+Alt combinations, pasting the clipboard, developer tools in browsers)
 * The person first: no model input for 10 seconds after their own in the app, the front taken only after 3 quiet seconds, an action stopped by their keyboard or mouse, **Hold**
