@@ -81,6 +81,7 @@ const (
 	slotElemCurrentHasKeyboardFocus = 26
 	slotElemCurrentIsEnabled        = 28
 	slotElemCurrentIsPassword       = 35
+	slotElemCurrentNativeWindow     = 36
 	slotElemCurrentIsOffscreen      = 38
 	slotElemCurrentFrameworkID      = 40
 	slotElemCurrentBoundingRect     = 43
@@ -90,6 +91,7 @@ const (
 	slotElemCachedIsEnabled         = 60
 	slotElemCachedClassName         = 62
 	slotElemCachedIsPassword        = 67
+	slotElemCachedNativeWindow      = 68
 	slotElemCachedIsOffscreen       = 70
 	slotElemCachedFrameworkID       = 72
 	slotElemCachedBoundingRect      = 75
@@ -134,6 +136,7 @@ const (
 	propIsEnabled           = 30010
 	propClassName           = 30012
 	propIsPassword          = 30019
+	propNativeWindowHandle  = 30020
 	propIsOffscreen         = 30022
 	propFrameworkID         = 30024
 	propCanExpandCollapse   = 30028
@@ -169,7 +172,7 @@ const (
 var readProps = []int32{
 	propRuntimeID, propBoundingRectangle, propControlType, propName,
 	propHasKeyboardFocus, propIsKeyboardFocusable, propIsEnabled,
-	propClassName, propIsPassword, propIsOffscreen, propFrameworkID,
+	propClassName, propIsPassword, propIsOffscreen, propFrameworkID, propNativeWindowHandle,
 	propCanExpandCollapse, propCanInvoke, propCanScroll,
 	propCanSelectionItem, propCanText, propCanToggle, propCanValue,
 	propValueIsReadOnly,
@@ -179,7 +182,7 @@ var readProps = []int32{
 // and where.
 var smallProps = []int32{
 	propRuntimeID, propBoundingRectangle, propControlType, propName,
-	propClassName, propIsOffscreen, propIsPassword,
+	propClassName, propIsOffscreen, propIsPassword, propNativeWindowHandle,
 }
 
 // uiaState is one worker thread's UI Automation client and what it has
@@ -357,6 +360,16 @@ func cachedString(el uintptr, slot int) string {
 	s := bstrString(b)
 	freeBSTR(b)
 	return s
+}
+
+// cachedHandle is the element's own window handle, cached; zero for an
+// element that has none (most of a web page, a WinUI control).
+func cachedHandle(el uintptr) uintptr {
+	var h uintptr
+	if hr := comCall(el, slotElemCachedNativeWindow, uintptr(unsafe.Pointer(&h))); failed(hr) {
+		return 0
+	}
+	return h
 }
 
 func cachedRect(el uintptr) rect {

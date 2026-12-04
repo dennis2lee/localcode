@@ -88,9 +88,16 @@ internal/update/msi_status.go:WriteMSIRecord
 # untagged files so their tests run on every platform; this gate builds
 # for macOS, where nothing reaches them. apps-e2e.yml and gui-windows.yml
 # run them on Windows.
+internal/appctl/inputrec.go:absMoveRec
+internal/appctl/inputrec.go:inputRec.key
+internal/appctl/inputrec.go:keyRec
+internal/appctl/inputrec.go:keyRecs
+internal/appctl/inputrec.go:mouseRec
+internal/appctl/inputrec.go:releaseFor
 internal/appctl/keys.go:ComboRefusal
-internal/appctl/keys.go:parseCombo
+internal/appctl/keys.go:comboHeld
 internal/appctl/keys.go:textChunks
+internal/appctl/refuse.go:AddressBarURL
 internal/appctl/refuse.go:AvailabilityReason
 internal/appctl/refuse.go:CleanTitle
 internal/appctl/refuse.go:HostOfURL
@@ -101,8 +108,14 @@ internal/appctl/refuse.go:RefuseReason
 internal/appctl/refuse.go:URLRefusal
 internal/appctl/refuse.go:WarnText
 internal/appctl/refuse.go:browserIP
+internal/appctl/refuse.go:coveredReason
+internal/appctl/refuse.go:focusElsewhereReason
 internal/appctl/refuse.go:ipv4Number
+internal/appctl/refuse.go:isSchemeName
 internal/appctl/refuse.go:localIP
+internal/appctl/refuse.go:notInFrontReason
+internal/appctl/refuse.go:sameApp
+internal/appctl/refuse.go:startsWithDigits
 internal/appctl/roles.go:RoleMatches
 internal/appctl/roles.go:RoleName
 internal/appctl/roles.go:collapses
@@ -125,6 +138,8 @@ internal/appctl/scale.go:Frame.ToScreen
 internal/appctl/scale.go:Frame.scale
 internal/appctl/scale.go:FrameFor
 internal/appctl/scale.go:IsBlank
+internal/appctl/scale.go:captureTooLarge
+internal/appctl/scale.go:coordsMoved
 internal/appctl/token.go:ParseToken
 internal/appctl/token.go:SignToken
 internal/appctl/token.go:tokenMAC

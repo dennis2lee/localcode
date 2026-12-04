@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"localcode/internal/provider"
@@ -219,5 +220,49 @@ func TestEncodePictureFitsTheProviderAndKeepsItsFactor(t *testing.T) {
 	}
 	if pic.W != 1000 || pic.H != 700 || pic.Scale != 1 || got.Scale != 1 {
 		t.Errorf("a small flat picture became %dx%d at %v", pic.W, pic.H, pic.Scale)
+	}
+}
+
+// A capture is bounded by area as well as by side, before any memory is
+// taken for it. (Review round 1: a 16384-pixel square passed.)
+func TestACaptureIsBoundedByArea(t *testing.T) {
+	for _, s := range [][2]int{{16384, 16384}, {16385, 10}, {10, 16385}, {9000, 8000}} {
+		if !captureTooLarge(s[0], s[1]) {
+			t.Errorf("%dx%d is captured", s[0], s[1])
+		}
+	}
+	for _, s := range [][2]int{{3840, 2160}, {7680, 4320}, {16384, 100}, {1, 1}} {
+		if captureTooLarge(s[0], s[1]) {
+			t.Errorf("%dx%d is refused", s[0], s[1])
+		}
+	}
+}
+
+// Coordinates the model was given mean the same place only while the
+// window keeps its size and the picture its factor; a window that moved
+// keeps them. (Review round 1: a click after a resize landed at the old
+// offset in a new layout.)
+func TestCoordinatesGoStaleWhenTheWindowChangesSize(t *testing.T) {
+	shown := FrameFor(100, 100, 1000, 800)
+	if coordsMoved(shown, FrameFor(300, 50, 1000, 800)) {
+		t.Error("a window that only moved has stale coordinates")
+	}
+	for _, now := range []Frame{FrameFor(100, 100, 1920, 1080), FrameFor(100, 100, 1000, 801)} {
+		if !coordsMoved(shown, now) {
+			t.Errorf("%+v after %+v keeps its coordinates", now, shown)
+		}
+	}
+	scaled := shown
+	scaled.Scale = 1.5
+	if !coordsMoved(shown, scaled) {
+		t.Error("a picture factor that changed keeps its coordinates")
+	}
+}
+
+func TestABlankPictureIsNotBlamedOnTheAppAlone(t *testing.T) {
+	for _, want := range []string{"keeps its window out of pictures", "nothing drawn yet"} {
+		if !strings.Contains(blankPictureReason, want) {
+			t.Errorf("%q does not say %q", blankPictureReason, want)
+		}
 	}
 }

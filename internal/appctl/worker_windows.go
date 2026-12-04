@@ -169,16 +169,31 @@ var (
 	sharedWorkerMu = make(chan struct{}, 1)
 )
 
-func onShared(logf func(string, ...any), fn func() error) error {
+// onShared runs fn on the shared worker and hands back what it made only
+// when it finished, as callTarget does for a connection: a listing the
+// watchdog gave up on runs on, and must not write into a caller that
+// has moved on. fn calls w.alive per window, so a long listing is not
+// taken for a stuck one.
+func onShared[T any](logf func(string, ...any), fn func(w *worker) (T, error)) (T, error) {
 	sharedWorkerMu <- struct{}{}
 	if sharedWorker == nil || sharedWorker.dead.Load() {
 		sharedWorker = startWorker("windows", logf)
 	}
 	w := sharedWorker
 	<-sharedWorkerMu
-	err := w.do(func(*worker) error { return fn() })
-	if errors.Is(err, errStuck) {
-		return fmt.Errorf("listing windows: %w", err)
+	res := make(chan T, 1)
+	err := w.do(func(w *worker) error {
+		v, err := fn(w)
+		res <- v
+		return err
+	})
+	var v T
+	select {
+	case v = <-res:
+	default:
 	}
-	return err
+	if errors.Is(err, errStuck) {
+		return v, fmt.Errorf("listing windows: %w", err)
+	}
+	return v, err
 }

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,16 @@ const (
 	// for its document: Chromium turns accessibility on when a client
 	// first asks, and the page's tree arrives a moment later.
 	documentWait = 5 * time.Second
+	// maxSiblings bounds the children of one element a document search
+	// looks at: a list of tens of thousands is not where a page is.
+	maxSiblings = 500
+	// minDocumentSide is the smallest a document is to count as a page
+	// the window shows: a page a person can see, read or click.
+	minDocumentSide = 16
+
+	// fingerprintBudget bounds one look at what an action changed, so
+	// the report of an action cannot outlast the action.
+	fingerprintBudget = 1500 * time.Millisecond
 
 	// workingQuiet is how long after the person's own input in the app
 	// the model's input and actions are refused: they are working in it.
@@ -63,13 +74,16 @@ type target struct {
 	b        *backend
 	hwnd     uintptr
 	pid      uint32
-	appPID   uint32
 	created  uint64
 	class    string
 	exe      string
 	path     string
 	browser  bool
 	chromium bool
+	// appPID and appCreated are a Store app's own process inside its
+	// frame (the frame's process otherwise), as named at connect.
+	appPID     uint32
+	appCreated uint64
 
 	// mu serializes calls on the connection; w is the worker they run
 	// on, replaced when the watchdog abandons one.
@@ -77,10 +91,14 @@ type target struct {
 	w      *worker
 	closed atomic.Bool
 
+	picMu sync.Mutex
 	// pic is the frame of the last picture, whose factor read
 	// rectangles and clicks use while the window keeps its size.
-	picMu sync.Mutex
-	pic   Frame
+	pic Frame
+	// shown is the frame of the last coordinates the model was given (a
+	// picture, or a read's rectangles): a click in picture pixels means
+	// a place in that frame, and only there.
+	shown Frame
 
 	dnsMu sync.Mutex
 	dns   map[string]dnsAnswer
@@ -91,13 +109,18 @@ type dnsAnswer struct {
 	at    time.Time
 }
 
+// errClosed is a call on, or still running when, the connection closed.
+var errClosed = fmt.Errorf("%w: %v", ErrGone, errNotConnected)
+
 // do runs fn on the connection's worker after the checks every call
-// makes. The worker's UI Automation client is fn's to use.
+// makes. The worker's UI Automation client is fn's to use. Results come
+// back through callTarget, never through variables fn writes: a job the
+// watchdog gave up on runs on, on its own thread.
 func (t *target) do(ctx context.Context, fn func(s *uiaState, w *worker) error) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed.Load() {
-		return fmt.Errorf("%w: %v", ErrGone, errNotConnected)
+		return errClosed
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -128,14 +151,47 @@ func (t *target) do(ctx context.Context, fn func(s *uiaState, w *worker) error) 
 	})
 	if errors.Is(err, errStuck) {
 		t.w = nil
-		return fmt.Errorf("%w: %s did not answer; its element ids are gone, read again", ErrNotResponding, t.exe)
+		return fmt.Errorf("%w (%s); its element ids are gone, read again", err, t.exe)
 	}
 	return err
 }
 
+// callTarget runs fn as do does and hands back what it made, only when
+// it finished: from a job the watchdog gave up on nothing comes back,
+// and that job's late result goes into a channel nobody reads rather
+// than into the caller's variables.
+func callTarget[T any](t *target, ctx context.Context, fn func(s *uiaState, w *worker) (T, error)) (T, error) {
+	res := make(chan T, 1)
+	err := t.do(ctx, func(s *uiaState, w *worker) error {
+		v, err := fn(s, w)
+		res <- v
+		return err
+	})
+	var v T
+	select {
+	case v = <-res:
+	default:
+	}
+	return v, err
+}
+
+// stopped reports whether a call in flight should end now: the
+// connection closed, its context ended, or its worker was given up on.
+func (t *target) stopped(ctx context.Context, w *worker) error {
+	switch {
+	case t.closed.Load():
+		return errClosed
+	case w != nil && w.dead.Load():
+		return errStuck
+	case ctx.Err() != nil:
+		return ctx.Err()
+	}
+	return nil
+}
+
 // check is what every call makes first: the backend can work now, the
-// window is still the one connected (handle, process, process start),
-// still shown, and still allowed.
+// window is still the one connected (handle, process, process start; a
+// Store app's own process too), still shown, and still allowed.
 func (t *target) check() error {
 	if err := t.b.available(); err != nil {
 		return err
@@ -153,14 +209,30 @@ func (t *target) check() error {
 	if f.flags&FlagInvisible != 0 {
 		return fmt.Errorf("%w: the window is hidden", ErrGone)
 	}
-	// The image is the one named at connect: a Store app's frame loses
-	// its app while minimized, and is still that app.
-	f.exe, f.path = t.exe, t.path
-	f.flags &^= FlagUnresolvedApp
+	f, err := t.asConnected(f)
+	if err != nil {
+		return err
+	}
 	if why := f.refused(); why != "" {
 		return fmt.Errorf("%w: %s", ErrRefused, why)
 	}
 	return nil
+}
+
+// asConnected is f as the connection judges it. A Store app's frame
+// that hosts another app than the one connected has ended; one whose
+// app process cannot be found now (a minimized or suspended app leaves
+// its frame) is still the app named at connect.
+func (t *target) asConnected(f facts) (facts, error) {
+	resolved := f.flags&FlagUnresolvedApp == 0
+	if !sameApp(t.appPID, t.appCreated, f.appPID, f.appCreated, resolved) {
+		return f, fmt.Errorf("%w: the window now shows another app", ErrGone)
+	}
+	if !resolved {
+		f.exe, f.path = t.exe, t.path
+		f.flags &^= FlagUnresolvedApp
+	}
+	return f, nil
 }
 
 // frame is where the window is now, with the factor its pictures get.
@@ -175,9 +247,16 @@ func (t *target) frame() Frame {
 	return f
 }
 
+// showed records the frame of coordinates just given to the model.
+func (t *target) showed(f Frame) {
+	t.picMu.Lock()
+	t.shown = f
+	t.picMu.Unlock()
+}
+
 func (t *target) Info(ctx context.Context) (Window, error) {
 	if t.closed.Load() {
-		return Window{}, fmt.Errorf("%w: %v", ErrGone, errNotConnected)
+		return Window{}, errClosed
 	}
 	f, ok := t.b.measure(t.hwnd)
 	if !ok || f.pid != t.pid || f.created != t.created {
@@ -186,8 +265,10 @@ func (t *target) Info(ctx context.Context) (Window, error) {
 	if f.flags&FlagInvisible != 0 {
 		return Window{}, fmt.Errorf("%w: the window is hidden", ErrGone)
 	}
-	f.exe, f.path = t.exe, t.path
-	f.flags &^= FlagUnresolvedApp
+	f, err := t.asConnected(f)
+	if err != nil {
+		return Window{}, err
+	}
 	return t.b.window(f), nil
 }
 
@@ -195,36 +276,61 @@ func (t *target) URL(ctx context.Context) (string, error) {
 	if !t.browser {
 		return "", nil
 	}
-	var u string
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
-		var err error
-		u, err = t.readURL(s, w)
-		return err
+	return callTarget(t, ctx, func(s *uiaState, w *worker) (string, error) {
+		return t.readURL(s, w)
 	})
-	return u, err
+}
+
+// docSet is what a search of a browser window found: every document on
+// screen that is not inside another, the largest first (the page a read
+// starts at), and the address bar when the search passed one.
+type docSet struct {
+	docs    []uintptr
+	omnibox uintptr
+}
+
+func (d *docSet) main() uintptr {
+	if len(d.docs) == 0 {
+		return 0
+	}
+	return d.docs[0]
+}
+
+func (d *docSet) release() {
+	for _, x := range d.docs {
+		release(x)
+	}
+	release(d.omnibox)
+	*d = docSet{}
 }
 
 // readRoot is where a read starts: the window, or in a Chromium window
 // the page's document, below the browser's own tabs and toolbars.
 func (t *target) readRoot(s *uiaState, w *worker, cache uintptr) (uintptr, error) {
 	if t.chromium {
-		doc, omnibox, err := t.findDocument(s, w, cache)
-		release(omnibox)
+		ds, err := t.findDocuments(s, w)
 		if err != nil {
 			return 0, err
 		}
-		if doc != 0 {
-			return doc, nil
+		main := ds.main()
+		addRef(main)
+		ds.release()
+		if main != 0 {
+			if cache == s.small {
+				return main, nil
+			}
+			u, err := s.updated(main, cache)
+			release(main)
+			return u, err
 		}
 	}
 	return s.fromHandle(t.hwnd, cache)
 }
 
-// findDocument is the window's main document (the largest on screen,
-// not one inside another) with cache's properties, and the address bar
-// when it passes one on the way. The first search on a connection waits
-// up to documentWait for a document with content to appear.
-func (t *target) findDocument(s *uiaState, w *worker, cache uintptr) (doc, omnibox uintptr, err error) {
+// findDocuments searches the window for its documents. The first search
+// on a connection waits up to documentWait for a document with content to
+// appear.
+func (t *target) findDocuments(s *uiaState, w *worker) (docSet, error) {
 	wait := time.Duration(0)
 	if !s.docWaited {
 		wait = documentWait
@@ -232,13 +338,11 @@ func (t *target) findDocument(s *uiaState, w *worker, cache uintptr) (doc, omnib
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		doc, omnibox, err = t.searchDocument(s, w, cache)
-		if err != nil || (doc != 0 && s.firstChildExists(doc)) || time.Now().After(deadline) {
-			return doc, omnibox, err
+		ds, err := t.searchDocuments(s, w)
+		if err != nil || (ds.main() != 0 && s.firstChildExists(ds.main())) || time.Now().After(deadline) || t.closed.Load() {
+			return ds, err
 		}
-		release(doc)
-		release(omnibox)
-		doc, omnibox = 0, 0
+		ds.release()
 		w.alive()
 		time.Sleep(250 * time.Millisecond)
 	}
@@ -250,100 +354,140 @@ func (s *uiaState) firstChildExists(el uintptr) bool {
 	return c != 0
 }
 
-// searchDocument walks the control view breadth first, not into
-// documents, for the documents and the address bar.
-func (t *target) searchDocument(s *uiaState, w *worker, cache uintptr) (doc, omnibox uintptr, err error) {
+// searchDocuments walks the control view breadth first, not into
+// documents, for the documents on screen and the address bar. Each
+// element's children are looked at up to maxSiblings.
+func (t *target) searchDocuments(s *uiaState, w *worker) (docSet, error) {
 	root, err := s.fromHandle(t.hwnd, s.small)
 	if err != nil {
-		return 0, 0, err
+		return docSet{}, err
 	}
 	type item struct {
 		el    uintptr
 		depth int
 	}
+	type found struct {
+		el   uintptr
+		area int
+	}
 	queue := []item{{root, 0}}
-	bestArea := -1
-	visits := 0
+	var docs []found
+	var ds docSet
 	defer func() {
 		for _, it := range queue {
 			release(it.el)
 		}
 	}()
-	for len(queue) > 0 && visits < 1500 {
+	for visits := 0; len(queue) > 0 && visits < 1500 && !t.closed.Load(); visits++ {
 		it := queue[0]
 		queue = queue[1:]
-		visits++
 		w.alive()
 		p := readCached(it.el, false)
 		switch {
 		case p.ct == ctDocument:
-			area := p.r.w() * p.r.h()
-			if !p.offscreen && area > bestArea {
-				release(doc)
-				doc, bestArea = it.el, area
+			if !p.offscreen && p.r.w() >= minDocumentSide && p.r.h() >= minDocumentSide {
+				docs = append(docs, found{it.el, p.r.w() * p.r.h()})
 			} else {
 				release(it.el)
 			}
 			continue
-		case p.ct == ctEdit && p.class == "OmniboxViewViews" && omnibox == 0:
-			omnibox = it.el
+		case p.ct == ctEdit && p.class == "OmniboxViewViews" && ds.omnibox == 0:
+			ds.omnibox = it.el
 			continue
 		}
 		if it.depth < 16 {
-			for c := s.firstChild(it.el, s.small); c != 0; {
+			n := 0
+			for c := s.firstChild(it.el, s.small); c != 0; n++ {
+				if n >= maxSiblings {
+					release(c)
+					break
+				}
 				queue = append(queue, item{c, it.depth + 1})
+				w.alive()
 				c = s.nextSibling(c, s.small)
 			}
 		}
 		release(it.el)
 	}
-	if doc != 0 && cache != s.small {
-		u, err := s.updated(doc, cache)
-		release(doc)
-		if err != nil {
-			release(omnibox)
-			return 0, 0, err
-		}
-		doc = u
+	sort.SliceStable(docs, func(i, j int) bool { return docs[i].area > docs[j].area })
+	for _, d := range docs {
+		ds.docs = append(ds.docs, d.el)
 	}
-	return doc, omnibox, nil
+	return ds, nil
 }
 
-// readURL is the active tab's address: the document's value, which is
-// its URL in Chromium and Firefox; else what the address bar shows.
+// readURL is the active tab's address: the main document's value, which
+// is its URL in Chromium and Firefox; else what the address bar shows.
 func (t *target) readURL(s *uiaState, w *worker) (string, error) {
-	doc, omnibox, err := t.findDocument(s, w, s.small)
+	ds, err := t.findDocuments(s, w)
 	if err != nil {
 		return "", err
 	}
-	defer release(doc)
-	defer release(omnibox)
-	if doc != 0 {
-		if v, err := currentString(doc, propValueValue); err == nil && strings.TrimSpace(v) != "" {
+	defer ds.release()
+	if main := ds.main(); main != 0 {
+		if v, err := currentString(main, propValueValue); err == nil && strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v), nil
 		}
 	}
-	if omnibox != 0 {
-		if v, err := currentString(omnibox, propValueValue); err == nil && strings.TrimSpace(v) != "" {
-			v = strings.TrimSpace(v)
-			// The address bar leaves out "https://"; what it shows
-			// without a scheme is a web address.
-			if !strings.Contains(v, "://") && !strings.HasPrefix(strings.ToLower(v), "about:") {
-				v = "https://" + v
-			}
-			return v, nil
-		}
+	if v := omniboxURL(ds.omnibox); v != "" {
+		return v, nil
 	}
 	return "", fmt.Errorf("%w: the address of the active tab could not be read", ErrRefused)
 }
 
-// checkURL refuses a browser whose active tab is not an address the model
-// may see or act on.
+// omniboxURL is the address bar's address, as an address to check.
+func omniboxURL(omnibox uintptr) string {
+	if omnibox == 0 {
+		return ""
+	}
+	v, err := currentString(omnibox, propValueValue)
+	if err != nil {
+		return ""
+	}
+	return AddressBarURL(v)
+}
+
+// pageURLs are the addresses of every page the window shows: a split
+// view, a side panel and docked developer tools are each a document of
+// their own beside the tab's, and each is on the screen, in a picture,
+// and under a click. A document whose address cannot be read is an
+// error: what cannot be checked is not shown or acted on.
+func (t *target) pageURLs(s *uiaState, w *worker) ([]string, error) {
+	ds, err := t.findDocuments(s, w)
+	if err != nil {
+		return nil, err
+	}
+	defer ds.release()
+	var out []string
+	for _, d := range ds.docs {
+		v, err := currentString(d, propValueValue)
+		if v = strings.TrimSpace(v); err != nil || v == "" {
+			// The address bar speaks for the one page of a window
+			// that shows one.
+			if b := omniboxURL(ds.omnibox); len(ds.docs) == 1 && b != "" {
+				v = b
+			} else {
+				return nil, fmt.Errorf("%w: a page this window shows has no address that could be read", ErrRefused)
+			}
+		}
+		out = append(out, v)
+	}
+	if len(out) == 0 {
+		if b := omniboxURL(ds.omnibox); b != "" {
+			return []string{b}, nil
+		}
+		return nil, fmt.Errorf("%w: the address of the active tab could not be read", ErrRefused)
+	}
+	return out, nil
+}
+
+// checkURL refuses a browser any of whose shown pages is not an address
+// the model may see or act on.
 func (t *target) checkURL(s *uiaState, w *worker) error {
 	if !t.browser {
 		return nil
 	}
-	raw, err := t.readURL(s, w)
+	urls, err := t.pageURLs(s, w)
 	if err != nil {
 		return err
 	}
@@ -357,13 +501,17 @@ func (t *target) checkURL(s *uiaState, w *worker) error {
 		}
 		local = kept
 	}
-	if why := URLRefusal(raw, local); why != "" {
-		return fmt.Errorf("%w: %s", ErrRefused, why)
-	}
-	u, _ := url.Parse(raw)
-	if u != nil {
-		if host := HostOfURL(u); host != "" && t.resolvesHere(host) {
-			return fmt.Errorf("%w: the active tab's host %s is this computer, where localcode itself is served", ErrRefused, host)
+	for _, raw := range urls {
+		if why := URLRefusal(raw, local); why != "" {
+			if len(urls) > 1 {
+				why = "of the pages this window shows, " + why
+			}
+			return fmt.Errorf("%w: %s", ErrRefused, why)
+		}
+		if u, _ := url.Parse(raw); u != nil {
+			if host := HostOfURL(u); host != "" && t.resolvesHere(host) {
+				return fmt.Errorf("%w: the host %s of a page this window shows is this computer, where localcode itself is served", ErrRefused, host)
+			}
 		}
 	}
 	return nil
@@ -435,7 +583,8 @@ type walk struct {
 func (k *walk) visit(el uintptr, depth int, parentName string) {
 	k.w.alive()
 	k.visits++
-	if k.stopped || k.visits > k.budget || depth > maxDepth || len(k.nodes) >= k.max || k.text > readTextBudget {
+	if k.stopped || k.visits > k.budget || depth > maxDepth || len(k.nodes) >= k.max || k.text > readTextBudget ||
+		k.t.closed.Load() || k.w.dead.Load() {
 		k.stopped = true
 		release(el)
 		return
@@ -498,6 +647,14 @@ func (k *walk) visit(el uintptr, depth int, parentName string) {
 	}
 }
 
+// finish is a walk's nodes, or why it ended early without them.
+func (k *walk) finish(ctx context.Context) ([]Node, error) {
+	if err := k.t.stopped(ctx, k.w); err != nil {
+		return nil, err
+	}
+	return k.nodes, nil
+}
+
 func (t *target) Read(ctx context.Context, opts ReadOptions) ([]Node, error) {
 	max := opts.MaxNodes
 	if max <= 0 {
@@ -506,21 +663,23 @@ func (t *target) Read(ctx context.Context, opts ReadOptions) ([]Node, error) {
 	if max > maxReadNodes {
 		max = maxReadNodes
 	}
-	var nodes []Node
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
+	return callTarget(t, ctx, func(s *uiaState, w *worker) ([]Node, error) {
 		if err := t.checkURL(s, w); err != nil {
-			return err
+			return nil, err
 		}
 		root, err := t.startAt(s, w, opts.Root)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		k := &walk{t: t, s: s, w: w, f: t.frame(), max: max, budget: readVisitBudget, values: true}
+		f := t.frame()
+		k := &walk{t: t, s: s, w: w, f: f, max: max, budget: readVisitBudget, values: true}
 		k.visit(root, 0, "")
-		nodes = k.nodes
-		return nil
+		nodes, err := k.finish(ctx)
+		if err == nil {
+			t.showed(f)
+		}
+		return nodes, err
 	})
-	return nodes, err
 }
 
 // startAt is the element a read or find starts at: a named element, or
@@ -534,16 +693,20 @@ func (t *target) startAt(s *uiaState, w *worker, id string) (uintptr, error) {
 }
 
 // resolve is the element an id names, as a new reference with cache's
-// properties fetched now, after checking it is still there and still
-// what it was (its name and control type).
+// properties fetched now, after checking it is still there, still what
+// it was (its name and control type), and still in the connected window:
+// an element can leave the window it was read in (a browser tab dragged
+// out into a window of its own keeps its elements), and an id must never
+// reach a window that was not connected.
 func (t *target) resolve(s *uiaState, id string, cache uintptr) (uintptr, props, error) {
+	id = strings.TrimSpace(id)
 	e := s.ids.get(id)
 	if e == nil {
 		return 0, props{}, fmt.Errorf("%w (%s)", ErrStale, id)
 	}
 	u, err := s.updated(e.el, cache)
 	if err != nil {
-		s.ids.forget(strings.TrimSpace(id))
+		s.ids.forget(id)
 		return 0, props{}, fmt.Errorf("%w (%s)", ErrStale, id)
 	}
 	p := readCached(u, cache == s.full)
@@ -551,7 +714,33 @@ func (t *target) resolve(s *uiaState, id string, cache uintptr) (uintptr, props,
 		release(u)
 		return 0, props{}, fmt.Errorf("%w (%s is now %s %q, was %s %q)", ErrStale, id, RoleName(p.ct), p.name, RoleName(e.ct), e.name)
 	}
+	if !t.inWindow(s, u) {
+		release(u)
+		s.ids.forget(id)
+		return 0, props{}, fmt.Errorf("%w (%s is no longer in this window)", ErrStale, id)
+	}
 	return u, p, nil
+}
+
+// inWindow reports whether el is part of the connected window: the
+// nearest window handle at or above it is the window's, one of its own
+// windows (a dialog, a popup), or a menu its process opened.
+func (t *target) inWindow(s *uiaState, el uintptr) bool {
+	cur := el
+	addRef(cur)
+	defer func() { release(cur) }()
+	for i := 0; i < maxDepth; i++ {
+		if h := cachedHandle(cur); h != 0 {
+			return t.owns(h)
+		}
+		p := s.parent(cur, s.small)
+		if p == 0 {
+			return false
+		}
+		release(cur)
+		cur = p
+	}
+	return false
 }
 
 func (t *target) Find(ctx context.Context, role, name string) ([]Node, error) {
@@ -567,43 +756,44 @@ func (t *target) Find(ctx context.Context, role, name string) ([]Node, error) {
 			return nil, fmt.Errorf("unknown role %q; roles are the control types a read shows (Button, Edit, ListItem, ...)", role)
 		}
 	}
-	var nodes []Node
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
+	return callTarget(t, ctx, func(s *uiaState, w *worker) ([]Node, error) {
 		if err := t.checkURL(s, w); err != nil {
-			return err
+			return nil, err
 		}
 		root, err := t.readRoot(s, w, s.full)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		k := &walk{t: t, s: s, w: w, f: t.frame(), max: maxFindResults, budget: findVisitBudget, values: true,
+		f := t.frame()
+		k := &walk{t: t, s: s, w: w, f: f, max: maxFindResults, budget: findVisitBudget, values: true,
 			match: func(ct int32, n string) bool {
 				return RoleMatches(ct, role) && (want == "" || strings.Contains(strings.ToLower(n), want))
 			}}
 		k.visit(root, 0, "")
-		nodes = k.nodes
-		return nil
+		nodes, err := k.finish(ctx)
+		if err == nil {
+			t.showed(f)
+		}
+		return nodes, err
 	})
-	return nodes, err
 }
 
 func (t *target) Text(ctx context.Context, element string) (string, error) {
-	var out string
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
+	return callTarget(t, ctx, func(s *uiaState, w *worker) (string, error) {
 		if err := t.checkURL(s, w); err != nil {
-			return err
+			return "", err
 		}
 		el, p, err := t.resolve(s, element, s.full)
 		if err != nil {
-			return err
+			return "", err
 		}
 		defer release(el)
 		if p.password {
-			return fmt.Errorf("%w: a password field's text is never read", ErrRefused)
+			return "", fmt.Errorf("%w: a password field's text is never read", ErrRefused)
 		}
 		text, ok, err := s.textOf(el, maxTextRunes)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !ok {
 			// No text pattern anywhere above: the names and values
@@ -611,8 +801,12 @@ func (t *target) Text(ctx context.Context, element string) (string, error) {
 			k := &walk{t: t, s: s, w: w, f: t.frame(), max: maxReadNodes, budget: readVisitBudget, values: true}
 			addRef(el)
 			k.visit(el, 0, "")
+			nodes, err := k.finish(ctx)
+			if err != nil {
+				return "", err
+			}
 			var b strings.Builder
-			for _, n := range k.nodes {
+			for _, n := range nodes {
 				line := strings.TrimSpace(n.Name)
 				if n.Value != "" && n.Value != n.Name {
 					line = strings.TrimSpace(line + " " + n.Value)
@@ -624,40 +818,46 @@ func (t *target) Text(ctx context.Context, element string) (string, error) {
 			}
 			text = b.String()
 		}
-		out = cut(text, maxTextRunes)
-		return nil
+		return cut(text, maxTextRunes), nil
 	})
-	return out, err
 }
 
+// errNotDPIAware refuses what needs screen pixels on a thread Windows
+// would not make per-monitor DPI aware: on a scaled display every
+// rectangle, picture and click would be in another space.
+var errNotDPIAware = fmt.Errorf("%w: this Windows could not give localcode's worker per-monitor DPI awareness, so pictures and clicks would land in the wrong place", ErrUnavailable)
+
 func (t *target) Screenshot(ctx context.Context) (Picture, error) {
-	var pic Picture
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
+	return callTarget(t, ctx, func(s *uiaState, w *worker) (Picture, error) {
+		if !w.dpiAware {
+			return Picture{}, errNotDPIAware
+		}
 		if err := t.checkURL(s, w); err != nil {
-			return err
+			return Picture{}, err
 		}
 		if isIconic(t.hwnd) {
-			return fmt.Errorf("%w: the window is minimized, and is never restored for a picture; read it instead, or restore it yourself", ErrRefused)
+			return Picture{}, fmt.Errorf("%w: the window is minimized, and is never restored for a picture; read it instead, or restore it yourself", ErrRefused)
 		}
 		img, f, err := capture(t.hwnd)
 		if err != nil {
-			return err
+			return Picture{}, err
 		}
 		w.alive()
 		if IsBlank(img) {
-			return fmt.Errorf("%w: this app blocks pictures of its window", ErrRefused)
+			return Picture{}, fmt.Errorf("%w: %s", ErrRefused, blankPictureReason)
 		}
 		p, f, err := EncodePicture(img, f)
 		if err != nil {
-			return err
+			return Picture{}, err
+		}
+		if err := t.stopped(ctx, w); err != nil {
+			return Picture{}, err
 		}
 		t.picMu.Lock()
-		t.pic = f
+		t.pic, t.shown = f, f
 		t.picMu.Unlock()
-		pic = p
-		return nil
+		return p, nil
 	})
-	return pic, err
 }
 
 func (t *target) Act(ctx context.Context, action, element, value string) (Change, error) {
@@ -667,26 +867,36 @@ func (t *target) Act(ctx context.Context, action, element, value string) (Change
 	default:
 		return Change{}, fmt.Errorf("unknown action %q: invoke, toggle, expand, collapse, select, focus or set_value", action)
 	}
-	var ch Change
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
+	var applied atomic.Bool
+	ch, err := callTarget(t, ctx, func(s *uiaState, w *worker) (Change, error) {
 		if err := t.personWorking(); err != nil {
-			return err
+			return Change{}, err
 		}
 		if err := t.checkURL(s, w); err != nil {
-			return err
+			return Change{}, err
 		}
 		el, p, err := t.resolve(s, element, s.full)
 		if err != nil {
-			return err
+			return Change{}, err
 		}
 		defer release(el)
-		before := t.fingerprint(s, w)
-		if err := t.apply(s, el, p, action, value); err != nil {
-			return err
+		before := t.fingerprint(ctx, s, w)
+		if err := t.stopped(ctx, w); err != nil {
+			return Change{}, err
 		}
-		ch = t.changeSince(s, w, before)
-		return t.checkURLAfter(s, w)
+		if err := t.apply(s, el, p, action, value); err != nil {
+			if errors.Is(err, ErrNotResponding) {
+				return Change{}, fmt.Errorf("%w; it may have been carried out all the same: read before trying again", err)
+			}
+			return Change{}, err
+		}
+		applied.Store(true)
+		ch := t.changeSince(ctx, s, w, before)
+		return ch, t.checkURLAfter(s, w)
 	})
+	if errors.Is(err, errStuck) && applied.Load() {
+		err = fmt.Errorf("%w: the %s was carried out, then %s stopped answering; read it before acting again", ErrNotResponding, action, t.exe)
+	}
 	return ch, err
 }
 
@@ -719,6 +929,11 @@ func (t *target) apply(s *uiaState, el uintptr, p props, action, value string) e
 	case "select":
 		return call(patSelectionItem, &iidSelectionItemPattern, slotSelect)
 	case "focus":
+		// Focus restores and fronts a window; a minimized one stays as
+		// the person left it, as it does for pictures and input.
+		if isIconic(t.hwnd) {
+			return fmt.Errorf("%w: %s is minimized; focusing would restore it, which is left to you", ErrRefused, t.exe)
+		}
 		if ancestor(foreground(), gaRootOwner) != t.hwnd {
 			if since := time.Since(t.b.sink.lastPhysical()); since < frontQuiet {
 				return fmt.Errorf("%w: focusing %s would bring it to the front while you are using the computer; bring %s to the front, or wait", ErrBusy, desc, t.exe)
@@ -785,29 +1000,59 @@ type fingerprint struct {
 	hash  uint64
 }
 
-func (t *target) fingerprint(s *uiaState, w *worker) fingerprint {
+// focusInWindow reports whether the keyboard focus is in the connected
+// window: its window (or one of its own) is in front, and the focused
+// window of the thread in front is one of its own.
+func (t *target) focusInWindow() bool {
+	fg := foreground()
+	if fg == 0 || ancestor(fg, gaRootOwner) != t.hwnd {
+		return false
+	}
+	_, tid := windowPID(fg)
+	var gti guiThreadInfo
+	gti.size = uint32(unsafe.Sizeof(gti))
+	if r, _, _ := procGetGUIThreadInfo.Call(uintptr(tid), uintptr(unsafe.Pointer(&gti))); r == 0 {
+		return false
+	}
+	return gti.focus == 0 || t.owns(gti.focus)
+}
+
+// fingerprint looks at the window, within fingerprintBudget. The focused
+// element counts only when the focus is in the connected window: the
+// focus anywhere else is the person's, in another program, and neither
+// its name nor its text is any of the model's business.
+func (t *target) fingerprint(ctx context.Context, s *uiaState, w *worker) fingerprint {
 	// Best effort: a walk that times out here makes the report less
 	// precise and does not turn the call it reports on into a failure.
 	saved := s.timeouts
 	s.timeouts = 0
 	defer func() { s.timeouts = saved }()
+	deadline := time.Now().Add(fingerprintBudget)
+	over := func() bool { return time.Now().After(deadline) || t.stopped(ctx, w) != nil }
 	fp := fingerprint{title: CleanTitle(windowText(t.hwnd))}
 	h := fnv.New64a()
-	if el := s.focused(); el != 0 {
-		var pid int32
-		comCall(el, slotElemCurrentProcessID, uintptr(unsafe.Pointer(&pid)))
-		if uint32(pid) == t.pid || uint32(pid) == t.appPID || t.chromium {
-			p := readCached(el, false)
-			if p.name != "" || p.ct != 0 {
-				fp.focus = fmt.Sprintf("%s %q", RoleName(p.ct), cut(p.name, 80))
-			}
-			if !p.password {
-				if v, err := currentString(el, propValueValue); err == nil {
-					h.Write([]byte(v))
+	if t.focusInWindow() {
+		if el := s.focused(); el != 0 {
+			hw := cachedHandle(el)
+			// Asked again after the element is in hand: the focus can
+			// move between the two.
+			if t.focusInWindow() && (hw == 0 || t.owns(hw)) {
+				p := readCached(el, false)
+				if p.name != "" || p.ct != 0 {
+					fp.focus = fmt.Sprintf("%s %q", RoleName(p.ct), cut(p.name, 80))
+				}
+				if !p.password && !over() {
+					if v, err := currentString(el, propValueValue); err == nil {
+						h.Write([]byte(v))
+					}
 				}
 			}
+			release(el)
 		}
-		release(el)
+	}
+	if over() {
+		fp.hash = h.Sum64()
+		return fp
 	}
 	root, err := t.readRoot(s, w, s.small)
 	if err == nil {
@@ -815,7 +1060,8 @@ func (t *target) fingerprint(s *uiaState, w *worker) fingerprint {
 		var visit func(el uintptr, depth int)
 		visit = func(el uintptr, depth int) {
 			defer release(el)
-			if n >= 150 || depth > 24 {
+			if n >= 150 || depth > 24 || over() {
+				n = 150
 				return
 			}
 			n++
@@ -840,12 +1086,12 @@ func (t *target) fingerprint(s *uiaState, w *worker) fingerprint {
 
 // changeSince compares the window now with before, giving the app a
 // moment to answer the action first.
-func (t *target) changeSince(s *uiaState, w *worker, before fingerprint) Change {
+func (t *target) changeSince(ctx context.Context, s *uiaState, w *worker, before fingerprint) Change {
 	deadline := time.Now().Add(1200 * time.Millisecond)
 	time.Sleep(150 * time.Millisecond)
 	for {
-		now := t.fingerprint(s, w)
-		if now != before || time.Now().After(deadline) {
+		now := t.fingerprint(ctx, s, w)
+		if now != before || time.Now().After(deadline) || t.stopped(ctx, w) != nil {
 			return diff(before, now)
 		}
 		w.alive()
@@ -871,39 +1117,43 @@ func (t *target) Wait(ctx context.Context, d time.Duration) (Change, error) {
 	if d > 10*time.Second {
 		d = 10 * time.Second
 	}
-	var ch Change
-	err := t.do(ctx, func(s *uiaState, w *worker) error {
+	return callTarget(t, ctx, func(s *uiaState, w *worker) (Change, error) {
 		if err := t.checkURL(s, w); err != nil {
-			return err
+			return Change{}, err
 		}
-		before := t.fingerprint(s, w)
+		before := t.fingerprint(ctx, s, w)
 		deadline := time.Now().Add(d)
 		for time.Now().Before(deadline) {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if err := t.stopped(ctx, w); err != nil {
+				return Change{}, err
 			}
 			w.alive()
 			time.Sleep(300 * time.Millisecond)
-			now := t.fingerprint(s, w)
+			now := t.fingerprint(ctx, s, w)
 			if now != before {
-				ch = diff(before, now)
-				return nil
+				return diff(before, now), nil
 			}
 		}
-		return nil
+		return Change{}, t.stopped(ctx, w)
 	})
-	return ch, err
 }
 
+// Close ends the connection without waiting on a call in flight: the
+// call sees the connection closed at its next step (a walk at each
+// element, input before each chunk, a wait at each look) and ends; the
+// worker is stopped once it has, its COM objects released on its own
+// thread.
 func (t *target) Close() {
 	if t.closed.Swap(true) {
 		return
 	}
-	t.mu.Lock()
-	if t.w != nil {
-		t.w.stop()
-		t.w = nil
-	}
-	t.mu.Unlock()
 	t.b.forget(t)
+	go func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.w != nil {
+			t.w.stop()
+			t.w = nil
+		}
+	}()
 }
