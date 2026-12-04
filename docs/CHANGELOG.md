@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.190.0
+
+Apps on this computer: connect a window on Windows, and the model reads and works in it beside you.
+
+**Added**
+
+* Apps on this computer (Windows): **+ connect app** in the right panel or `/connect-app` lists the windows open on this computer; the one you pick is connected to the conversation, and the model reads it, takes pictures of it, clicks and types in it
+* `apps` tool: `list`, `read`, `find`, `text`, `screenshot`, `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value`, `click`, `drag`, `scroll`, `type`, `key`, `wait`
+* Reading through UI Automation from pure Go: names, values, roles and rectangles of a window's controls, for text-only models; pictures through PrintWindow for models that see
+* Right panel **Apps** section: connected apps with **Hold** and **Disconnect**; a window picker with refusals and warnings; the same picker in the TUI
+* `"apps"` in config.json, `/apps [on|off|list|connect|hold|release|disconnect]`, and **Apps on this computer** on the settings window's Tools tab
+* `apps_input` permission rule key, matched against `<program> <action> [text]`
+* Windows end-to-end test of the backend on Notepad, File Explorer and Edge (`apps-e2e.yml`)
+
+**Safety**
+
+* Only the person connects a window, with a key press or click of theirs in the last 3 seconds; the model has no way to
+* Refused windows: localcode's own, terminals and shells, the taskbar and desktop, system tools, programs running at a higher level
+* Input checked before every chunk: the window in front, its focus, the point under the pointer, the integrity level; refused keys (Windows-key combinations, Alt+Tab, Ctrl+Alt combinations, pasting the clipboard, developer tools in browsers)
+* The person first: no model input for 10 seconds after their own in the app, the front taken only after 3 quiet seconds, an action stopped by their keyboard or mouse, **Hold**
+* Browser windows: every visible page's address checked before and after each read and action; localcode's own pages, this computer's addresses, non-web addresses and `browser` deny rules refused
+* Questions: the first action in a window asks, with an answer for that connection and no **Always allow**; typing and setting a value ask every time with the text; every action in File Explorer asks
+* While an app action settles, the daemon refuses every change but the ones that stop the model, so the model cannot answer its own questions through a window it can see
+* Window content returned between markers the model cannot predict, marked as data
+
 ## v0.189.2
 
 Copy and paste between the browser panel and everything else.
