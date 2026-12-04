@@ -930,16 +930,15 @@ func TestAppsInputRules(t *testing.T) {
 	}
 	_, before := e.editorValue(tg, "read before the abandoned typing")
 	abandoned := make(chan error, 1)
-	base := theSink.injected.Load()
+	const words = 500
 	go func() {
-		_, err := tg.Type(ctx, Keys{Text: strings.Repeat("abandoned ", 120)}, true)
+		_, err := tg.Type(ctx, Keys{Text: strings.Repeat("abandoned ", words)}, true)
 		abandoned <- err
 	}()
-	// Given up on once some of the text is in: the sink counts the keys
-	// as they go.
-	for deadline := time.Now().Add(10 * time.Second); theSink.injected.Load()-base < 40 && time.Now().Before(deadline); {
-		time.Sleep(10 * time.Millisecond)
-	}
+	// Given up on while the text is still going in. Timed, not counted:
+	// the raw input sink sees no event for a character typed as Unicode
+	// (VK_PACKET), so its count does not move while text is typed.
+	time.Sleep(250 * time.Millisecond)
 	w.dead.Store(true)
 	err = <-abandoned
 	if !errors.Is(err, ErrNotResponding) || !strings.Contains(err.Error(), "already sent") {
@@ -950,8 +949,8 @@ func TestAppsInputRules(t *testing.T) {
 	time.Sleep(time.Second)
 	_, later := e.editorValue(tg, "read a second after the abandoned typing")
 	typed := strings.Count(after, "abandoned") - strings.Count(before, "abandoned")
-	if typed == 0 || typed >= 120 || later != after {
-		e.fail(tg, "typing on an abandoned worker", "%d of 120 words typed, and %d more a second later: the job went on", typed, strings.Count(later, "abandoned")-strings.Count(after, "abandoned"))
+	if typed == 0 || typed >= words || later != after {
+		e.fail(tg, "typing on an abandoned worker", "%d of %d words typed, and %d more a second later: the job went on", typed, words, strings.Count(later, "abandoned")-strings.Count(after, "abandoned"))
 	}
 
 	// Closing does not wait for a call in flight, and the call ends soon
