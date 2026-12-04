@@ -164,6 +164,16 @@ type Daemon struct {
 	WindowStatePath string
 	windowStateMu   sync.Mutex
 
+	// UploadsDir holds the files dropped on the prompt box, a directory
+	// per conversation (uploads.go). Only a daemon given one removes a
+	// deleted conversation's files (uploads_sweep.go); one that is not
+	// keeps them under the home directory and removes none.
+	UploadsDir string
+	// uploadsMu is held by a sweep of deleted conversations' uploads,
+	// and read-held by a fork while it copies a log that may name them.
+	uploadsMu   sync.RWMutex
+	uploadSweep uploadSweep
+
 	// PickDirectory opens a native folder picker on the machine the daemon
 	// runs on, and is nil unless that machine is also the one looking at
 	// the screen — i.e. only the desktop-window mode sets it. A daemon

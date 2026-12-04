@@ -593,9 +593,13 @@ func (t AppsTool) permit(ctx context.Context, c appctl.Conn, call appsCall, subj
 	}
 	// A rule decides when the answer does not depend on whether the key
 	// asks by default: an allow, a deny, or an ask rule (which asks every
-	// time), and skip_permissions.
+	// time), and the conversation's skip_all.
 	cfg := t.loop.Config
-	if cfg.ResolvePermissionFor(ctx, config.AppsInputToolName, subject, true) == cfg.ResolvePermissionFor(ctx, config.AppsInputToolName, subject, false) {
+	rctx := ctx
+	if t.loop.Permissions != nil {
+		rctx = t.loop.Permissions.WithSkipAll(ctx)
+	}
+	if cfg.ResolvePermissionFor(rctx, config.AppsInputToolName, subject, true) == cfg.ResolvePermissionFor(rctx, config.AppsInputToolName, subject, false) {
 		return reg.PermitNamed(ctx, config.AppsInputToolName, subject, describe, true)
 	}
 	// No "always": the subject names a connection, which ends with the

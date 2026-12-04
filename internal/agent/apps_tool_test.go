@@ -16,6 +16,7 @@ import (
 	"localcode/internal/appctl/appctltest"
 	"localcode/internal/config"
 	"localcode/internal/events"
+	"localcode/internal/session"
 	"localcode/internal/tools"
 )
 
@@ -91,11 +92,14 @@ func (w *appsWorld) restartBroker() {
 	loop := w.loop
 	broker := NewPermissionBroker(loop.Store)
 	reg := tools.NewRegistry(w.permission(broker))
+	// As the daemon wires it (cmd/localcode buildRegistry): the rules are
+	// read with the conversation's own skip_all.
+	policy := NewPermissionPolicy(loop.Store, loop.Config)
 	reg.Resolver = tools.ComposeResolver(
 		func(ctx context.Context, toolName, subject string, static bool) tools.Decision {
-			return tools.Decision(loop.Config.ResolvePermissionFor(ctx, toolName, subject, static))
+			return tools.Decision(loop.Config.ResolvePermissionFor(policy.WithSkipAll(ctx), toolName, subject, static))
 		},
-		NewPermissionPolicy(loop.Store, loop.Config).ToolsPolicy(),
+		policy.ToolsPolicy(),
 	)
 	reg.Register(NewAppsTool(loop))
 	loop.Tools = reg
@@ -442,6 +446,28 @@ func TestEveryActionInFileExplorerAsks(t *testing.T) {
 	q := w.questions()
 	if len(q) != 3 || q[0]["once"] != true || q[0]["rule"] != "explorer.exe invoke" {
 		t.Errorf("asked %d times: %v", len(q), q)
+	}
+}
+
+// A conversation that turned its own skip_all off, with skip_permissions
+// on in config.json, is asked as one with both off: the first action in a
+// window offers an answer for the window. Read against the default, the
+// rules answered alike with and without the key's own ask, and the
+// question was put as an ask rule's, every time.
+func TestAConversationsOwnSkipAllOffIsOfferedTheWindowsAnswer(t *testing.T) {
+	w := newAppsWorld(t)
+	w.connect(t, notepadWin(1))
+	w.loop.Config.SetSkipPermissionsRuntime(true)
+	no := false
+	if err := w.loop.Permissions.Set("s1", session.SwitchSkipAll, &no); err != nil {
+		t.Fatal(err)
+	}
+	w.setAnswer(true, ScopeSession)
+	if res := w.call(t, map[string]any{"action": "click", "app": "a1", "element": "e5"}); res.IsError {
+		t.Fatal(res.Content)
+	}
+	if q := w.questions(); len(q) != 1 || q[0]["rule"] != "notepad.exe window a1" || q[0]["once"] == true {
+		t.Fatalf("asked %v", q)
 	}
 }
 

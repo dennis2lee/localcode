@@ -656,6 +656,7 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	// window after an update is a successor that does not know there is
 	// a window, and only a window's page ever asks.
 	d.WindowStatePath = filepath.Join(e.home, ".localcode", "window-state.json")
+	d.UploadsDir = filepath.Join(e.home, ".localcode", "uploads")
 
 	return d, cleanup, nil
 }
@@ -673,11 +674,16 @@ func buildRegistry(cfg *config.Config, broker *agent.PermissionBroker, store *se
 	// workspace boundary, then the two skips. The four switches are
 	// per session, so the policy takes the session off the context and
 	// falls back to this config's defaults.
+	//
+	// The rules are read with the asking conversation's own skip_all,
+	// which config.json only defaults.
+	policy := agent.NewPermissionPolicy(store, cfg).ToolsPolicy()
 	registry.Resolver = tools.ComposeResolver(
 		func(ctx context.Context, toolName, subject string, staticRequiresPermission bool) tools.Decision {
+			ctx = config.WithSkipAll(ctx, policy.SkipAll(ctx))
 			return tools.Decision(cfg.ResolvePermissionFor(ctx, toolName, subject, staticRequiresPermission))
 		},
-		agent.NewPermissionPolicy(store, cfg).ToolsPolicy(),
+		policy,
 	)
 	registry.Hooks = cfg.Hooks
 	registry.Register(tools.ReadFile{})

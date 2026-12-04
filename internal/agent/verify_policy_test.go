@@ -1,8 +1,12 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"localcode/internal/config"
+	"localcode/internal/session"
 )
 
 // The permission mode decides what the model is told about running
@@ -10,14 +14,12 @@ import (
 func TestTheVerifyPolicyFollowsThePermissionMode(t *testing.T) {
 	loop, _ := testLoop(t, "")
 
-	loop.Config.SetSkipPermissionsRuntime(true)
-	skipped := loop.verifyPolicyFor([]string{"check", "bash"})
+	skipped := loop.verifyPolicyFor([]string{"check", "bash"}, true)
 	if !strings.Contains(skipped, "without asking") || !strings.Contains(skipped, "the check tool") {
 		t.Errorf("with permissions skipped: %q", skipped)
 	}
 
-	loop.Config.SetSkipPermissionsRuntime(false)
-	asking := loop.verifyPolicyFor([]string{"check", "bash"})
+	asking := loop.verifyPolicyFor([]string{"check", "bash"}, false)
 	if !strings.Contains(asking, "waits for the person") {
 		t.Errorf("with approvals on: %q", asking)
 	}
@@ -27,8 +29,40 @@ func TestTheVerifyPolicyFollowsThePermissionMode(t *testing.T) {
 
 	// A turn with no way to run anything is told nothing, rather than
 	// being given advice about a tool it does not have.
-	if got := loop.verifyPolicyFor([]string{"read_file", "grep"}); got != "" {
+	if got := loop.verifyPolicyFor([]string{"read_file", "grep"}, true); got != "" {
 		t.Errorf("a turn with no check tool got %q", got)
+	}
+}
+
+// The mode is the conversation's own skip_all, which skip_permissions in
+// config.json only defaults: a conversation that turned it off is told
+// its commands wait for the person, and one that turned it on that they
+// do not.
+func TestTheVerifyPolicyIsTheConversationsMode(t *testing.T) {
+	loop, sid := testLoop(t, "")
+	no, yes := false, true
+
+	loop.Config.SetSkipPermissionsRuntime(true)
+	if !loop.skipAllFor(sid) {
+		t.Error("a conversation with no answer of its own does not follow the default on")
+	}
+	if err := loop.Permissions.Set(sid, session.SwitchSkipAll, &no); err != nil {
+		t.Fatal(err)
+	}
+	if loop.skipAllFor(sid) {
+		t.Error("a conversation that turned skip_all off is told its commands run without asking")
+	}
+	act := loop.activationFor(context.Background(), sid, "general-purpose", config.AgentConfig{}, "", config.Profile{}, 0, []string{"check", "bash"})
+	if act.Flags["skip_permissions"] || !strings.Contains(act.Value(valVerifyPolicy), "waits for the person") {
+		t.Errorf("a conversation that turned skip_all off is given flag %v and %q", act.Flags["skip_permissions"], act.Value(valVerifyPolicy))
+	}
+
+	loop.Config.SetSkipPermissionsRuntime(false)
+	if err := loop.Permissions.Set(sid, session.SwitchSkipAll, &yes); err != nil {
+		t.Fatal(err)
+	}
+	if !loop.skipAllFor(sid) {
+		t.Error("a conversation that turned skip_all on is told its commands wait for the person")
 	}
 }
 

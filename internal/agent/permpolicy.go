@@ -46,6 +46,21 @@ func (p *PermissionPolicy) OnFor(sessionID string, sw session.Switch) bool {
 	return p.byDefault(sw)
 }
 
+// WithSkipAll gives the permission decisions made under ctx the skip_all
+// answer of the session ctx belongs to. See config.WithSkipAll.
+func (p *PermissionPolicy) WithSkipAll(ctx context.Context) context.Context {
+	return config.WithSkipAll(ctx, p.On(ctx, session.SwitchSkipAll))
+}
+
+// skipAllFor is a session's skip_all answer: its own, its parent's, or
+// config.json's.
+func (l *Loop) skipAllFor(sessionID string) bool {
+	if l.Permissions != nil {
+		return l.Permissions.OnFor(sessionID, session.SwitchSkipAll)
+	}
+	return l.Config.PermissionsSkipped()
+}
+
 // Source says where a session's effective answer comes from: its own
 // setting, an ancestor's, or the daemon default. Clients show it so a
 // checkbox that is on can say whether this conversation turned it on.

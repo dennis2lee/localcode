@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"unicode"
@@ -18,6 +19,30 @@ func (c *Config) PermissionsSkipped() bool {
 	c.permMu.RLock()
 	defer c.permMu.RUnlock()
 	return c.SkipPermissions != nil && *c.SkipPermissions
+}
+
+// skipAllKey carries one permission decision's own skip_all answer.
+type skipAllKey struct{}
+
+// WithSkipAll gives the permission decisions made under ctx the skip_all
+// answer of the conversation that asks: its own, its parent's, or the
+// default. Without it a decision follows skip_permissions, the default.
+//
+// The skip downgrade is made here as well as after the workspace boundary
+// (see tools.ComposeResolver), and here it read only the default: with
+// skip_permissions true, a conversation that turned its own skip_all off
+// was still allowed every tool prompt.
+func WithSkipAll(ctx context.Context, on bool) context.Context {
+	return context.WithValue(ctx, skipAllKey{}, on)
+}
+
+// promptsSkipped is the skip_all answer for one decision: the one ctx
+// carries (WithSkipAll), or the default.
+func (c *Config) promptsSkipped(ctx context.Context) bool {
+	if on, ok := ctx.Value(skipAllKey{}).(bool); ok {
+		return on
+	}
+	return c.PermissionsSkipped()
 }
 
 // ToolPermissionsSkipped, ReadOutsideAllowed and WriteOutsideAllowed are

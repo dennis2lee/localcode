@@ -229,7 +229,7 @@ func TestAReleasedSessionIsReReadAndAnnouncedIdle(t *testing.T) {
 		f.Write(append(line, '\n'))
 	}
 	f.Close()
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -281,7 +281,7 @@ func TestAReleaseDoesNotAnnounceIdleOverATurnThatBegan(t *testing.T) {
 	ch, unsub := d.daemonEvents.subscribe()
 	defer unsub()
 
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 	_, cancel := context.WithCancel(context.Background())

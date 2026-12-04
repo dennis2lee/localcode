@@ -130,7 +130,9 @@ func writeRecord(t *testing.T, dir, conv string, rec any) string {
 	var owner struct{ Owner restoreOwner }
 	json.Unmarshal(data, &owner)
 	path := filepath.Join(dir, conv+"."+fileToken(owner.Owner.Token)+".json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	// Whole, as a daemon writes it. Created and then written, a watch that
+	// read it in between found it empty and dropped it as unreadable.
+	if err := writeFileAtomic(path, data); err != nil {
 		t.Fatal(err)
 	}
 	return path

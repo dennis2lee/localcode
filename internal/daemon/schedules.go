@@ -1,9 +1,12 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"localcode/internal/agent"
@@ -59,18 +62,84 @@ func (d *Daemon) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	id, sid := r.PathValue("id"), r.PathValue("sid")
 	entry, found := d.Loop.Schedules.Get(id, sid)
+	// A turn somebody started in a kept run's conversation is writing to
+	// it: refused, all or nothing, before anything is removed, as a task
+	// delete refuses (deleteTasks). Exclusive, so a message arriving for a
+	// run being deleted is refused rather than queued.
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var held []string
+	defer func() {
+		for _, run := range held {
+			d.turns.end(run)
+		}
+	}()
+	if found {
+		// The runs and the tasks under them, each once: a conversation's
+		// delete stops a task's work, not a turn somebody started in it.
+		var claim []string
+		for _, run := range scheduleRuns(entry) {
+			claim = append(claim, run)
+			claim = append(claim, d.Loop.Store.Descendants(run)...)
+		}
+		for _, id := range uniqueStrings(claim) {
+			if !d.turns.beginExclusive(id, cancel) {
+				writeError(w, http.StatusConflict, fmt.Errorf("%s, a run of this scheduled task or a task it started, has a turn in progress", id))
+				return
+			}
+			held = append(held, id)
+		}
+	}
 	if !d.Loop.Schedules.Cancel(id, sid) {
 		writeError(w, http.StatusNotFound, errNoSuchSchedule)
 		return
 	}
-	if found && entry.RunSession != "" {
+	if found {
+		// Every run transcript the booking kept, not only the latest: a
+		// repeat keeps several (Keep), and the older ones were left behind
+		// where nothing listed them. With the tasks a run started, as the
+		// retention cap prunes them, stopped first as a conversation's
+		// delete stops them (handleDeleteSession).
+		//
 		// Best effort: a run session that is already gone is not an error
 		// worth failing the delete over, and the row is removed either way.
-		d.Loop.ClearSessionState(entry.RunSession)
-		d.Broker.ForgetSession(entry.RunSession)
-		_ = d.Loop.Store.Delete(entry.RunSession)
+		runs := scheduleRuns(entry)
+		ids, release := d.Loop.StopSessionTrees(runs)
+		for _, run := range runs {
+			_ = d.Loop.Store.DeleteTree(run)
+		}
+		var gone []string
+		for _, id := range ids {
+			if _, err := d.Loop.Store.Get(id); err != nil {
+				gone = append(gone, id)
+			}
+		}
+		d.forgetDeleted(gone)
+		release()
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// scheduleRuns is every run session a booking kept: its history and its
+// latest run, each once. The history can name a run twice: a run that
+// failed before its session was made is recorded with the run before it.
+func scheduleRuns(e agent.Scheduled) []string {
+	runs := append([]string(nil), e.History...)
+	if e.RunSession != "" {
+		runs = append(runs, e.RunSession)
+	}
+	return uniqueStrings(runs)
+}
+
+// uniqueStrings is ss in order with each one once, and no empty one.
+func uniqueStrings(ss []string) []string {
+	var out []string
+	for _, s := range ss {
+		if s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 var (

@@ -697,11 +697,12 @@ func (c *Config) ResolvePermissionFor(ctx context.Context, toolName, subject str
 
 func (c *Config) resolveOne(ctx context.Context, toolName, subject string, staticRequiresPermission bool) Decision {
 	d := c.resolveOneStrict(ctx, toolName, subject, staticRequiresPermission)
-	// skip_permissions downgrades "ask" to "allow" but never touches
-	// "deny": a rule written specifically to forbid something keeps
-	// forbidding it. Skipping confirmations is a convenience; overriding
-	// an explicit prohibition would be a different, much worse promise.
-	if d == DecisionAsk && c.PermissionsSkipped() {
+	// skip_all (the asking conversation's, see WithSkipAll) downgrades
+	// "ask" to "allow" but never touches "deny": a rule written
+	// specifically to forbid something keeps forbidding it. Skipping
+	// confirmations is a convenience; overriding an explicit prohibition
+	// would be a different, much worse promise.
+	if d == DecisionAsk && c.promptsSkipped(ctx) {
 		return DecisionAllow
 	}
 	return d

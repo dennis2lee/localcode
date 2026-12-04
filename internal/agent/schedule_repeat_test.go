@@ -418,3 +418,84 @@ func TestEveryStatusWriterClearsTheReadMark(t *testing.T) {
 		}
 	}
 }
+
+// A repeat whose moment passed while localcode was not running goes on:
+// that occurrence is missed, not run late, and the next one is armed. It
+// ended there, so "every day at 09:00" with the computer off one morning
+// never ran again. The missed one is neither a run nor a failure. Once a
+// date to stop at is past the next occurrence, the series ends missed.
+// Retrieved from the archive, a repeat whose moment came while it was put
+// away is not started again; nor is a booking that does not repeat.
+func TestARepeatGoesOnPastAMomentMissedWhileClosed(t *testing.T) {
+	now := time.Now()
+	past := now.Add(-90 * time.Minute).Truncate(time.Second)
+	book := func(t *testing.T, loop *Loop, sid, id string, extra map[string]any) {
+		t.Helper()
+		if _, err := loop.Store.CreateSession(sid, "", "general-purpose", true); err != nil {
+			t.Fatal(err)
+		}
+		data := map[string]any{
+			"id": id, "at": past.Format(time.RFC3339), "prompt": "check the queue", "agent": "general-purpose",
+			"repeat_every": 1, "repeat_unit": "hour", "keep": -1,
+		}
+		for k, v := range extra {
+			data[k] = v
+		}
+		if _, err := loop.Store.Append(sid, events.TypeScheduleCreated, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loop := scheduleLoop(t)
+	book(t, loop, "s1", "sched-1", map[string]any{"stop_after": 3})
+	book(t, loop, "s2", "sched-1", map[string]any{"stop_at": now.Add(-time.Minute).Format(time.RFC3339)})
+	book(t, loop, "s3", "sched-1", nil)
+	book(t, loop, "s4", "sched-1", map[string]any{"repeat_every": 0, "repeat_unit": ""})
+	book(t, loop, "s5", "sched-1", nil)
+	sched := NewScheduler(context.Background(), loop)
+	t.Cleanup(func() { sched.Disarm() })
+	sched.Restore([]string{"s1", "s2", "s4"}, now)
+	sched.RestoreRetrieved([]string{"s3"}, now)
+	// A moment that passed while an update was taking the conversation
+	// over goes on the same way.
+	sched.Reread("s5", now)
+	if e, _ := sched.Get("s5", "sched-1"); e.Status != SchedulePending || !strings.Contains(e.Error, "being updated") {
+		t.Errorf("after an update: %q, %q", e.Status, e.Error)
+	}
+
+	e, _ := sched.Get("s1", "sched-1")
+	want := past.Add(2 * time.Hour)
+	if e.Status != SchedulePending || !e.At.Equal(want) {
+		t.Errorf("the series is %q at %v, want pending at %v", e.Status, e.At, want)
+	}
+	if e.Runs != 0 || e.Fails != 0 || !strings.Contains(e.Error, "missed") || !strings.Contains(e.Error, "not running") {
+		t.Errorf("runs %d, fails %d, note %q", e.Runs, e.Fails, e.Error)
+	}
+	if len(loop.Store.Children("s1")) != 0 {
+		t.Error("the missed occurrence was run late")
+	}
+	for _, sid := range []string{"s2", "s3", "s4"} {
+		if e, _ := sched.Get(sid, "sched-1"); e.Status != ScheduleMissed {
+			t.Errorf("%s: %q, want missed", sid, e.Status)
+		}
+	}
+
+	// What it says on its log is what a restart finds, armed once.
+	again := NewScheduler(context.Background(), loop)
+	t.Cleanup(func() { again.Disarm() })
+	again.Restore([]string{"s1"}, now)
+	again.Reread("s1", now)
+	if e, _ := again.Get("s1", "sched-1"); e.Status != SchedulePending || !e.At.Equal(want) {
+		t.Errorf("after a restart: %q at %v, want pending at %v", e.Status, e.At, want)
+	}
+	again.mu.Lock()
+	timers := 0
+	for k := range again.timers {
+		if strings.HasPrefix(k, "s1\x00") {
+			timers++
+		}
+	}
+	again.mu.Unlock()
+	if timers != 1 {
+		t.Errorf("%d timers for the one booking", timers)
+	}
+}

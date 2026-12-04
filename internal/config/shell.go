@@ -79,7 +79,7 @@ func (c *Config) resolveShellCommandUnder(ctx context.Context, command string, s
 		// Deny is unaffected: it returns above, before this is reached.
 		// That is the whole of what skip is promised not to override,
 		// and it is still true.
-		if c.PermissionsSkipped() {
+		if c.promptsSkipped(ctx) {
 			return DecisionAllow
 		}
 		return DecisionAsk

@@ -655,7 +655,7 @@ func (l *Loop) activationFor(ctx context.Context, sessionID, resolveAgent string
 		Lifecycle:      prompt.LifecycleTurn,
 		Flags: map[string]bool{
 			"auto_compact":     l.AutoCompactEnabled(),
-			"skip_permissions": l.Config.PermissionsSkipped(),
+			"skip_permissions": l.skipAllFor(sessionID),
 			"orchestrate":      l.orchestrating(ctx),
 		},
 		Values: map[string]string{
@@ -670,7 +670,7 @@ func (l *Loop) activationFor(ctx context.Context, sessionID, resolveAgent string
 			valWorkPolicy:   l.workPolicyFor(ctx, sessionID, resolveAgent, profile.Model),
 			valPlanPolicy:   l.planPolicyFor(ctx, sessionID, resolveAgent, profile.Model),
 			valModelQuirk:   modelNoteFor(profile.Model, l.effortFor(sessionID, profile)),
-			valVerifyPolicy: l.verifyPolicyFor(advertisedTools),
+			valVerifyPolicy: l.verifyPolicyFor(advertisedTools, l.skipAllFor(sessionID)),
 			valContextLeft:  l.contextLeftFor(sessionID),
 		},
 	}

@@ -122,6 +122,10 @@ func (d *Daemon) handleForkSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	// The copy names the source's dropped files, and a sweep of deleted
+	// conversations' uploads waits for it to be on the fork's log.
+	d.uploadsMu.RLock()
+	defer d.uploadsMu.RUnlock()
 
 	src, err := d.Loop.Store.Get(id)
 	if err != nil {
@@ -625,6 +629,7 @@ func (d *Daemon) forgetDeleted(ids []string) {
 	d.closeSSH(ids, "the conversation was deleted")
 	d.closeRDP(ids)
 	d.closeApps(ids, true)
+	d.forgetUploads(ids)
 	d.announceDeleted(ids...)
 }
 
@@ -706,6 +711,7 @@ func (d *Daemon) handleDeleteAllSessions(w http.ResponseWriter, r *http.Request)
 	d.closeSSH(currentIDs, "the conversation was deleted")
 	d.closeRDP(currentIDs)
 	d.closeApps(currentIDs, true)
+	d.forgetUploads(currentIDs)
 	d.announceDeleted(currentIDs...)
 	w.WriteHeader(http.StatusNoContent)
 }

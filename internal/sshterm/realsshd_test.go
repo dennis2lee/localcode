@@ -330,11 +330,24 @@ func TestRealZshKeepsTheLineCtrlOBringsBackPastACtrlC(t *testing.T) {
 				term.PersonInput(nil, line, "")
 				typedLine(t, term, line)
 				term.PersonInput(&PersonKey{Key: "Enter"}, "", "")
+				prompted := false
 				if line == "sleep 30" {
-					time.Sleep(300 * time.Millisecond)
-					term.PersonInput(&PersonKey{Key: "c", Ctrl: true}, "", "")
+					// Interrupted once it has run a moment, and again while
+					// no prompt comes. A Ctrl+C 300 ms after the Enter once
+					// left sleep running its 30 seconds (macOS CI, under
+					// the gate's load), and one sent as the shell reports
+					// the command started can take the line out of zsh's
+					// history (measured here).
+					within(t, 15*time.Second, "sleep running", func() bool { return term.Info().Running })
+					time.Sleep(2 * personYield)
+					for try := 0; try < 5 && !prompted; try++ {
+						term.PersonInput(&PersonKey{Key: "c", Ctrl: true}, "", "")
+						prompted = term.WaitPrompt(ctx, 3*time.Second)
+					}
+				} else {
+					prompted = term.WaitPrompt(ctx, 15*time.Second)
 				}
-				if !term.WaitPrompt(ctx, 15*time.Second) {
+				if !prompted {
 					t.Fatalf("no prompt after %s; screen:\n%s", line, strings.Join(readScreen(term), "\n"))
 				}
 			}

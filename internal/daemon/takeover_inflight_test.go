@@ -126,7 +126,7 @@ func TestAWriteDuringATakeoverWaitsForIt(t *testing.T) {
 	appendOnDisk(t, dir, "S1",
 		events.Event{Seq: 3, Type: events.TypeUserMessage, Data: map[string]any{"text": "and the number 42"}},
 		events.Event{Seq: 4, Type: events.TypeMessagePartEnd, Data: map[string]any{"text": "noted: 42"}})
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -252,7 +252,7 @@ func TestATakenOverSessionsBookingsAreReread(t *testing.T) {
 			"id": "s2", "at": at.Format(time.RFC3339),
 			"prompt": "the booked prompt", "agent": "general-purpose",
 		}})
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.claimSession("S1"); err != nil {
@@ -346,7 +346,7 @@ func TestASessionGrantAnsweredDuringTheDrainHoldsAfterTakeover(t *testing.T) {
 	// The question is answered in the retiring daemon, which lets go.
 	appendOnDisk(t, dir, "S1", events.Event{Seq: 2, Type: events.TypePermissionResolved,
 		Data: map[string]any{"id": "old-p1", "allow": true, "scope": agent.ScopeSession}})
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.claimSession("S1"); err != nil {
@@ -367,7 +367,7 @@ func TestAFailedTakeoverIsTriedAgain(t *testing.T) {
 	writeManifest(t, dir, "S1")
 	d, store := daemonOver(t, dir)
 	appendOnDisk(t, dir, "S1", events.Event{Seq: 3, Type: events.TypeUserMessage, Data: map[string]any{"text": "from the drain"}})
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -411,7 +411,7 @@ func TestATakeoverThatPanicsIsTriedAgain(t *testing.T) {
 		}},
 		events.Event{Seq: 4, Type: events.TypePermissionResolved,
 			Data: map[string]any{"id": "drain-p1", "allow": true, "scope": agent.ScopeSession}})
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 

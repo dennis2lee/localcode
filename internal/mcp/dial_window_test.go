@@ -1,12 +1,9 @@
-//go:build !windows
-
 package mcp
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"syscall"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,16 +12,16 @@ import (
 
 // A retry's dial puts the session and its listing into the entry together:
 // at no moment does the entry hold a session with no listing on record.
-// The dial is held inside the pin check, which reads a FIFO nobody has
-// opened for writing, and the entry is watched while it waits. Found in
-// the third v0.184.0 review (agy): the session went in before the pin
-// check and the listing after it. Not on Windows, which has no FIFO.
+// The dial is held where it compares the tools with the pin file, and the
+// entry is watched while it waits. Found in the third v0.184.0 review
+// (agy): the session went in before the pin check and the listing after it.
+//
+// The dial is held by pinCheckProbe. It was held by a FIFO as the pin
+// file, which hung the gate's plain lane for ten minutes once: the dial
+// stayed in its read of the FIFO after the test had opened, removed and
+// closed the writing end.
 func TestADialRecordsTheSessionAndItsListingTogether(t *testing.T) {
 	srv, _ := newHeldServer(t, nil, nil)
-	fifo := filepath.Join(t.TempDir(), "pins.fifo")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Skipf("mkfifo: %v", err)
-	}
 	ctx := context.Background()
 	m, _, warnings := Connect(ctx, map[string]config.MCPServerConfig{
 		"s": {Type: config.MCPTransportHTTP, URL: srv.URL},
@@ -33,21 +30,27 @@ func TestADialRecordsTheSessionAndItsListingTogether(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Fatalf("connect warnings: %v", warnings)
 	}
-	m.pinFile = fifo
+	m.pinFile = filepath.Join(t.TempDir(), "pins.json")
+
+	held, release := make(chan struct{}), make(chan struct{})
+	heldOnce := sync.OnceFunc(func() { close(held) })
+	letGo := sync.OnceFunc(func() { close(release) })
+	pinCheckProbe = func() { heldOnce(); <-release }
+	t.Cleanup(func() { letGo(); pinCheckProbe = nil })
+
 	done := make(chan RetryResult, 1)
 	go func() {
 		res, _ := m.Retry(ctx, "s")
 		done <- res
 	}()
+	select {
+	case <-held:
+	case res := <-done:
+		t.Fatalf("the retry ended before the pin check: %+v", res.State)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the retry did not reach the pin check within 30s")
+	}
 
-	// The retry's session start, then a while held in the pin check.
-	deadline := time.Now().Add(10 * time.Second)
-	for srv.attempts.Load() < 2 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if srv.attempts.Load() < 2 {
-		t.Fatal("the retry never started a session")
-	}
 	watch := time.Now().Add(300 * time.Millisecond)
 	for time.Now().Before(watch) {
 		m.mu.Lock()
@@ -60,12 +63,13 @@ func TestADialRecordsTheSessionAndItsListingTogether(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	// Let the pin check read EOF, and write a plain file after it.
-	if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
-		_ = os.Remove(fifo)
-		_ = w.Close()
+	letGo()
+	var res RetryResult
+	select {
+	case res = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the retry did not finish within 30s of the pin check being let go")
 	}
-	res := <-done
 	m.mu.Lock()
 	e := m.servers["s"]
 	ok := e.session != nil && e.tools != nil

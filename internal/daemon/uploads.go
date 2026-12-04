@@ -64,12 +64,24 @@ func (d *Daemon) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	home, err := os.UserHomeDir()
+	dir, err := d.uploadsDirFor(id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("resolve home dir: %w", err))
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	dir := filepath.Join(home, ".localcode", "uploads", id)
+	// Not while a sweep of deleted conversations' uploads decides, and
+	// the conversation is not one of them: a conversation made again under
+	// a deleted one's id keeps what it drops (uploads_sweep.go).
+	d.uploadsMu.RLock()
+	defer d.uploadsMu.RUnlock()
+	// Looked up again under the lock: a delete that came while the body
+	// was read has marked the conversation, and a file written now would
+	// be in a directory no sweep would look at again.
+	if _, err := d.Loop.Store.Get(id); err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	d.unmarkUploads(id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("create uploads dir: %w", err))
 		return
@@ -115,4 +127,19 @@ func (d *Daemon) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"path": path})
+}
+
+// uploadsDirFor is the directory conversation id's dropped files go in:
+// under UploadsDir, or under the home directory's .localcode/uploads for
+// a daemon not given one.
+func (d *Daemon) uploadsDirFor(id string) (string, error) {
+	root := d.UploadsDir
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home dir: %w", err)
+		}
+		root = filepath.Join(home, ".localcode", "uploads")
+	}
+	return filepath.Join(root, id), nil
 }

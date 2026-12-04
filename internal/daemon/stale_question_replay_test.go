@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -452,7 +451,7 @@ func TestATakeoverServesTheRetiringDaemonsQuestionStale(t *testing.T) {
 	// The retiring daemon asks, stops without an answer, and lets go.
 	appendOnDisk(t, dir, "S1", events.Event{Seq: 2, Type: events.TypePermissionRequest, Timestamp: time.Unix(0, 0).UTC(),
 		Data: map[string]any{"id": "old-p1", "tool": "bash", "description": "make test"}})
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.claimSession("S1"); err != nil {

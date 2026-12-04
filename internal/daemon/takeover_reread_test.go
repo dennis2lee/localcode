@@ -96,7 +96,7 @@ func TestASessionReleasedBeforeTheSuccessorLooksIsStillTakenOver(t *testing.T) {
 		Data: map[string]any{"id": "old-" + string(events.TypeInputRequest), "answer": "SQLite"}})
 	f.Write(append(line, '\n'))
 	f.Close()
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 	d.NoteTakeover()
@@ -167,7 +167,7 @@ func TestATakenOverSessionKeepsItsHistory(t *testing.T) {
 	d := newTestDaemonOver(t, store, model.URL)
 	d.Loop.RehydrateAll()
 	d.NoteTakeover()
-	if err := os.Remove(filepath.Join(dir, handoffFile)); err != nil {
+	if err := removeHeld(filepath.Join(dir, handoffFile)); err != nil {
 		t.Fatal(err)
 	}
 

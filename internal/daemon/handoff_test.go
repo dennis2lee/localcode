@@ -183,7 +183,7 @@ func TestTakingOverASessionRereadsWhatTheOldDaemonWrote(t *testing.T) {
 	}
 	f.Close()
 	// And releases the session.
-	os.Remove(filepath.Join(dir, handoffFile))
+	removeHeld(filepath.Join(dir, handoffFile))
 
 	if err := d.claimSession("S1"); err != nil {
 		t.Fatalf("claim: %v", err)

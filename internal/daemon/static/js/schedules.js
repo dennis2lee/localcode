@@ -166,7 +166,7 @@ export function renderSchedules() {
     const delBtn = document.createElement('button');
     delBtn.textContent = 'delete';
     delBtn.className = 'danger-btn';
-    delBtn.title = 'delete this scheduled task and its transcript';
+    delBtn.title = 'delete this scheduled task and its run transcripts';
     delBtn.addEventListener('click', (e) => { e.stopPropagation(); deleteSchedule(s.id); });
     actions.appendChild(delBtn);
 

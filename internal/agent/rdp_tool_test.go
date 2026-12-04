@@ -465,8 +465,27 @@ func TestListAndClose(t *testing.T) {
 	if res := execRDP(t, loop, ctx, map[string]any{"action": "close", "connection": "r2"}); !res.IsError {
 		t.Errorf("closed another conversation's connection: %+v", res)
 	}
-	if res := execRDP(t, loop, ctx, map[string]any{"action": "close"}); res.IsError || len(f.closed) != 1 || f.closed[0] != "r1" {
+	// Not the model's to close, as an SSH or PowerShell terminal is not:
+	// one the person holds, and one the person opened.
+	if res := execRDP(t, loop, ctx, map[string]any{"action": "close"}); !res.Refused || !strings.Contains(res.Content, "holds") {
+		t.Errorf("closed a connection the person holds: %+v", res)
+	}
+	delete(f.held, "r1")
+	if res := execRDP(t, loop, ctx, map[string]any{"action": "close"}); !res.Refused || !strings.Contains(res.Content, "opened by the user") {
+		t.Errorf("closed a connection the person opened: %+v", res)
+	}
+	if len(f.closed) != 0 {
+		t.Fatalf("closed %v", f.closed)
+	}
+	// One the model opened closes, held by nobody, ended or not.
+	f.add(rdp.Conn{ID: "r3", Session: "s1", Host: "pc2", Port: 3389, By: rdp.ByModel, State: rdp.StateEnded, Ended: "the server ended it"})
+	if res := execRDP(t, loop, ctx, map[string]any{"action": "close", "connection": "r3"}); res.IsError || len(f.closed) != 1 || f.closed[0] != "r3" {
 		t.Errorf("%+v %v", res, f.closed)
+	}
+	f.held["r4"] = true
+	f.add(rdp.Conn{ID: "r4", Session: "s1", Host: "pc3", Port: 3389, By: rdp.ByModel, State: rdp.StateConnected})
+	if res := execRDP(t, loop, ctx, map[string]any{"action": "close", "connection": "r4"}); !res.Refused || len(f.closed) != 1 {
+		t.Errorf("closed a connection it opened that the person holds: %+v %v", res, f.closed)
 	}
 }
 

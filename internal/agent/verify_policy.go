@@ -16,13 +16,13 @@ import (
 // where it could have proved it in four seconds.
 
 // verifyPolicyFor is the sentence about running checks, or "" when there
-// is nothing to run.
+// is nothing to run. skipped is the conversation's skip_all (skipAllFor).
 //
 // The check tool is the narrow case — a fixed command from config.json,
 // no arguments — so a turn that has it can always be told to use it. A
 // turn with only bash is told the same thing about the project's own
 // commands, since that is what a person would run.
-func (l *Loop) verifyPolicyFor(advertised []string) string {
+func (l *Loop) verifyPolicyFor(advertised []string, skipped bool) string {
 	has := func(name string) bool {
 		for _, t := range advertised {
 			if t == name {
@@ -41,7 +41,7 @@ func (l *Loop) verifyPolicyFor(advertised []string) string {
 		how = "the check tool"
 	}
 
-	if l.Config.PermissionsSkipped() {
+	if skipped {
 		return fmt.Sprintf("Verifying your work: commands in this session run without asking, so "+
 			"finish by running %s and report what it said. Start with the narrowest check that "+
 			"covers what you changed, then widen. A change you did not run is a change you are "+

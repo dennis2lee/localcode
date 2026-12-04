@@ -238,6 +238,16 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		return rdpRefused("%s", refusal)
 	}
 	if in.Action == "close" {
+		// As the ssh and powershell tools refuse a terminal's close: a
+		// connection the person holds is theirs while they hold it, and
+		// one they opened is theirs to end. Not workable's checks: an
+		// ended connection the model opened is closed all the same.
+		switch {
+		case t.loop.RDP.Held(conn.ID):
+			return rdpRefused("the user holds connection %s: they are working in it, and keep you out until they let go", conn.ID)
+		case conn.By == rdp.ByPerson:
+			return rdpRefused("connection %s was opened by the user; ask them to close it", conn.ID)
+		}
 		if err := host.Close(ctx, conn.ID); err != nil {
 			return rdpError("close: %v", err)
 		}

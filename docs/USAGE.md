@@ -484,7 +484,7 @@ What can change a key without a hand edit:
 <summary>Details: start directory, the four switches, API</summary>
 
 * The project file is the one in the directory the daemon process started in. Switching a conversation's workspace later does not read another project's file. Start `localcode` (or `localcode --headless`) from the project directory for its file to apply. A window started from a launcher starts wherever the launcher puts it.
-* `skip_tool_permissions`, `read_outside_workspace` and `write_outside_workspace` are only defaults. The Permissions window and `/permission-skip-*`, `/read-outside`, `/write-outside` set them per conversation and save them with the conversation, not in config.json. See [The four switches](#the-four-switches).
+* `skip_permissions`, `skip_tool_permissions`, `read_outside_workspace` and `write_outside_workspace` are only defaults. The Permissions window and `/permission-skip-*`, `/read-outside`, `/write-outside` set them per conversation and save them with the conversation, not in config.json. See [The four switches](#the-four-switches).
 * `/config` with no argument reports `auto_compact`, `show_tps`, `auto_delegate` and `smart_agent`.
 * A settings endpoint answers `applied` and `persisted` separately: a change that applied and could not be saved is reported as unsaved, not as failed.
 
@@ -687,7 +687,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `mcp_servers` | none | MCP servers by name, in the shape of Claude Code's `.mcp.json`. Spellings `mcp` and `mcpServers` accepted. See [MCP server fields](#mcp-server-fields). |
 | `permission` | none | `allow`/`ask`/`deny` rules per tool. Spelling `tools` (booleans) accepted. See [Fine grained permission rules](#fine-grained-permission-rules). |
 | `update_url` | GitHub | Where the update check looks instead: an `http` or `https` address publishing the installers. Over `http` nothing authenticates the host, and the panel says so on every check. See [Updating from somewhere other than GitHub](#updating-from-somewhere-other-than-github). |
-| `skip_permissions` | `false` | The default of `skip_all` for a conversation that has not set it. `true` also allows tool prompts in every conversation; see [How a tool call is decided](#how-a-tool-call-is-decided). Deny rules still deny. Changed only by hand or `POST /api/permissions/skip`. See [The four switches](#the-four-switches). |
+| `skip_permissions` | `false` | The default of `skip_all` for a conversation that has not set it. A conversation's own `/permission-skip-all` wins over it. Deny rules still deny. Changed only by hand or `POST /api/permissions/skip`. See [The four switches](#the-four-switches). |
 | `skip_tool_permissions` | `false` | The default of `skip_tools`: every tool prompt allowed, a path leaving the workspace still asked about |
 | `read_outside_workspace` | `false` | The default of `read_outside`: reading outside the workspace without being asked |
 | `write_outside_workspace` | `false` | The default of `write_outside` |
@@ -1198,7 +1198,7 @@ flowchart TD
 <details>
 <summary>Details: skip_permissions in config.json, unattended turns, the PowerShell exception</summary>
 
-* `skip_permissions: true` in config.json is the default of `skip_all`, and it also turns every remaining tool `ask` into `allow` daemon-wide. A conversation that turned its own `skip_all` off still has its tool prompts allowed. It is still asked at the workspace boundary and for a write into `.git`.
+* `skip_permissions: true` in config.json is the default of `skip_all` and nothing more. A conversation that turned its own `skip_all` off is asked as if the default were off. A background task or scheduled run follows the conversation that started it.
 * In an unattended turn (a scheduled run) a question nobody answers is refused after 5 minutes. See [Scheduled tasks](#scheduled-tasks).
 * A `powershell` line asked because a deny rule cannot be held to it is asked even with `skip_tools` or `skip_all` on.
 * The question shows which rule a session or always answer would write.
@@ -3145,7 +3145,7 @@ Delete removes the session's JSONL log and metadata files for good, and those of
 * Deleting a parent stops every descendant, waits for them to finish stopping, and removes their logs and metadata. A stopped task returns a stopped outcome, not an empty answer.
 * New delegation is refused once deletion begins. Delegation already admitted is included in the deletion.
 * Deleting a conversation closes its browser tabs, SSH connections, PowerShell terminals and remote desktop connections.
-* Files dropped into the conversation stay in `~/.localcode/uploads/<session id>/`. A delete does not remove them.
+* Files dropped into the conversation are kept in `~/.localcode/uploads/<session id>/`. Deleting the conversation removes them once no remaining conversation's log mentions its session id. A fork, a fork of a fork, an archived conversation, or one a file's path was pasted into keeps them until it is deleted too. The files of a conversation deleted before v0.191.0 stay.
 * Delete all returns 409 without deleting anything if any session has an active turn. Running background work is stopped first.
 * While delete all runs, new turns, sessions and forks return 409. Operations already admitted are awaited and included. Fork admission covers reading the source history as well as creating the copy.
 
@@ -5784,7 +5784,7 @@ The question is asked before the panel is brought to the connection, so you answ
 | `type` | `text` | Up to 4,000 characters where the focus is. A line break is Enter and a tab is Tab. Every other character arrives as itself, whatever keyboard layout either computer has. |
 | `key` | `keys` | A key or combination: `Enter`, `Escape`, `ctrl+a`, `alt+F4`, `win+r`, `shift+Tab`. A key is sent by its place on a US keyboard, and the remote session reads it in its own layout. |
 | `wait` | `seconds` | Waits up to 10 seconds (1 unless given) |
-| `close` | | Ends the connection |
+| `close` | | Ends the connection. Not one you hold, and not one you opened. |
 
 Every action but `connect`, `list` and `wait` takes `connection`, an id from `list`. Without it, the action works in the connection the panel shows, or else the newest one still open. Coordinates are pixels of the view, as the screenshot shows them, from the top left.
 
@@ -5812,7 +5812,7 @@ The `rdp` tool asks inside the tool, before each action. `rdp_connect` and `rdp_
 #### Limits
 
 * The daemon has no authentication. A program running as you on this computer can call the remote desktop panel's routes as the window does. The window's own connections are reached through a loopback port with a random token, which only the localcode the window starts is given.
-* **Hold** does not stop the model's `close`, and the model can close a connection you opened. (The `ssh` and `powershell` tools refuse both.)
+* The model cannot `close` a connection you hold or one you opened, as with `ssh` and `powershell` terminals.
 * The model's input is posted to Windows' client and does not move your mouse pointer or take the keyboard focus.
 * Windows key combinations you press (**Alt+Tab**, the Windows key) act on this computer, since the panel is not full screen.
 * A server that cannot resize a session (before Windows Server 2012 R2) has its desktop scaled to the view instead. Resizing the panel resizes the remote desktop a moment later; a session that refuses a new size is asked again, and after six refusals it is scaled.
@@ -6001,7 +6001,7 @@ Scheduled and repeating tasks run only while localcode is running. Background ta
 | **What to do** | The prompt. **Schedule it** books; the dialog closes a moment after the confirmation |
 
 **Limits**
-* Runs only while localcode is running. No service is installed and the machine is not woken. A moment that passes while localcode is closed or the machine sleeps is marked `missed` and never run late.
+* Runs only while localcode is running. No service is installed and the machine is not woken. A moment that passes while localcode is closed or the machine sleeps is marked `missed` and never run late. A repeat goes on to its next run.
 * 16 bookings waiting per conversation.
 * A name longer than 80 characters is cut to 80.
 * An archived conversation takes no bookings ("retrieve it first"). A booking whose moment comes while its conversation is archived is `missed`, and retrieving the conversation does not run it.
@@ -6128,11 +6128,11 @@ The booking details window is titled by the name, or by the prompt's first line.
 <summary>Details: the TUI list, cancel against delete, restarts, API routes</summary>
 
 * `/show-scheduled-task` prints one block per booking: `s1  pending  2026-09-01 09:00 (in 3.2 hours)  <name>  (booked by the model)`, then the prompt's first line, then the last error.
-* `/schedule cancel <id>` removes the booking and leaves its run transcripts. **delete** in the panel also deletes the transcript of the latest run.
+* `/schedule cancel <id>` removes the booking and leaves its run transcripts. **delete** in the panel also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn runs in one of them.
 * Ids are short and belong to the conversation (`s1`, `s2`). An id is never reused, even after a cancel.
 * Bookings live on the conversation's own log, so the rows survive a reload and show in every window on the daemon. A restart rebuilds them from the log and arms the ones still in the future.
 * A run that was going when localcode stopped is marked `failed` with `localcode stopped while this was running`.
-* During an update handover the old daemon fires nothing. The new daemon rebuilds the bookings and arms them; a moment that passed in between is `missed` with `localcode was being updated at <time>`.
+* During an update handover the old daemon fires nothing. The new daemon rebuilds the bookings and arms them; a moment that passed in between is `missed` with `localcode was being updated at <time>`. A repeat goes on to its next run.
 * Each run's result is unread until opened, so a repeat's later run turns its row solid green again.
 * The panel's lights blink whatever the system's reduced-motion setting.
 * Archiving refuses while a booking of the conversation is running.
@@ -6178,7 +6178,8 @@ Examples booked at 14:00 on Tuesday 2026-09-01:
 |---|---|
 | 3 runs in a row fail | The repeat stops as `suspended`. The row turns steady amber and says `stopped after 3 runs in a row failed. Last error: ...`. A success in between resets the count |
 | A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
-| A run falls due while localcode is closed, the conversation is archived, or an update hands over | That run is `missed`, not run late, and the repeat ends there. Book it again |
+| A run falls due while localcode is closed or an update hands over | That run is `missed`, not run late. The repeat waits for its next run, and the row says `missed: ...` until then. It is not counted as a run or a failure. A stop date before the next run ends the series |
+| A run falls due while the conversation is archived | That run is `missed`, and the repeat ends there. Retrieving the conversation does not start it again. Book it again |
 | More runs than `--keep` | The oldest run transcripts are deleted, with any background tasks they started. The row still records each run's outcome |
 | Daylight saving | Day and week steps keep the clock time |
 
@@ -6611,7 +6612,7 @@ GitHub assets are checked against their published SHA-256.
 | No auth token. Anyone who can reach the `--listen` address gets the whole API, shell execution included. Requests a web page could make are refused, but a program on the machine is not a web page | A daemon listening beyond loopback | Listen on loopback and use an SSH tunnel: see [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel) |
 | Shell fallback on Windows. Unless [`shell`](#naming-the-shell) names a program, the bash tool uses `sh` on PATH, then Git for Windows' `bash.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LocalAppData%\Programs`, then `%ComSpec%` (`cmd` when unset) with `/c`. Under `cmd`, bash-only syntax fails; the bash tool's description tells the model so | Windows | Install Git for Windows, or set `shell` |
 | No desktop window on Linux. It would link a native webview through CGo, which on Linux means WebKitGTK and a build per distribution. The `.deb` and the Linux tarballs carry the `localcode` binary only | Linux | The Web UI in a browser, or the TUI. Both work there, as does the daemon |
-| Scheduled tasks run only while localcode runs. Nothing wakes the machine, and a missed moment is not run late | Scheduled and repeating tasks | Keep localcode running at the booked time. Book a missed repeat again |
+| Scheduled tasks run only while localcode runs. Nothing wakes the machine, and a missed moment is not run late | Scheduled and repeating tasks | Keep localcode running at the booked time. A repeat goes on at its next run |
 | No monthly repeats, and nothing more often than once a minute | Repeating tasks | A weekly rule (`매주 월요일 9시`) or a day interval (`every 30 days 9am`) |
 | A Windows MSI update never brings a terminal back | Windows, `localcode.exe` in a terminal | Quit localcode to run the installer, then start it again. `/update` hands over from the zip and keeps the terminal |
 | The update check reads no macOS system proxy, and signs in to no proxy with NTLM or Kerberos | Update check behind a proxy | `HTTPS_PROXY`, with a user name and password if the proxy asks; or `update_url` |
@@ -6631,7 +6632,7 @@ Everything localcode writes for you, and the environment variables it reads. `~`
 | `~/.localcode/sessions/<id>.jsonl`, `<id>.meta.json` | Conversations, with their schedule bookings (files 0600, directory 0700) | Until the conversation is deleted. A repeating schedule keeps its last 10 run transcripts unless told otherwise. |
 | `~/.localcode/sessions/<id>.checkpoints/` | Copies of files as they were, for `/rewind`. A file over 8 MiB is recorded, not copied. | Removed with the conversation |
 | `~/.localcode/sessions/groups.json` | Session groups and their order | Until changed |
-| `~/.localcode/uploads/<session>/<file>` | Files dropped on the prompt box (32 MB each) | Not removed, not even with the conversation. Delete by hand. |
+| `~/.localcode/uploads/<session>/<file>` | Files dropped on the prompt box (32 MB each) | Removed with the conversation once no remaining conversation's log mentions its session id. The files of a conversation deleted before v0.191.0 stay; delete them by hand. |
 | `~/.localcode/memory/` | Notes about you | 60 notes of 4 KB; the archive keeps 300 copies |
 | `~/.localcode/projects/<slug>/memory/` | Notes about one project | 150 notes; a note unused for 90 days and 30 conversations moves to the archive (`memory_retire_days`) |
 | `~/.localcode/trace/localcode-YYYY-MM-DD.jsonl` | Smart Agent turn log (mode 0644) | 30 days (`trace_max_age_days`); optional size cap `trace_max_total_mb`; today's file is never removed |

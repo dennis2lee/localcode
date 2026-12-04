@@ -736,6 +736,39 @@ func (s *Scheduler) advance(sessionID, id, status, errText string) {
 	s.arm(sessionID, id, next)
 }
 
+// resume arms the next occurrence of a repeat whose moment passed while
+// localcode was not running, or was being updated. The passed one is
+// missed, not run late, for the reason Restore gives; the series goes on.
+// It ended there: "every day at 09:00" with the computer off one morning
+// never ran again. The missed one is neither a run nor a failure, so a
+// count to stop after and the failures in a row are as they were. A date
+// to stop at that the next occurrence is past ends the series, missed.
+//
+// Not for a conversation retrieved from the archive, nor for a moment
+// that came while it was archived (fire): nothing ran it while it was put
+// away, and retrieving it does not start its repeats again.
+func (s *Scheduler) resume(sessionID, id string, now time.Time, note string) {
+	s.mu.Lock()
+	e, ok := s.entries[key(sessionID, id)]
+	if !ok || !e.Repeat.On() {
+		s.mu.Unlock()
+		return
+	}
+	next := e.Repeat.Next(e.At, now)
+	if next.IsZero() || (!e.StopAt.IsZero() && next.After(e.StopAt)) {
+		s.mu.Unlock()
+		return
+	}
+	e.At, e.Status, e.Seen, e.Error = next, SchedulePending, false, note
+	runs := e.Runs
+	s.mu.Unlock()
+	s.loop.Store.Append(sessionID, events.TypeScheduleStatus, map[string]any{
+		"id": id, "status": SchedulePending, "at": next.Format(time.RFC3339),
+		"runs": runs, "error": note,
+	})
+	s.arm(sessionID, id, next)
+}
+
 // stop ends a series without arming another run.
 func (s *Scheduler) stop(sessionID, id, status, errText string) {
 	s.mu.Lock()
@@ -838,9 +871,9 @@ func (s *Scheduler) status(sessionID, id, status, runID, errText string) {
 // for a time: running "summarize yesterday's commits" at four in the
 // afternoon because the machine was asleep at nine would be doing
 // something nobody asked for, at a moment they did not choose. The row
-// says so instead.
+// says so instead. A repeat goes on to its next occurrence (resume).
 func (s *Scheduler) Restore(sessions []string, now time.Time) {
-	s.restore(sessions, now, false, func(at time.Time) string {
+	s.restore(sessions, now, false, true, func(at time.Time) string {
 		return "localcode was not running at " + at.Format("2006-01-02 15:04")
 	})
 }
@@ -857,7 +890,7 @@ func (s *Scheduler) Restore(sessions []string, now time.Time) {
 // retiring daemon disarmed at the start of its drain. It is marked
 // missed, with the reason.
 func (s *Scheduler) Reread(sessionID string, now time.Time) {
-	s.restore([]string{sessionID}, now, true, func(at time.Time) string {
+	s.restore([]string{sessionID}, now, true, true, func(at time.Time) string {
 		return "localcode was being updated at " + at.Format("2006-01-02 15:04")
 	})
 }
@@ -872,7 +905,7 @@ func (s *Scheduler) Reread(sessionID string, now time.Time) {
 // the machine that is very often false. What is true in every case here
 // is that the conversation was archived at that moment.
 func (s *Scheduler) RestoreRetrieved(sessions []string, now time.Time) {
-	s.restore(sessions, now, false, func(at time.Time) string {
+	s.restore(sessions, now, false, false, func(at time.Time) string {
 		return "the conversation this was scheduled in was archived at " + at.Format("2006-01-02 15:04")
 	})
 }
@@ -881,7 +914,9 @@ func (s *Scheduler) RestoreRetrieved(sessions []string, now time.Time) {
 // replace drops, for each session, the rows the log does not have. Only
 // Reread asks for it: everything else restores into books that hold
 // nothing for the session yet, or only what the same log already says.
-func (s *Scheduler) restore(sessions []string, now time.Time, replace bool, missed func(time.Time) string) {
+// resume arms the next occurrence of a repeat whose moment passed (see
+// resume); RestoreRetrieved does not ask for it.
+func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bool, missed func(time.Time) string) {
 	for _, sessionID := range sessions {
 		evs, err := s.loop.Store.Events(sessionID, 0)
 		if err != nil {
@@ -1021,6 +1056,9 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace bool, miss
 				s.arm(sessionID, id, e.At)
 			} else {
 				s.status(sessionID, id, ScheduleMissed, "", missed(e.At))
+				if resume {
+					s.resume(sessionID, id, now, "missed: "+missed(e.At))
+				}
 			}
 		}
 	}

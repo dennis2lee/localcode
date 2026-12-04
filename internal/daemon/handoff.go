@@ -90,6 +90,13 @@ func (d *Daemon) handoffPath() string {
 // publishOwned writes the manifest, or removes it when nothing is owned.
 // Written whole and renamed into place, so the other daemon never reads
 // half a list.
+//
+// Removed and renamed with a retry while the file is held: the other
+// daemon reads it on every check, and on Windows a file another process
+// has open cannot be removed or replaced (a sharing violation, seen in a
+// test on the Windows runner). The last publish of a retiring daemon that
+// failed so left its sessions listed for the successor, which refused to
+// write them while the old process lived.
 func (d *Daemon) publishOwned() error {
 	path := d.handoffPath()
 	if path == "" {
@@ -97,7 +104,7 @@ func (d *Daemon) publishOwned() error {
 	}
 	owned := d.OwnedSessions()
 	if len(owned) == 0 {
-		err := os.Remove(path)
+		err := removeHeld(path)
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -111,7 +118,7 @@ func (d *Daemon) publishOwned() error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	return renameHeld(tmp, path)
 }
 
 // ownedElsewhere reports whether the daemon this one replaced is still

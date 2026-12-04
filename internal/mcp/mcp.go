@@ -412,6 +412,9 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 	// did not upgrade this server needs to hear that what it tells the
 	// model has moved — and the person who did upgrade it expects to.
 	if m.pinFile != "" {
+		if pinCheckProbe != nil {
+			pinCheckProbe()
+		}
 		// The declared version is read here, inside the pin-file guard,
 		// never outside it: a build with no pin file must not pay for a
 		// handshake fact nobody will compare. Both pointers can be nil —
@@ -1040,3 +1043,8 @@ func (t mcpTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	}
 	return tools.Result{Content: out, IsError: result.IsError}
 }
+
+// pinCheckProbe is test-only: it runs where a dial is about to compare the
+// server's tools with the pin file, so a test can hold the dial there.
+// Nil in every build that is not running that test.
+var pinCheckProbe func()
