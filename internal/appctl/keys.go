@@ -23,94 +23,82 @@ const maxTextUnits = 8000
 
 // ComboRefusal says why a key combination may not be sent to an app, or
 // "" when it may. browser adds the keys that open a browser's developer
-// tools, which run script in the signed-in page: F12, and ctrl+shift+i,
-// j, c and k (Firefox's console).
+// tools, which run script in the signed-in page: F12 with or without
+// modifiers, and ctrl+shift+i, j, c and k (Firefox's console).
 //
 // Refused everywhere: the Windows key in any combination (it reaches the
 // whole desktop: Run, the clipboard history, the lock screen), the window
 // switchers alt+tab, alt+shift+tab and alt+esc, the Start menu ctrl+esc,
-// Task Manager ctrl+shift+esc, every ctrl+alt combination (AltGr on some
-// layouts, and system shortcuts on others), and the pastes ctrl+v,
-// ctrl+shift+v and shift+insert, which would hand the app the person's
-// clipboard.
+// Task Manager ctrl+shift+esc, every combination holding Ctrl and Alt
+// together, "ctrl+alt" itself included (AltGr on some layouts, and
+// system shortcuts on others), and the pastes: ctrl+v with any other
+// modifier and shift+insert with any other modifier, which would hand the
+// app the person's clipboard.
 func ComboRefusal(combo string, browser bool) string {
-	mods, key, err := parseCombo(combo)
+	held, key, err := comboHeld(combo)
 	if err != nil {
 		return err.Error()
 	}
-	has := func(m string) bool { return mods[m] }
+	ctrl, alt, shift := held[vkControl], held[vkMenu], held[vkShift]
 	switch {
-	case has("win") || key == "win":
+	case held[vkLWin] || held[vkRWin]:
 		return "the Windows key reaches the whole desktop"
-	case has("ctrl") && has("alt"):
+	case ctrl && alt:
 		return "ctrl+alt combinations are system keys"
-	case has("alt") && (key == "tab" || key == "escape"):
+	case alt && (key == vkTab || key == vkEscape):
 		return "the window switcher reaches other apps"
-	case has("ctrl") && key == "escape":
+	case ctrl && key == vkEscape:
 		return "ctrl+esc opens the Start menu, ctrl+shift+esc Task Manager"
-	case has("ctrl") && key == "v" && !has("alt"):
+	case ctrl && key == 'V':
 		return "pasting would hand the app your clipboard"
-	case has("shift") && key == "insert" && !has("ctrl") && !has("alt"):
+	case shift && key == vkInsert:
 		return "pasting would hand the app your clipboard"
 	}
 	if browser {
 		switch {
-		case key == "f12" && len(mods) == 0:
+		case key == vkF12:
 			return "developer tools run script in the page"
-		case has("ctrl") && has("shift") && len(mods) == 2 && (key == "i" || key == "j" || key == "c" || key == "k"):
+		case ctrl && shift && (key == 'I' || key == 'J' || key == 'C' || key == 'K'):
 			return "developer tools run script in the page"
 		}
 	}
 	return ""
 }
 
-// parseCombo reads a combination the way rdp.KeyStrokes does, into its
-// modifiers and its key, both in canonical lower case. It also checks
-// that rdp.KeyStrokes reads it, so a refusal is never decided on a
-// combination that would then be sent differently.
-func parseCombo(combo string) (map[string]bool, string, error) {
-	combo = strings.TrimSpace(combo)
-	if _, err := rdp.KeyStrokes(combo); err != nil {
-		return nil, "", fmt.Errorf("not a key combination: %v", strings.TrimPrefix(err.Error(), rdp.ErrBadInput.Error()+": "))
+// Virtual-key codes the refusals name.
+const (
+	vkTab     = 0x09
+	vkShift   = 0x10
+	vkControl = 0x11
+	vkMenu    = 0x12
+	vkEscape  = 0x1B
+	vkInsert  = 0x2D
+	vkLWin    = 0x5B
+	vkRWin    = 0x5C
+	vkF12     = 0x7B
+)
+
+// comboHeld is what a combination presses, read from the strokes
+// rdp.KeyStrokes makes of it, which are what is sent: every key that is
+// down at once (modifiers, including a modifier given as the last key,
+// as in "ctrl+alt", and the Shift a shifted character adds), and the
+// last key to go down. Deciding on the strokes rather than on the text
+// means no spelling of a combination is judged as one thing and sent as
+// another.
+func comboHeld(combo string) (held map[uint16]bool, key uint16, err error) {
+	strokes, err := rdp.KeyStrokes(strings.TrimSpace(combo))
+	if err != nil {
+		return nil, 0, fmt.Errorf("not a key combination: %v", strings.TrimPrefix(err.Error(), rdp.ErrBadInput.Error()+": "))
 	}
-	last := combo
-	var held []string
-	switch i := strings.LastIndex(combo, "+"); {
-	case combo == "+":
-	case len(combo) > 2 && strings.HasSuffix(combo, "++"):
-		last, held = "+", strings.Split(combo[:len(combo)-2], "+")
-	case i >= 0:
-		last, held = combo[i+1:], strings.Split(combo[:i], "+")
-	}
-	mods := map[string]bool{}
-	for _, m := range held {
-		switch strings.ToLower(strings.TrimSpace(m)) {
-		case "ctrl", "control":
-			mods["ctrl"] = true
-		case "alt", "option":
-			mods["alt"] = true
-		case "shift":
-			mods["shift"] = true
-		case "win", "windows", "cmd", "meta", "command", "super":
-			mods["win"] = true
+	held = map[uint16]bool{}
+	for _, s := range strokes {
+		if s.Up || s.Unit != 0 {
+			continue
 		}
+		held[s.VK] = true
+		key = s.VK
 	}
-	key := strings.ToLower(strings.TrimSpace(last))
-	switch key {
-	case "return":
-		key = "enter"
-	case "esc":
-		key = "escape"
-	case "ins":
-		key = "insert"
-	case "del":
-		key = "delete"
-	case "windows":
-		key = "win"
-	case "control":
-		key = "ctrl"
-	}
-	return mods, key, nil
+	return held, key, nil
 }
 
 // textChunks is text as the strokes of the chunks it is sent in, at most

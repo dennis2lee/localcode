@@ -202,3 +202,84 @@ func TestCleanTitleDropsWhatAScreenWouldActOn(t *testing.T) {
 		t.Errorf("a long spaced title is %d characters or ends in a space: %q", n, got)
 	}
 }
+
+// Review round 1: a WPF shell, and system tools and Remote Desktop, were
+// connectable.
+func TestTheReviewsMissingImagesAreRefused(t *testing.T) {
+	for _, exe := range []string{"powershell_ise.exe", "PowerShell_ISE.exe", "msconfig.exe", "control.exe", "mstsc.exe", "procexp.exe", "procexp64.exe"} {
+		if RefuseReason(exe, "HwndWrapper[PowerShell_ISE.exe;;1]", 0) == "" {
+			t.Errorf("%s is not refused", exe)
+		}
+	}
+}
+
+// What the address bar shows becomes an address to check: a host with no
+// scheme is a web page, and every other scheme stays the scheme it is.
+// (Review round 1: "javascript:123" was read as https://javascript:123,
+// a host on port 123, and allowed.)
+func TestTheAddressBarIsReadAsTheBrowserShowsIt(t *testing.T) {
+	cases := map[string]string{
+		"example.com/path":        "https://example.com/path",
+		"example.com:8080/x":      "https://example.com:8080/x",
+		"localhost:4096":          "https://localhost:4096",
+		"127.0.0.1:4096/chat":     "https://127.0.0.1:4096/chat",
+		"[::1]:4096/":             "https://[::1]:4096/",
+		"intranet/page":           "https://intranet/page",
+		"https://example.com/":    "https://example.com/",
+		"edge://settings":         "edge://settings",
+		"about:blank":             "about:blank",
+		"javascript:123":          "javascript:123",
+		"javascript:alert(1)":     "javascript:alert(1)",
+		"data:123":                "data:123",
+		"data:text/html,hi":       "data:text/html,hi",
+		"view-source:example.com": "view-source:example.com",
+		"  example.com  ":         "https://example.com",
+		"":                        "",
+	}
+	for in, want := range cases {
+		if got := AddressBarURL(in); got != want {
+			t.Errorf("AddressBarURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// And what it becomes is judged as what it is.
+	for _, in := range []string{"javascript:123", "data:123", "localhost:4096", "127.0.0.1:4096/chat"} {
+		if URLRefusal(AddressBarURL(in), nil) == "" {
+			t.Errorf("%q from the address bar is allowed", in)
+		}
+	}
+	if why := URLRefusal(AddressBarURL("example.com/a"), nil); why != "" {
+		t.Errorf("example.com from the address bar is refused: %s", why)
+	}
+}
+
+// A refusal of input names the connected app, and says only "another
+// program" of whatever else is in front, on top or has the focus: the
+// model is never told what else the person has open. (Review round 1:
+// "keepass.exe (Window class) came forward".)
+func TestRefusalsNeverNameAnotherProgram(t *testing.T) {
+	msgs := []string{notInFrontReason("notepad.exe"), focusElsewhereReason(), coveredReason("notepad.exe", 10, 20)}
+	for _, m := range msgs {
+		if !strings.Contains(m, otherProgram) {
+			t.Errorf("%q does not say %q", m, otherProgram)
+		}
+		for _, leak := range []string{".exe (", "class"} {
+			if strings.Contains(m, leak) {
+				t.Errorf("%q names more than the app: %q", m, leak)
+			}
+		}
+	}
+	if m := coveredReason("notepad.exe", 10, 20); !strings.Contains(m, "is over notepad.exe at (10, 20)") {
+		t.Errorf("covered: %q", m)
+	}
+}
+
+// A Store app's frame is the app it hosted at connect; a frame whose app
+// cannot be found now (minimized, suspended) has not changed.
+func TestAStoreFrameKeepsItsApp(t *testing.T) {
+	if !sameApp(40, 7, 40, 7, true) || !sameApp(40, 7, 0, 0, false) {
+		t.Error("the same app, or no app found, reads as a change")
+	}
+	if sameApp(40, 7, 41, 7, true) || sameApp(40, 7, 40, 8, true) {
+		t.Error("another app in the frame reads as the same")
+	}
+}

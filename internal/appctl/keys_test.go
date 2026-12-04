@@ -16,6 +16,11 @@ func TestTheDesignsRefusedKeysAreRefused(t *testing.T) {
 		"ctrl+esc", "ctrl+escape", "ctrl+shift+esc",
 		"ctrl+alt+delete", "ctrl+alt+del", "ctrl+alt+t", "alt+ctrl+a",
 		"ctrl+v", "Ctrl+V", "control+v", "ctrl+shift+v", "shift+insert", "shift+ins",
+		// A modifier as the last key is held all the same, and a
+		// paste or a ctrl+alt with more modifiers is still one
+		// (review round 1: these passed).
+		"ctrl+alt", "alt+ctrl", "ctrl+shift+alt", "control+option+t", "win+ctrl", "ctrl+win",
+		"ctrl+shift+insert", "alt+shift+insert", "ctrl+shift+alt+v",
 	}
 	for _, c := range everywhere {
 		if ComboRefusal(c, false) == "" {
@@ -25,7 +30,8 @@ func TestTheDesignsRefusedKeysAreRefused(t *testing.T) {
 			t.Errorf("%q is allowed in a browser", c)
 		}
 	}
-	browserOnly := []string{"f12", "F12", "ctrl+shift+i", "ctrl+shift+j", "ctrl+shift+c", "ctrl+shift+k", "Ctrl+Shift+I"}
+	browserOnly := []string{"f12", "F12", "ctrl+shift+i", "ctrl+shift+j", "ctrl+shift+c", "ctrl+shift+k", "Ctrl+Shift+I",
+		"shift+f12", "ctrl+f12", "ctrl+shift+f12", "alt+f12"}
 	for _, c := range browserOnly {
 		if ComboRefusal(c, true) == "" {
 			t.Errorf("%q is allowed in a browser", c)

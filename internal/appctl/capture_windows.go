@@ -34,10 +34,6 @@ type bitmapInfoHeader struct {
 	clrImportant  uint32
 }
 
-// maxCaptureSide bounds the bitmap: a window larger than any screen is
-// not one to picture.
-const maxCaptureSide = 16384
-
 // capture is the window's visible frame as a picture, and where that
 // frame is on the screen. It runs on a per-monitor DPI aware worker, so
 // the rectangles and the bitmap are in the same, physical, pixels.
@@ -51,7 +47,7 @@ func capture(hwnd uintptr) (*image.RGBA, Frame, error) {
 		fb = wr
 	}
 	width, height := wr.w(), wr.h()
-	if width > maxCaptureSide || height > maxCaptureSide {
+	if captureTooLarge(width, height) {
 		return nil, Frame{}, fmt.Errorf("the window is %dx%d pixels, too large to picture", width, height)
 	}
 	screen, _, _ := procGetDC.Call(0)

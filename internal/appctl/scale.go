@@ -242,3 +242,33 @@ func EncodePicture(img *image.RGBA, f Frame) (Picture, Frame, error) {
 	}
 	return Picture{}, f, errors.New("the picture could not be made small enough to send")
 }
+
+// maxCaptureSide and maxCapturePixels bound a capture before any memory
+// is taken for it: a window larger than any screen is not one to
+// picture, and a bitmap, its copy and its RGBA copy of a 16384-pixel
+// square would be a gigabyte each.
+const (
+	maxCaptureSide   = 16384
+	maxCapturePixels = 64 << 20
+)
+
+// captureTooLarge reports whether a w by h window is past what is
+// captured.
+func captureTooLarge(w, h int) bool {
+	return w > maxCaptureSide || h > maxCaptureSide || int64(w)*int64(h) > maxCapturePixels
+}
+
+// blankPictureReason is what the model is told of a picture that is one
+// flat colour. That is a window kept out of pictures
+// (SetWindowDisplayAffinity), or one with nothing drawn yet (a splash, a
+// black video frame); the picture cannot tell which.
+const blankPictureReason = "the picture is one flat colour: the app keeps its window out of pictures, or has nothing drawn yet; read it instead, or try again in a moment"
+
+// coordsMoved reports whether coordinates the model was shown in frame
+// shown no longer mean the same place in the window now: the window's
+// size or the picture's factor changed, so the same picture pixel is
+// another part of the layout. A window that only moved keeps its
+// coordinates, which are from its own top left.
+func coordsMoved(shown, now Frame) bool {
+	return shown.W != now.W || shown.H != now.H || shown.scale() != now.scale()
+}

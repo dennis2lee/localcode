@@ -67,12 +67,22 @@ var refusedImages = map[string]string{
 	"wsl.exe":             "a shell",
 	"bash.exe":            "a shell",
 	"mintty.exe":          "a terminal: a shell runs anything",
-	"taskmgr.exe":         "a system tool",
-	"regedit.exe":         "a system tool",
-	"mmc.exe":             "a system tool",
-	"systemsettings.exe":  "a system tool",
-	"consent.exe":         "the administrator prompt",
-	"logonui.exe":         "the sign-in screen",
+	// A shell with a window of its own (WPF), so no console class
+	// catches it.
+	"powershell_ise.exe": "a shell",
+	"taskmgr.exe":        "a system tool",
+	"regedit.exe":        "a system tool",
+	"mmc.exe":            "a system tool",
+	"systemsettings.exe": "a system tool",
+	"msconfig.exe":       "a system tool",
+	"control.exe":        "a system tool",
+	"procexp.exe":        "a system tool",
+	"procexp64.exe":      "a system tool",
+	// Remote Desktop: what it shows is another computer, driven by keys
+	// this one sends.
+	"mstsc.exe":   "a remote desktop",
+	"consent.exe": "the administrator prompt",
+	"logonui.exe": "the sign-in screen",
 	// localcode's own images, for a desktop window that is another
 	// process than the daemon (after an update the window fronts a newer
 	// daemon started beside it).
@@ -385,4 +395,82 @@ func CleanTitle(s string) string {
 		n++
 	}
 	return b.String()
+}
+
+// AddressBarURL is what a browser's address bar shows, as an address to
+// check. The bar leaves out "http://" and "https://" for a web page, so a
+// host and path with no scheme is taken as https. It shows every other
+// scheme, so "javascript:123" or "data:1" is that scheme, never a host
+// named javascript on port 123: a word before a colon is read as a host
+// with a port only when the word could only be a host (localhost, a name
+// with a dot, an address) and digits follow the colon. Anything else
+// keeps its scheme, which URLRefusal then refuses unless it is http,
+// https or about:blank.
+func AddressBarURL(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.Contains(v, "://") {
+		return v
+	}
+	if strings.HasPrefix(v, "[") {
+		return "https://" + v
+	}
+	scheme, rest, ok := strings.Cut(v, ":")
+	if !ok || !isSchemeName(scheme) {
+		return "https://" + v
+	}
+	hostLike := strings.EqualFold(scheme, "localhost") || strings.Contains(scheme, ".")
+	if hostLike && startsWithDigits(rest) {
+		return "https://" + v
+	}
+	return v
+}
+
+// isSchemeName reports whether s can be a URL scheme: a letter, then
+// letters, digits, "+", "-" or ".".
+func isSchemeName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		case i > 0 && (r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func startsWithDigits(s string) bool { return s != "" && s[0] >= '0' && s[0] <= '9' }
+
+// otherProgram is how a message to the model names a window that is not
+// the connected app's. Never by its program or its class: that would
+// tell the model what else the person has open (a password manager, a
+// bank), which is none of its business. The daemon's log names it.
+const otherProgram = "another program"
+
+// Refusals of input naming the connected app, and of what else is on the
+// screen only that it is another program.
+func notInFrontReason(exe string) string {
+	return exe + " is no longer in front (" + otherProgram + " came forward)"
+}
+
+func focusElsewhereReason() string {
+	return "the keyboard focus is in " + otherProgram + "'s window"
+}
+
+func coveredReason(exe string, x, y int32) string {
+	return otherProgram + "'s window is over " + exe + " at (" + strconv.Itoa(int(x)) + ", " + strconv.Itoa(int(y)) + ")"
+}
+
+// sameApp reports whether a Store app's frame still hosts the app it
+// hosted at connect: the same process, started at the same time. A frame
+// whose app process cannot be found now (a minimized or suspended app
+// leaves its frame) is not a change; resolved is false then.
+func sameApp(wantPID uint32, wantCreated uint64, gotPID uint32, gotCreated uint64, resolved bool) bool {
+	if !resolved {
+		return true
+	}
+	return gotPID == wantPID && gotCreated == wantCreated
 }

@@ -35,9 +35,12 @@ type backend struct {
 	mu   sync.Mutex
 	live map[*target]struct{}
 
-	// inputMu is the daemon-wide input lock: one app acts at a time, so
-	// two connections never interleave keys in whichever is in front.
-	inputMu sync.Mutex
+	// inputLock is the daemon-wide input lock: one app acts at a time,
+	// so two connections never interleave keys in whichever is in front.
+	// It is taken on the worker that sends the input, not by the caller:
+	// a job the watchdog gave up on still holds it until it ends, so the
+	// next action cannot type beside it.
+	inputLock chan struct{}
 
 	ownIL   uint32
 	ownILOK bool
@@ -67,6 +70,8 @@ func New(opts Options) Backend {
 		ownPID: windows.GetCurrentProcessId(),
 		ownExe: ownImagePath(),
 		live:   map[*target]struct{}{},
+
+		inputLock: make(chan struct{}, 1),
 	}
 	b.ownIL, b.ownILOK = ownIntegrity()
 	b.sink = inputSink(logf)
@@ -100,11 +105,12 @@ type facts struct {
 	title   string
 	path    string
 	exe     string
-	// appPID is the process of a Store app inside an
-	// ApplicationFrameWindow; pid otherwise.
-	appPID    uint32
-	minimized bool
-	flags     WindowFlags
+	// appPID and appCreated are the process of a Store app inside an
+	// ApplicationFrameWindow and its start; pid and created otherwise.
+	appPID     uint32
+	appCreated uint64
+	minimized  bool
+	flags      WindowFlags
 }
 
 func (f facts) refused() string { return RefuseReason(f.exe, f.class, f.flags) }
@@ -124,15 +130,22 @@ func (b *backend) measure(hwnd uintptr) (facts, bool) {
 		return f, true
 	}
 	f.created = p.created
+	f.appCreated = p.created
 	f.path, f.exe = p.path, p.exe
 	if strings.EqualFold(f.class, "ApplicationFrameWindow") {
 		// A Store app draws in a CoreWindow of its own process inside
 		// the frame host's window; the app is that process.
 		if app, ok := storeApp(hwnd, f.pid); ok {
+			f.appPID, f.appCreated = app, 0
 			if ap, ok := processInfo(app); ok {
-				f.appPID = app
+				f.appCreated = ap.created
 				f.path, f.exe = ap.path, ap.exe
 				p.integrity, p.tokenOK = ap.integrity, ap.tokenOK
+			} else {
+				// An app that will not even be opened to be named runs
+				// as someone else or above localcode; it is not the
+				// frame host it sits in.
+				p.tokenOK = false
 			}
 		} else {
 			f.flags |= FlagUnresolvedApp
@@ -233,12 +246,13 @@ func (b *backend) Windows(ctx context.Context) ([]Window, error) {
 	if err := b.available(); err != nil {
 		return nil, err
 	}
-	var out []Window
-	err := onShared(b.logf, func() error {
+	return onShared(b.logf, func(w *worker) ([]Window, error) {
+		var out []Window
 		for _, h := range topWindows() {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				return nil, ctx.Err()
 			}
+			w.alive()
 			if !isVisible(h) || isCloaked(h) || ancestor(h, gaRootOwner) != h {
 				continue
 			}
@@ -251,9 +265,8 @@ func (b *backend) Windows(ctx context.Context) ([]Window, error) {
 			}
 			out = append(out, b.window(f))
 		}
-		return nil
+		return out, nil
 	})
-	return out, err
 }
 
 // Attach connects the window a token names, after checking it is still
@@ -267,14 +280,12 @@ func (b *backend) Attach(ctx context.Context, token string) (Target, error) {
 	if err != nil {
 		return nil, err
 	}
-	var f facts
-	err = onShared(b.logf, func() error {
-		var ok bool
-		f, ok = b.measure(uintptr(id.Handle))
+	f, err := onShared(b.logf, func(*worker) (facts, error) {
+		f, ok := b.measure(uintptr(id.Handle))
 		if !ok || f.pid != id.PID || f.created != id.Created {
-			return fmt.Errorf("%w: the window closed", ErrGone)
+			return facts{}, fmt.Errorf("%w: the window closed", ErrGone)
 		}
-		return nil
+		return f, nil
 	})
 	if err != nil {
 		return nil, err
@@ -283,16 +294,17 @@ func (b *backend) Attach(ctx context.Context, token string) (Target, error) {
 		return nil, fmt.Errorf("%w: %s", ErrRefused, why)
 	}
 	t := &target{
-		b:        b,
-		hwnd:     f.hwnd,
-		pid:      f.pid,
-		appPID:   f.appPID,
-		created:  f.created,
-		class:    f.class,
-		exe:      f.exe,
-		path:     f.path,
-		browser:  IsBrowserImage(f.exe),
-		chromium: isChromiumClass(f.class),
+		b:          b,
+		hwnd:       f.hwnd,
+		pid:        f.pid,
+		appPID:     f.appPID,
+		appCreated: f.appCreated,
+		created:    f.created,
+		class:      f.class,
+		exe:        f.exe,
+		path:       f.path,
+		browser:    IsBrowserImage(f.exe),
+		chromium:   isChromiumClass(f.class),
 	}
 	t.w = startWorker("app "+f.exe, b.logf)
 	b.mu.Lock()
