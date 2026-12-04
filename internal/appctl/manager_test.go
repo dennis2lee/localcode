@@ -477,3 +477,96 @@ func TestWorkingIsInputWhileTheWindowWasInFront(t *testing.T) {
 		t.Errorf("since input %s", d)
 	}
 }
+
+// A read or a wait is registered so taking the app back stops it, as it
+// stops an action; it holds no input lock and is not an action the
+// daemon's guard waits out.
+func TestAReadEndsWhenThePersonTakesTheAppBack(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		stop func(m *appctl.Manager)
+	}{
+		{"hold", func(m *appctl.Manager) { m.Hold("s1", "a1", true) }},
+		{"disconnect", func(m *appctl.Manager) { m.Disconnect("s1", "a1") }},
+		{"end", func(m *appctl.Manager) { m.End("s1", "a1", "the window closed") }},
+		{"close the conversation", func(m *appctl.Manager) { m.CloseSession("s1") }},
+		{"close all", func(m *appctl.Manager) { m.CloseAll() }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, b, _ := newManager(t)
+			b.Add(notepad(1))
+			b.Add(notepad(2))
+			ctx := context.Background()
+			if _, err := m.Connect(ctx, "s1", appctltest.Token(1), nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Connect(ctx, "s2", appctltest.Token(2), nil); err != nil {
+				t.Fatal(err)
+			}
+			rctx, done, err := m.BeginRead(ctx, "s1", "a1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			if m.Settling() {
+				t.Error("a read is an action for the guard")
+			}
+			wait, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			if _, done2, err := m.Begin(wait, "s2", "a1"); err != nil {
+				t.Errorf("a read holds the input lock: %v", err)
+			} else {
+				done2()
+			}
+			// Another read of the same app goes on beside it.
+			_, done3, err := m.BeginRead(ctx, "s1", "a1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			done3()
+			select {
+			case <-rctx.Done():
+				t.Fatal("the read ended before anything stopped it")
+			default:
+			}
+			c.stop(m)
+			select {
+			case <-rctx.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("the read went on")
+			}
+		})
+	}
+	m, b, _ := newManager(t)
+	b.Add(notepad(1))
+	if _, err := m.Connect(context.Background(), "s1", appctltest.Token(1), nil); err != nil {
+		t.Fatal(err)
+	}
+	m.Hold("s1", "a1", true)
+	if _, _, err := m.BeginRead(context.Background(), "s1", "a1"); !errors.Is(err, appctl.ErrBusy) {
+		t.Errorf("a read of a held app: %v", err)
+	}
+	if _, _, err := m.BeginRead(context.Background(), "s1", "a9"); !errors.Is(err, appctl.ErrNoApp) {
+		t.Errorf("a read of no app: %v", err)
+	}
+}
+
+func TestRefreshLeavesAHeldAppsTitleAsItWas(t *testing.T) {
+	m, b, _ := newManager(t)
+	tg := b.Add(notepad(1))
+	if _, err := m.Connect(context.Background(), "s1", appctltest.Token(1), nil); err != nil {
+		t.Fatal(err)
+	}
+	m.Hold("s1", "a1", true)
+	tg.Set(func(t *appctltest.Target) { t.W.Title = "Secret - Notepad" })
+	m.Refresh(context.Background(), "s1")
+	if got := m.List("s1")[0].Title; got != "Note 1 - Notepad" {
+		t.Errorf("a held app's title moved to %q", got)
+	}
+	// A held window that closes still ends.
+	tg.Set(func(t *appctltest.Target) { t.Err = fmt.Errorf("%w: the window closed", appctl.ErrGone) })
+	m.Refresh(context.Background(), "s1")
+	if got := m.List("s1")[0]; got.State != appctl.StateEnded {
+		t.Errorf("%+v", got)
+	}
+}

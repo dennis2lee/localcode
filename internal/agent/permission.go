@@ -304,8 +304,10 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 			// The pattern a session/always approval would grant, so clients
 			// can show what is actually being widened rather than making
 			// the user guess.
-			"rule":       rule.Match,
-			"can_always": b.ConfigPath != "" && !ask.Once,
+			"rule": rule.Match,
+			// No "always" for a question about something that ends with
+			// this daemon (tools.Ask.Ephemeral).
+			"can_always": b.ConfigPath != "" && !ask.Once && !ask.Ephemeral,
 			// Only this use can be approved: clients offer allow and deny.
 			"once": ask.Once,
 			// Equal for requests that say and grant the same thing, so a
@@ -316,6 +318,10 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 			// The line itself is granted too (see lineKey), so a restart
 			// rebuilds that grant from here.
 			request["line"] = strings.TrimSpace(subject)
+		}
+		if ask.Ephemeral {
+			// So a restart's replay grants nothing from it (replay).
+			request["ephemeral"] = true
 		}
 		// The asking session's copy first, and nothing more if it fails. A
 		// mirror written ahead of a failed write was a question in the
@@ -338,8 +344,9 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 				// the conversation on screen would be misleading.
 				"description":  fmt.Sprintf("[background task %s] %s", sessionID, description),
 				"rule":         rule.Match,
-				"can_always":   b.ConfigPath != "" && !ask.Once,
+				"can_always":   b.ConfigPath != "" && !ask.Once && !ask.Ephemeral,
 				"once":         ask.Once,
+				"ephemeral":    ask.Ephemeral,
 				"task_session": sessionID,
 				// The asking copy's key, not one of the prefixed text: four
 				// tasks asking the same thing are alike in the conversation
@@ -370,6 +377,11 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 				// Recorded as once too, so a restart's replay grants
 				// nothing either.
 				res.scope = ScopeOnce
+			}
+			if ask.Ephemeral && res.scope == ScopeAlways {
+				// Nothing is written to config.json about something
+				// that ends with this daemon, whatever the client sent.
+				res.scope = ScopeSession
 			}
 			if res.allow {
 				b.applyScope(sessionID, toolName, rule, ask, res.scope)
@@ -677,6 +689,11 @@ func (b *PermissionBroker) replay(sessionID string, evs []events.Event) {
 			// that it was shown here, not that this session granted
 			// anything: the answer belongs to the task that asked.
 			if task := dataString(req, "task_session"); task != "" && task != sessionID {
+				continue
+			}
+			// An answer about something that ended with the daemon that
+			// asked: the same words would name something else now.
+			if ephemeral, _ := req["ephemeral"].(bool); ephemeral {
 				continue
 			}
 			switch dataString(ev.Data, "scope") {

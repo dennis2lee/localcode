@@ -35,13 +35,15 @@ import (
 // included; an allow rule skips the question; an ask rule asks every
 // time. With no rule, the first action in a window asks, and an answer
 // for the session covers that window: the question is put under the
-// window's own subject ("<image name> window <handle>"), so the answer
-// remembered is for that window and no other. type and set_value ask
+// connection's own subject ("<image name> window <app id>"), offers no
+// "always", and is kept while the daemon runs only, so the answer
+// remembered is for that connection and no other. type and set_value ask
 // every time with the text shown, as powershell_input does, and so does
 // every action in File Explorer, which reaches every folder and can start
 // programs. Reads ask nothing once the window is connected. After every
-// answer the setting, the connection, the hold, the rules, the window and
-// the person's presence are checked again.
+// answer the setting, the connection, the hold, the rules for the tool
+// and for the action, the window and the person's presence are checked
+// again, and once more holding the input lock, right before the input.
 
 // AppsToolName is the tool's name.
 const AppsToolName = config.AppsToolName
@@ -571,9 +573,13 @@ func appsPast(action string) string {
 }
 
 // appsWindowSubject is what a question about acting in one window is put
-// under, so an answer for the session covers that window and no other.
+// under, so an answer for the session covers that connection and no
+// other: its id is never used again while the daemon runs, where a
+// window handle is (a window closed and another opened), and the answer
+// is asked as ephemeral, so it is not rebuilt from the log by a daemon
+// that starts again and counts its ids from a1.
 func appsWindowSubject(c appctl.Conn) string {
-	return fmt.Sprintf("%s window %#x", strings.ToLower(c.Exe), c.Handle)
+	return fmt.Sprintf("%s window %s", strings.ToLower(c.Exe), c.ID)
 }
 
 // permit asks for one action, as the file comment says.
@@ -590,8 +596,10 @@ func (t AppsTool) permit(ctx context.Context, c appctl.Conn, call appsCall, subj
 	if cfg.ResolvePermissionFor(ctx, config.AppsInputToolName, subject, true) == cfg.ResolvePermissionFor(ctx, config.AppsInputToolName, subject, false) {
 		return reg.PermitNamed(ctx, config.AppsInputToolName, subject, describe, true)
 	}
-	return reg.PermitNamed(ctx, config.AppsInputToolName, appsWindowSubject(c),
-		describe+"\nAllow for this session covers every action in this window but typing and setting a value, which ask each time.", false)
+	// No "always": the subject names a connection, which ends with the
+	// daemon, and a rule written for it would mean nothing after.
+	return reg.PermitEphemeral(ctx, config.AppsInputToolName, appsWindowSubject(c),
+		describe+"\nAllow for this session covers every action in this window but typing and setting a value, which ask each time, until it is disconnected.")
 }
 
 // act runs one action that changes something.
@@ -620,11 +628,23 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 	if call.input {
 		t.frontQuiet(ctx)
 	}
-	m.FirstAction(sessionID, c.ID)
 	actx, done, err := m.Begin(ctx, sessionID, c.ID)
 	if err != nil {
 		return t.failed(ctx, sessionID, c, err)
 	}
+	// Waiting for the person's quiet and for another app's action to
+	// end can take seconds, and the same things can change meanwhile, so
+	// they are asked once more holding the input lock, right before the
+	// input.
+	if r := t.recheck(ctx, sessionID, c, subject); r != nil {
+		done()
+		return *r
+	}
+	if r := t.page(ctx, sessionID, c, target); r != nil {
+		done()
+		return *r
+	}
+	m.FirstAction(sessionID, c.ID)
 	change, err := call.act(actx, target)
 	done()
 	if err != nil {
@@ -650,9 +670,14 @@ func (t AppsTool) recheck(ctx context.Context, sessionID string, c appctl.Conn, 
 	if ok, why := t.loop.appsOffer(ctx); !ok {
 		return refuse("not any more: %s", why)
 	}
+	// A rule for the tool itself is decided at the call; one added since
+	// refuses as one for apps_input does.
+	if t.loop.Config.ResolvePermissionFor(ctx, config.AppsToolName, "", false) == config.DecisionDeny {
+		return refuse("a permission rule denies the %q tool", config.AppsToolName)
+	}
 	now, target, err := m.Get(sessionID, c.ID)
 	if err != nil {
-		return refuse("%s was disconnected while the question was open", c.ID)
+		return refuse("%s was disconnected meanwhile", c.ID)
 	}
 	if r := appsUsable(now); r != nil {
 		return r
@@ -767,7 +792,17 @@ func appsChange(ch appctl.Change) string {
 
 // read runs one action that only looks.
 func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, target appctl.Target, in appsInput, element string) tools.Result {
-	if r := t.page(ctx, sessionID, c, target); r != nil {
+	// Registered with the manager, so the person holding or
+	// disconnecting the app, turning apps off, or archiving or deleting
+	// the conversation stops a read under way (a wait lasts up to 10
+	// seconds). The window is reached with rctx; ctx stays the turn's, so
+	// a read the person stopped is not told as the turn cancelled.
+	rctx, done, err := t.loop.Apps.BeginRead(ctx, sessionID, c.ID)
+	if err != nil {
+		return t.failed(ctx, sessionID, c, err)
+	}
+	defer done()
+	if r := t.page(rctx, sessionID, c, target); r != nil {
 		return *r
 	}
 	var header, body string
@@ -778,7 +813,7 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 			limit = 300
 		}
 		limit = min(limit, 800)
-		nodes, err := target.Read(ctx, appctl.ReadOptions{Root: element, MaxNodes: limit})
+		nodes, err := target.Read(rctx, appctl.ReadOptions{Root: element, MaxNodes: limit})
 		if err != nil {
 			return t.failed(ctx, sessionID, c, err)
 		}
@@ -789,14 +824,14 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 		header += ". Rectangles are x,y and width x height in the picture's pixels."
 		body = appsNodes(nodes)
 	case "find":
-		nodes, err := target.Find(ctx, strings.TrimSpace(in.Role), strings.TrimSpace(in.Name))
+		nodes, err := target.Find(rctx, strings.TrimSpace(in.Role), strings.TrimSpace(in.Name))
 		if err != nil {
 			return t.failed(ctx, sessionID, c, err)
 		}
 		header = fmt.Sprintf("%s (%s): %d elements found.", c.ID, c.Exe, len(nodes))
 		body = appsNodes(nodes)
 	case "text":
-		text, err := target.Text(ctx, element)
+		text, err := target.Text(rctx, element)
 		if err != nil {
 			return t.failed(ctx, sessionID, c, err)
 		}
@@ -808,7 +843,7 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 			d = time.Second
 		}
 		d = min(d, 10*time.Second)
-		change, err := target.Wait(ctx, d)
+		change, err := target.Wait(rctx, d)
 		if err != nil {
 			return t.failed(ctx, sessionID, c, err)
 		}
@@ -817,7 +852,7 @@ func (t AppsTool) read(ctx context.Context, sessionID string, c appctl.Conn, tar
 		}
 		return tools.Result{Content: fmt.Sprintf("Waited up to %.1f seconds in %s (%s).%s", d.Seconds(), c.ID, c.Exe, appsChange(change))}
 	case "screenshot":
-		return t.screenshot(ctx, sessionID, c, target)
+		return t.screenshot(ctx, rctx, sessionID, c, target)
 	}
 	if r := t.after(ctx, sessionID, c, target); r != nil {
 		return *r
@@ -884,8 +919,8 @@ func appsNodes(nodes []appctl.Node) string {
 
 // screenshot is a picture of the window: saved, shown in the conversation,
 // and given to a model that is sent images.
-func (t AppsTool) screenshot(ctx context.Context, sessionID string, c appctl.Conn, target appctl.Target) tools.Result {
-	pic, err := target.Screenshot(ctx)
+func (t AppsTool) screenshot(ctx, rctx context.Context, sessionID string, c appctl.Conn, target appctl.Target) tools.Result {
+	pic, err := target.Screenshot(rctx)
 	if err != nil {
 		return t.failed(ctx, sessionID, c, err)
 	}
@@ -973,6 +1008,12 @@ func (t AppsTool) list(sessionID string) tools.Result {
 	}
 	var b strings.Builder
 	for _, c := range apps {
+		if c.State == appctl.StateHeld {
+			// What the person opens in an app they hold is theirs: the
+			// title is not given while it is held.
+			fmt.Fprintf(&b, "%s: %s, %s by the user\n", c.ID, c.Exe, c.State)
+			continue
+		}
 		fmt.Fprintf(&b, "%s: %s %q, %s", c.ID, c.Exe, c.Title, c.State)
 		switch c.State {
 		case appctl.StateEnded:

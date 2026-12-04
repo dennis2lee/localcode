@@ -241,3 +241,36 @@ func TestLocalNamesIncludeThisComputersName(t *testing.T) {
 		t.Errorf("a page at this computer's own name %q is allowed", names[0])
 	}
 }
+
+// Found by review: an address with an IPv6 zone, a host with more than
+// one trailing dot, and a non-web scheme followed by digits were each
+// allowed, where the backend's own check (refuse.go) refused the first
+// two.
+func TestAddressSpellingsTheFirstCheckMissedAreRefused(t *testing.T) {
+	c := appctl.AddressCheck{ListenHost: "127.0.0.1", LocalNames: []string{"DESKTOP-ABC", "fe80::1"}}
+	for _, u := range []string{
+		"http://[::1%25lo]:4096/",
+		"http://[::1%251]:4096/",
+		"http://[fe80::1%25eth0]/",
+		"http://[::ffff:127.0.0.1%25lo]/",
+		"http://localhost..:4096/",
+		"http://127.0.0.1..:4096/",
+		"http://desktop-abc...:4096/",
+		"localhost..:4096/",
+		"javascript:123",
+		"data:123",
+		"file:123",
+		"view-source:4096",
+	} {
+		if c.Refusal(u) == "" {
+			t.Errorf("%q is allowed", u)
+		}
+	}
+	// A host and port, written without the scheme the address bar leaves
+	// out, is still a page.
+	for _, u := range []string{"example.com:8080/x", "intranet:8080"} {
+		if why := c.Refusal(u); why != "" {
+			t.Errorf("%q is refused: %s", u, why)
+		}
+	}
+}

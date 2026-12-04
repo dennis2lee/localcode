@@ -115,8 +115,20 @@ type conn struct {
 	target Target
 	// cancel stops the action in flight on this app, nil when none.
 	cancel context.CancelFunc
+	// reads stops each read and wait under way on this app (BeginRead).
+	reads map[int]context.CancelFunc
 	// acted: the model has acted on it, and the panel was asked for it.
 	acted bool
+}
+
+// stopLocked stops the action and every read under way on c.
+func (c *conn) stopLocked() {
+	if c.cancel != nil {
+		c.cancel()
+	}
+	for _, cancel := range c.reads {
+		cancel()
+	}
 }
 
 // Manager holds the connections. The zero value is not usable; see
@@ -133,6 +145,7 @@ type Manager struct {
 	wantSeq  int
 	listen   string
 	loopback bool
+	readSeq  int
 	inFlight int
 	lastAct  time.Time
 
@@ -489,8 +502,8 @@ func (m *Manager) Hold(session, id string, held bool) (Conn, error) {
 		return Conn{}, fmt.Errorf("%w: %q is not an app of this conversation", ErrNoApp, id)
 	}
 	c.info.Held = held
-	if held && c.cancel != nil {
-		c.cancel()
+	if held {
+		c.stopLocked()
 	}
 	m.mu.Unlock()
 	return m.snapshot(c), nil
@@ -565,9 +578,7 @@ func (m *Manager) closeWhere(match func(*conn) bool) {
 // backend's thread for a hung app can take a while to answer.
 func (m *Manager) release(c *conn) {
 	m.mu.Lock()
-	if c.cancel != nil {
-		c.cancel()
-	}
+	c.stopLocked()
 	t := c.target
 	c.target = nil
 	m.mu.Unlock()
@@ -616,12 +627,50 @@ func (m *Manager) Refresh(ctx context.Context, session string) {
 			m.End(session, l.id, err.Error())
 		case err == nil:
 			m.mu.Lock()
-			if c := m.findLocked(session, l.id); c != nil && c.target == l.t {
+			// A held app keeps the title it had: what the person opens
+			// in it while they hold it is theirs.
+			if c := m.findLocked(session, l.id); c != nil && c.target == l.t && !c.info.Held {
 				c.info.Title = Printable(w.Title, TitleMax)
 			}
 			m.mu.Unlock()
 		}
 	}
+}
+
+// BeginRead registers a read or a wait on an app, so a hold, a
+// disconnect, apps going off, and an archive or delete of the
+// conversation stop it, as they stop an action. It neither takes the
+// input lock nor counts as an action for Settling: a read sends nothing
+// to the window. done is called when the read ends.
+func (m *Manager) BeginRead(ctx context.Context, session, id string) (context.Context, func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.findLocked(session, id)
+	switch {
+	case c == nil:
+		return nil, nil, fmt.Errorf("%w: %q is not an app of this conversation", ErrNoApp, id)
+	case c.info.State == StateEnded:
+		return nil, nil, fmt.Errorf("%w: %s", ErrGone, c.info.Ended)
+	case c.info.Held:
+		return nil, nil, fmt.Errorf("%w: the user holds %s", ErrBusy, id)
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	if c.reads == nil {
+		c.reads = map[int]context.CancelFunc{}
+	}
+	m.readSeq++
+	key := m.readSeq
+	c.reads[key] = cancel
+	var once sync.Once
+	done := func() {
+		once.Do(func() {
+			m.mu.Lock()
+			delete(c.reads, key)
+			m.mu.Unlock()
+			cancel()
+		})
+	}
+	return rctx, done, nil
 }
 
 // Begin takes the daemon-wide input lock for an action on an app, waiting

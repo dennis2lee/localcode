@@ -594,9 +594,10 @@ const (
 // "notepad.exe type hello". A deny rule refuses the connect and every
 // action, reads included; an allow rule skips the question; an ask rule
 // asks every time. With no rule, the first action in a window asks, and
-// an answer for the session covers that window (subject "<image> window
-// <handle>"); type and set_value ask every time with the text, and every
-// action in File Explorer asks every time.
+// an answer for the session covers that connection (subject "<image>
+// window <app id>", with no "always", kept while the daemon runs); type
+// and set_value ask every time with the text, and every action in File
+// Explorer asks every time.
 const (
 	AppsToolName      = "apps"
 	AppsInputToolName = "apps_input"

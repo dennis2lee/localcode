@@ -5859,7 +5859,7 @@ Connect a window on this Windows computer (File Explorer, Notepad, a browser, a 
 | Action | With no rule |
 |---|---|
 | Reading (`list`, `read`, `find`, `text`, `screenshot`, `wait`) | Nothing, once you connected the window |
-| The first other action in a window | Asks. **Allow for session** covers that window in this conversation. |
+| The first other action in a window | Asks. **Allow for session** covers that window until it is disconnected, and not after a restart. There is no **Always allow**. |
 | `type`, `set_value` | Every time, with the text shown |
 | Any action in File Explorer | Every time |
 

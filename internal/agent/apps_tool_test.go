@@ -47,6 +47,8 @@ type appsWorld struct {
 	back *appctltest.Backend
 	m    *appctl.Manager
 	clk  *appsClock
+	// broker is the permission broker the questions go through.
+	broker *PermissionBroker
 
 	mu sync.Mutex
 	// answer is the person's answer to a question: allow, and the scope.
@@ -70,6 +72,23 @@ func newAppsWorld(t *testing.T) *appsWorld {
 	loop.CloseApps = m.CloseAll
 	w := &appsWorld{loop: loop, back: back, m: m, clk: clk,
 		answer: func(map[string]any) (bool, string) { return true, ScopeOnce }}
+	w.restartBroker()
+	if _, err := loop.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
+		t.Fatal(err)
+	}
+	loop.Config.SetAppsRuntime(true)
+	m.SetViewing("s1")
+	old := appsFrontWait
+	appsFrontWait = 0
+	t.Cleanup(func() { appsFrontWait = old })
+	return w
+}
+
+// restartBroker puts a new permission broker and registry in front of
+// the tool, as a daemon that started again over the same conversations
+// has: what a broker remembers comes back only from the log.
+func (w *appsWorld) restartBroker() {
+	loop := w.loop
 	broker := NewPermissionBroker(loop.Store)
 	reg := tools.NewRegistry(w.permission(broker))
 	reg.Resolver = tools.ComposeResolver(
@@ -80,15 +99,7 @@ func newAppsWorld(t *testing.T) *appsWorld {
 	)
 	reg.Register(NewAppsTool(loop))
 	loop.Tools = reg
-	if _, err := loop.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
-		t.Fatal(err)
-	}
-	loop.Config.SetAppsRuntime(true)
-	m.SetViewing("s1")
-	old := appsFrontWait
-	appsFrontWait = 0
-	t.Cleanup(func() { appsFrontWait = old })
-	return w
+	w.broker = broker
 }
 
 // permission is the registry's question: the real broker, and a person
@@ -331,7 +342,7 @@ func TestASessionAnswerCoversThatWindowAndNoOther(t *testing.T) {
 		t.Fatal(res.Content)
 	}
 	q := w.questions()
-	if len(q) != 1 || q[0]["tool"] != config.AppsInputToolName || q[0]["rule"] != "notepad.exe window 0x1" || q[0]["once"] == true {
+	if len(q) != 1 || q[0]["tool"] != config.AppsInputToolName || q[0]["rule"] != "notepad.exe window a1" || q[0]["once"] == true {
 		t.Fatalf("asked %v", q)
 	}
 	if d, _ := q[0]["description"].(string); !strings.Contains(d, "click e5") || !strings.Contains(d, "a1") || !strings.Contains(d, "Note 1 - Notepad") {
@@ -352,7 +363,7 @@ func TestASessionAnswerCoversThatWindowAndNoOther(t *testing.T) {
 	if res := w.call(t, map[string]any{"action": "click", "app": "a2", "x": 3, "y": 4}); res.IsError {
 		t.Fatal(res.Content)
 	}
-	if q := w.questions(); len(q) != 1 || q[0]["rule"] != "notepad.exe window 0x2" {
+	if q := w.questions(); len(q) != 1 || q[0]["rule"] != "notepad.exe window a2" {
 		t.Errorf("another window was covered by the first one's answer: %v", q)
 	}
 	if got := b.Did("pointer"); len(got) != 1 || got[0] != "pointer click  3,4 front" {

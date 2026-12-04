@@ -177,6 +177,13 @@ type Ask struct {
 	// of the workspace now, which an answer given last week knows nothing
 	// about. The broker enforces it whatever a client sends.
 	Once bool
+	// Ephemeral marks a question about something that ends with this
+	// daemon, such as an app window connected to a conversation: "for
+	// this session" is offered and "always" is not, and an answer for the
+	// session is kept in memory only, not rebuilt from the log when the
+	// daemon starts again, where the same words could name something
+	// else. The broker enforces it whatever a client sends.
+	Ephemeral bool
 }
 
 // Decision is a resolved permission outcome for one tool call — mirrors
@@ -497,7 +504,7 @@ func (r *Registry) Call(ctx context.Context, name string, input json.RawMessage,
 		subject = ps.Subject(input)
 	}
 
-	if refusal := r.gate(ctx, name, t, input, subject, describe, false); refusal != nil {
+	if refusal := r.gate(ctx, name, t, input, subject, describe, false, false); refusal != nil {
 		return *refusal
 	}
 
@@ -545,7 +552,7 @@ func (r *Registry) Call(ctx context.Context, name string, input json.RawMessage,
 // gate is the permission half of Call: allow, deny or ask, for one call of
 // t with input. Nil means go ahead; otherwise the result is the refusal to
 // return in place of running the tool.
-func (r *Registry) gate(ctx context.Context, name string, t Tool, input json.RawMessage, subject, describe string, once bool) *Result {
+func (r *Registry) gate(ctx context.Context, name string, t Tool, input json.RawMessage, subject, describe string, once, ephemeral bool) *Result {
 	outcome := Outcome{Decision: DecisionAsk}
 	if !t.RequiresPermission(input) {
 		outcome.Decision = DecisionAllow
@@ -587,6 +594,7 @@ func (r *Registry) gate(ctx context.Context, name string, t Tool, input json.Raw
 			Dir:         outcome.Dir,
 			Workspace:   outcome.Workspace,
 			Once:        once || outcome.GitDir,
+			Ephemeral:   ephemeral,
 		})
 		var refused *RefusedError
 		if errors.As(err, &refused) {
@@ -642,7 +650,7 @@ func (r *Registry) permit(ctx context.Context, name, subject, describe string, o
 	if !ok {
 		return false, fmt.Sprintf("unknown tool %q", name)
 	}
-	if refusal := r.gate(ctx, name, t, nil, subject, describe, once); refusal != nil {
+	if refusal := r.gate(ctx, name, t, nil, subject, describe, once, false); refusal != nil {
 		return false, refusal.Content
 	}
 	return true, ""
@@ -656,7 +664,17 @@ func (r *Registry) permit(ctx context.Context, name, subject, describe string, o
 // session or always approval, or the person answers it. once asks it for
 // this use only (see Ask.Once).
 func (r *Registry) PermitNamed(ctx context.Context, name, subject, describe string, once bool) (bool, string) {
-	if refusal := r.gate(ctx, name, askOnly{name}, nil, subject, describe, once); refusal != nil {
+	if refusal := r.gate(ctx, name, askOnly{name}, nil, subject, describe, once, false); refusal != nil {
+		return false, refusal.Content
+	}
+	return true, ""
+}
+
+// PermitEphemeral is PermitNamed for a question about something that
+// ends with this daemon (see Ask.Ephemeral): an answer for the session
+// lasts while the daemon runs, and "always" is not offered.
+func (r *Registry) PermitEphemeral(ctx context.Context, name, subject, describe string) (bool, string) {
+	if refusal := r.gate(ctx, name, askOnly{name}, nil, subject, describe, false, true); refusal != nil {
 		return false, refusal.Content
 	}
 	return true, ""

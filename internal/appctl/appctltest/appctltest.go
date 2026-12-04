@@ -155,6 +155,15 @@ type Target struct {
 	// During runs inside every action, before it answers: a test moves
 	// a browser to another page there, or holds the action in flight.
 	During func(ctx context.Context)
+	// DuringRead runs inside every read (Read, Find, Text, Screenshot,
+	// Wait), before it answers: a test holds a read in flight there.
+	DuringRead func(ctx context.Context)
+	// OnCall runs after each call is recorded, outside the lock, with the
+	// call as Calls records it: a test changes the world at an exact step.
+	OnCall func(call string)
+	// ActErr, when set, is what every action answers, while reads and
+	// Info still work: a refusal the backend makes at input time.
+	ActErr error
 	// Calls records every call, as "info", "url", "read", "find Button
 	// OK", "text e1", "screenshot", "act invoke e1 ", "pointer click
 	// e1 0,0 front", "type text hello front", "type combo ctrl+s
@@ -173,8 +182,26 @@ func (t *Target) Info0() appctl.Window {
 
 func (t *Target) record(call string) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.Calls = append(t.Calls, call)
+	on := t.OnCall
+	t.mu.Unlock()
+	if on != nil {
+		on(call)
+	}
+}
+
+// reading runs DuringRead, and answers the read's context ending.
+func (t *Target) reading(ctx context.Context) error {
+	t.mu.Lock()
+	during := t.DuringRead
+	t.mu.Unlock()
+	if during != nil {
+		during(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("stopped: %w", err)
+	}
+	return nil
 }
 
 func (t *Target) err() error {
@@ -232,9 +259,12 @@ func (t *Target) URL(context.Context) (string, error) {
 	return t.Address, nil
 }
 
-func (t *Target) Read(_ context.Context, opts appctl.ReadOptions) ([]appctl.Node, error) {
+func (t *Target) Read(ctx context.Context, opts appctl.ReadOptions) ([]appctl.Node, error) {
 	t.record(fmt.Sprintf("read %s %d", opts.Root, opts.MaxNodes))
 	if err := t.err(); err != nil {
+		return nil, err
+	}
+	if err := t.reading(ctx); err != nil {
 		return nil, err
 	}
 	t.mu.Lock()
@@ -242,9 +272,12 @@ func (t *Target) Read(_ context.Context, opts appctl.ReadOptions) ([]appctl.Node
 	return append([]appctl.Node(nil), t.Nodes...), nil
 }
 
-func (t *Target) Find(_ context.Context, role, name string) ([]appctl.Node, error) {
+func (t *Target) Find(ctx context.Context, role, name string) ([]appctl.Node, error) {
 	t.record("find " + role + " " + name)
 	if err := t.err(); err != nil {
+		return nil, err
+	}
+	if err := t.reading(ctx); err != nil {
 		return nil, err
 	}
 	t.mu.Lock()
@@ -258,9 +291,12 @@ func (t *Target) Find(_ context.Context, role, name string) ([]appctl.Node, erro
 	return out, nil
 }
 
-func (t *Target) Text(_ context.Context, element string) (string, error) {
+func (t *Target) Text(ctx context.Context, element string) (string, error) {
 	t.record("text " + element)
 	if err := t.err(); err != nil {
+		return "", err
+	}
+	if err := t.reading(ctx); err != nil {
 		return "", err
 	}
 	t.mu.Lock()
@@ -268,9 +304,12 @@ func (t *Target) Text(_ context.Context, element string) (string, error) {
 	return t.TextOut, nil
 }
 
-func (t *Target) Screenshot(context.Context) (appctl.Picture, error) {
+func (t *Target) Screenshot(ctx context.Context) (appctl.Picture, error) {
 	t.record("screenshot")
 	if err := t.err(); err != nil {
+		return appctl.Picture{}, err
+	}
+	if err := t.reading(ctx); err != nil {
 		return appctl.Picture{}, err
 	}
 	t.mu.Lock()
@@ -298,6 +337,9 @@ func (t *Target) act(ctx context.Context, call string) (appctl.Change, error) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.ActErr != nil {
+		return appctl.Change{}, t.ActErr
+	}
 	return t.Change, nil
 }
 
@@ -336,6 +378,9 @@ func (t *Target) Type(ctx context.Context, k appctl.Keys, front bool) (appctl.Ch
 func (t *Target) Wait(ctx context.Context, d time.Duration) (appctl.Change, error) {
 	t.record(fmt.Sprintf("wait %s", d))
 	if err := t.err(); err != nil {
+		return appctl.Change{}, err
+	}
+	if err := t.reading(ctx); err != nil {
 		return appctl.Change{}, err
 	}
 	t.mu.Lock()

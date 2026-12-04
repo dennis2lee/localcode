@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -245,7 +246,8 @@ func (c AddressCheck) Refusal(raw string) string {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Sprintf("the browser's active tab is a %s: page; the model works only in http and https pages", u.Scheme)
 	}
-	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	// Every trailing dot: "localhost.." reaches localhost too.
+	host := strings.TrimRight(strings.ToLower(u.Hostname()), ".")
 	if host == "" {
 		return "the browser's active tab has no host"
 	}
@@ -275,11 +277,14 @@ func (c AddressCheck) Refusal(raw string) string {
 // leaves out "https://" and "http://", so an address with no "//" after
 // its scheme is a host and path, unless what comes before the first
 // colon is a scheme (about:, data:, file:, javascript:, view-source:,
-// chrome:) rather than a host followed by its port. elided reports an
-// address read with its scheme left out, which is taken as http here.
+// chrome:) rather than a host followed by its port. A scheme a browser
+// knows stays one even when digits follow it ("javascript:123"), where a
+// host of that name with a port is not what a browser would show. elided
+// reports an address read with its scheme left out, which is taken as
+// http here.
 func parseAddress(addr string) (u *url.URL, elided bool, err error) {
 	if !strings.Contains(addr, "://") {
-		if scheme, rest, ok := strings.Cut(addr, ":"); ok && isScheme(scheme) && !startsWithPort(rest) {
+		if scheme, rest, ok := strings.Cut(addr, ":"); ok && isScheme(scheme) && (!startsWithPort(rest) || knownSchemes[strings.ToLower(scheme)]) {
 			return &url.URL{Scheme: strings.ToLower(scheme), Opaque: rest}, false, nil
 		}
 		addr, elided = "http://"+addr, true
@@ -290,6 +295,18 @@ func parseAddress(addr string) (u *url.URL, elided bool, err error) {
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	return u, elided, nil
+}
+
+// knownSchemes are the schemes a browser shows that are not a host name,
+// web and not.
+var knownSchemes = map[string]bool{
+	"http": true, "https": true, "about": true, "blob": true, "data": true,
+	"file": true, "filesystem": true, "ftp": true, "javascript": true,
+	"vbscript": true, "mailto": true, "view-source": true, "devtools": true,
+	"chrome": true, "chrome-extension": true, "chrome-search": true,
+	"chrome-untrusted": true, "edge": true, "brave": true, "opera": true,
+	"vivaldi": true, "moz-extension": true, "resource": true, "ws": true,
+	"wss": true,
 }
 
 func isScheme(s string) bool {
@@ -330,12 +347,12 @@ func (c AddressCheck) local(host string) bool {
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "localhost.localdomain" {
 		return true
 	}
-	if ip := hostIP(host); ip != nil {
+	if ip, ok := hostIP(host); ok {
 		if ip.IsLoopback() || ip.IsUnspecified() {
 			return true
 		}
 		for _, name := range c.names() {
-			if other := net.ParseIP(name); other != nil && other.Equal(ip) {
+			if other, ok := hostIP(name); ok && other == ip {
 				return true
 			}
 		}
@@ -350,19 +367,19 @@ func (c AddressCheck) local(host string) bool {
 }
 
 // names is every name the check counts as this computer's, in lower case
-// and without a trailing dot: the listen host and LocalNames, and each
+// and without trailing dots: the listen host and LocalNames, and each
 // host name's first label and its ".local" form.
 func (c AddressCheck) names() []string {
 	var out []string
 	add := func(s string) {
-		s = strings.TrimSuffix(strings.ToLower(strings.Trim(strings.TrimSpace(s), "[]")), ".")
+		s = strings.TrimRight(strings.ToLower(strings.Trim(strings.TrimSpace(s), "[]")), ".")
 		if s != "" {
 			out = append(out, s)
 		}
 	}
 	for _, n := range append([]string{c.ListenHost}, c.LocalNames...) {
 		add(n)
-		if net.ParseIP(strings.Trim(n, "[]")) == nil && n != "" {
+		if _, err := netip.ParseAddr(strings.Trim(n, "[]")); err != nil && n != "" {
 			short, _, _ := strings.Cut(n, ".")
 			add(short)
 			add(short + ".local")
@@ -371,23 +388,26 @@ func (c AddressCheck) names() []string {
 	return out
 }
 
-// hostIP reads an IP address however a browser would: the dotted form, and
-// the shorter and numeric forms an old resolver also takes ("127.1",
-// "2130706433", "0x7f.0.0.1"), so a loopback address cannot be written
-// past the check.
-func hostIP(host string) net.IP {
-	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
-		return ip
+// hostIP reads an IP address however a browser would: the dotted form,
+// IPv6 with a zone ("::1%lo", whose zone says nothing about where it
+// goes), and the shorter and numeric forms an old resolver also takes
+// ("127.1", "2130706433", "0x7f.0.0.1"), so a loopback address cannot be
+// written past the check. The address answered has no zone, and an IPv4
+// address mapped into IPv6 is answered as IPv4, so two spellings compare
+// equal.
+func hostIP(host string) (netip.Addr, bool) {
+	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return ip.WithZone("").Unmap(), true
 	}
 	parts := strings.Split(host, ".")
 	if len(parts) > 4 {
-		return nil
+		return netip.Addr{}, false
 	}
 	nums := make([]uint64, len(parts))
 	for i, p := range parts {
 		n, ok := inetNumber(p)
 		if !ok {
-			return nil
+			return netip.Addr{}, false
 		}
 		nums[i] = n
 	}
@@ -397,26 +417,26 @@ func hostIP(host string) net.IP {
 		v = nums[0]
 	case 2:
 		if nums[0] > 0xff || nums[1] > 0xffffff {
-			return nil
+			return netip.Addr{}, false
 		}
 		v = nums[0]<<24 | nums[1]
 	case 3:
 		if nums[0] > 0xff || nums[1] > 0xff || nums[2] > 0xffff {
-			return nil
+			return netip.Addr{}, false
 		}
 		v = nums[0]<<24 | nums[1]<<16 | nums[2]
 	case 4:
 		for _, n := range nums {
 			if n > 0xff {
-				return nil
+				return netip.Addr{}, false
 			}
 		}
 		v = nums[0]<<24 | nums[1]<<16 | nums[2]<<8 | nums[3]
 	}
 	if v > 0xffffffff {
-		return nil
+		return netip.Addr{}, false
 	}
-	return net.IPv4(byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+	return netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}), true
 }
 
 // inetNumber reads one part of a numeric address: decimal, octal with a
