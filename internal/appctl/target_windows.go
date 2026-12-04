@@ -1091,7 +1091,12 @@ func (t *target) changeSince(ctx context.Context, s *uiaState, w *worker, before
 	time.Sleep(150 * time.Millisecond)
 	for {
 		now := t.fingerprint(ctx, s, w)
-		if now != before || time.Now().After(deadline) || t.stopped(ctx, w) != nil {
+		// Stopped while looking: what was read is not the window, so
+		// there is no change to report.
+		if t.stopped(ctx, w) != nil {
+			return Change{}
+		}
+		if now != before || time.Now().After(deadline) {
 			return diff(before, now)
 		}
 		w.alive()
@@ -1130,6 +1135,11 @@ func (t *target) Wait(ctx context.Context, d time.Duration) (Change, error) {
 			w.alive()
 			time.Sleep(300 * time.Millisecond)
 			now := t.fingerprint(ctx, s, w)
+			// A fingerprint taken as the connection closes is empty, not
+			// a change: the close is the answer.
+			if err := t.stopped(ctx, w); err != nil {
+				return Change{}, err
+			}
 			if now != before {
 				return diff(before, now), nil
 			}
