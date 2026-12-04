@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.191.0
+
+A conversation's own permission switch wins, repeats outlast a closed laptop, and deleting leaves nothing behind.
+
+**Changed**
+
+* A deleted conversation's dropped files (`~/.localcode/uploads/<id>/`) are removed with it, once no remaining conversation's log mentions its id: a fork, a fork of a fork, an archived conversation, or one a file's path was pasted into keeps them until it is deleted too. They were never removed
+* A repeating scheduled task goes on past a run missed while localcode was closed or updating: that run is `missed`, not run late, and the next one is armed. The series ended there. A missed run counts as neither a run nor a failure. A run missed while the conversation was archived still ends the series
+
+**Fixed**
+
+* `/permission-skip-all off` in a conversation asks again with `skip_permissions: true` in config.json, which is only the default; every tool prompt was allowed there. The model's note about running checks follows the conversation's switch too
+* Deleting a repeat in the scheduled tasks panel deletes every run transcript it kept, with the tasks those runs started; it deleted only the latest. Refused while a turn runs in one of them
+* `rdp` tool: `close` refuses a connection you hold or opened, as `ssh` and `powershell` do
+* Update handover on Windows: the old daemon's list of the conversations it still writes is replaced and removed while the new one reads it. A failed last removal left those conversations refused until the old process ended
+* Tests: an MCP test that could hang the gate on a FIFO, a restore test that could read a record half written, and a zsh test whose Ctrl+C could come before the command ran
+
 ## v0.190.0
 
 Apps on this computer: connect a window on Windows, and the model reads and works in it beside you.
