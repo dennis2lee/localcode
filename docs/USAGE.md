@@ -358,7 +358,7 @@ One file, `~/.localcode/config.json`, read once when the daemon starts. A projec
 | Scope | Path | Read |
 |---|---|---|
 | Global | `~/.localcode/config.json` | Always |
-| Project | `<start directory>/.localcode/config.json` | Always, laid over the global file. The start directory is where the daemon was started, not the conversation's workspace. |
+| Project | `<start directory>/.localcode/config.json` | Always, laid over the global file. The start directory is where the daemon was started (for the desktop window, its `default_workspace`), not the conversation's workspace. |
 | Explicit | `--config <file>` | Instead of both files above |
 
 A minimal config names one provider, one profile and `default_profile`. Run [`localcode login anthropic`](#localcode-login-anthropic) first, so the key is stored outside the file.
@@ -483,7 +483,7 @@ What can change a key without a hand edit:
 <details>
 <summary>Details: start directory, the four switches, API</summary>
 
-* The project file is the one in the directory the daemon process started in. Switching a conversation's workspace later does not read another project's file. Start `localcode` (or `localcode --headless`) from the project directory for its file to apply. A window started from a launcher starts wherever the launcher puts it.
+* The project file is the one in the directory the daemon process started in. Switching a conversation's workspace later does not read another project's file. Start `localcode` (or `localcode --headless`) from the project directory for its file to apply. The desktop window starts in `default_workspace` when it is set. Otherwise it starts wherever the launcher puts it, except that a window macOS starts in `/` starts in the home directory.
 * `skip_permissions`, `skip_tool_permissions`, `read_outside_workspace` and `write_outside_workspace` are only defaults. The Permissions window and `/permission-skip-*`, `/read-outside`, `/write-outside` set them per conversation and save them with the conversation, not in config.json. See [The four switches](#the-four-switches).
 * `/config` with no argument reports `auto_compact`, `show_tps`, `auto_delegate` and `smart_agent`.
 * A settings endpoint answers `applied` and `persisted` separately: a change that applied and could not be saved is reported as unsaved, not as failed.
@@ -679,6 +679,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `agents` | none | Agent name to profile and agent settings. `--agent` resolves through it; an unknown name uses `default_profile`. Spellings `agent` and `mode` accepted. See [Agent fields](#agent-fields). |
 | `default_profile` | none | The profile a conversation runs on unless its agent names another. Required unless every agent used names a profile; `general-purpose` with no `agents` entry names none. |
 | `default_agent` | `general-purpose` | The agent the TUI starts on when `--agent` is omitted. Must name an `agents` entry or `general-purpose`. `localcode run` does not read it. See [Default agent](#default-agent). |
+| `default_workspace` | unset | The directory the desktop window starts in: its first conversations' workspace, and the project its config, skills and commands are read from. An absolute path, or one that starts with `~/`. Unset: the directory the window was started in, except that a window macOS starts in `/` (the Dock, Finder, a login item) starts in the home directory. Read from `~/.localcode/config.json`, or the file `--config` names, before any other file. A value that names no directory is logged, and the window starts where it was started. The terminal modes start where the terminal is. |
 | `instructions` | none | Extra instruction files and glob patterns, added to the workspace rules. Relative to the project. An absolute path, a path that leaves the project, or a URL stops startup. See [Additional instruction files](#additional-instruction-files). |
 | `include` | none | Files written for another program to read under this one. See [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code). |
 | `shell` | `sh` (Windows: below) | The program every `bash` call, hook and custom command runs under. A shell that is not POSIX turns every `bash` allow rule into a prompt. See [Naming the shell](#naming-the-shell). |
@@ -1725,7 +1726,7 @@ Skills and commands are merged from seven directories, highest first. Global rul
 
 | Term | Means |
 |---|---|
-| `<project>` for skills and commands | The daemon's default workspace: the directory the daemon started in, or one chosen in the workspace dialog while no conversation is open. Moving one conversation with `/workspace` or the workspace dialog does not change it. The desktop app started from Finder starts in `/`, so only home skills and commands load there. |
+| `<project>` for skills and commands | The daemon's default workspace: the directory the daemon started in, or one chosen in the workspace dialog while no conversation is open. Moving one conversation with `/workspace` or the workspace dialog does not change it. The desktop window starts in `default_workspace`, or in the home directory when macOS starts it in `/`. |
 | Workspace for rules | The conversation's own workspace. Moving a conversation moves which rules it obeys, from the next message. |
 | `~/.config/opencode` | `$XDG_CONFIG_HOME/opencode` when that variable is an absolute path, else `~/.config/opencode`, on every system |
 | `~` on Windows | The home directory `USERPROFILE` names, so `C:\Users\you\.claude` answers as `~/.claude` does |
@@ -1932,7 +1933,7 @@ The model keeps its own notes with `memory_save`, `memory_read`, `memory_search`
 
 * An existing `MEMORY.md` and its topic files keep loading. Topic files without frontmatter are listed as `legacy`, never retired and never rewritten.
 * Saving a note under a legacy file's name, the same name in another case, or a name it normalizes to (`build-notes` for `Build_Notes.md`) adopts every such file. Each goes to the archive whole. A hand-written index line that is only a link to it plus a hook of up to 150 characters is removed. A line with another link in it (inline, reference, autolink in angle brackets, bare URL), or more text than a hook, stays.
-* A daemon started outside a repository (the desktop app started from Finder runs in `/`) once used one memory directory for every project. Its notes are copied once into user memory. The old directory stays, marked with a `.adopted` file. A conversation working in that directory has no project memory, so the notes are not recalled twice.
+* A daemon started outside a repository (the desktop window started from Finder ran in `/` until v0.193.0) once used one memory directory for every project. Its notes are copied once into user memory. A window that moves to its workspace at start looks first in the directory it was started in. The old directory stays, marked with a `.adopted` file. A conversation working in that directory has no project memory, so the notes are not recalled twice.
 * A workspace that is a filesystem root has no project memory. Project saves there are refused with the reason; session and user memory work as anywhere else.
 * An older build reads `MEMORY.md` as plain text, block included, and does not read user or session memory. A `permission` rule in `config.json` for a memory tool (for example one written by an "always" answer to a user-memory question) stops an older build from starting until the rule is removed.
 

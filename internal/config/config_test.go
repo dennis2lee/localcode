@@ -306,6 +306,11 @@ func TestMergeFieldsGuard(t *testing.T) {
 		// that holds it is read, laid under that file, and cleared. A merged
 		// Config carries no list, so there is nothing for merge() to copy.
 		"Include": true,
+		// Read from the person's own file before any merge, by the
+		// desktop window only (DefaultWorkspaceIn). The project config
+		// is the one in the directory this setting picks, so a project
+		// saying where to start would be read too late to mean anything.
+		"DefaultWorkspace": true,
 	}
 
 	typ := reflect.TypeOf(Config{})

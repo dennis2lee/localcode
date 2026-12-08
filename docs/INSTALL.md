@@ -144,6 +144,8 @@ The directory localcode starts in is the workspace: the model reads and edits fi
 
 * **Terminal:** `cd` into the project, then run `localcode`.
 * **Windows window:** the Start menu entries start in `C:\Program Files\LocalCode`. Click the workspace path at the top of the window and choose your project folder.
+* **macOS window:** a window started from the Dock or Finder starts in your home directory.
+* **Either window:** `"default_workspace": "~/work"` in `~/.localcode/config.json` makes the window start in that directory. See [Top level fields](USAGE.md#top-level-fields).
 * **Browser client:** open `http://127.0.0.1:4096` while localcode runs. Click the workspace path at the top and type the project's path: a browser has no folder picker to open.
 
 ## 3. Updating and uninstalling

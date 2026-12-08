@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +71,73 @@ func (v *browserViewers) watching(id string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.n[id] > 0
+}
+
+// browserStreams holds the frame stream each page has open, by the viewer
+// ID the page sends with it, so a page has one stream at a time.
+//
+// A page cannot be trusted to end a stream it no longer shows. WebKit (the
+// macOS window) does not cancel a multipart <img> load when the src
+// changes or is removed. Each conversation opened in the window left its
+// stream open, the page ran out of connections to the daemon after six,
+// and every request after that waited with no answer: a new conversation
+// or a new group did nothing. A leaked stream also went on offering the
+// model the browser tool for a conversation no window showed.
+//
+// Each stream carries the page's count of streams it has asked for. The
+// highest count is the stream the page shows. Two requests from one page
+// travel on separate connections and can arrive in either order, so an
+// older stream arriving late is refused, not taken.
+type browserStreams struct {
+	mu   sync.Mutex
+	open map[string]*browserStream
+}
+
+type browserStream struct {
+	n   int64
+	end context.CancelFunc
+}
+
+// maxViewerLen bounds a viewer ID. The page's are nine characters.
+const maxViewerLen = 64
+
+// take makes the stream numbered n the viewer's, ending the one it had,
+// and reports false (taking nothing) when the viewer already has a later
+// one. The function returned forgets the stream when it ends, unless a
+// later one has taken its place.
+func (s *browserStreams) take(viewer string, n int64, end context.CancelFunc) (func(), bool) {
+	mine := &browserStream{n: n, end: end}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.open == nil {
+		s.open = map[string]*browserStream{}
+	}
+	if prev := s.open[viewer]; prev != nil {
+		if prev.n > n {
+			return nil, false
+		}
+		prev.end()
+	}
+	s.open[viewer] = mine
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.open[viewer] == mine {
+			delete(s.open, viewer)
+		}
+	}, true
+}
+
+// release ends the viewer's stream if it is numbered n or lower: a page
+// hiding its panel. A stream the page asked for after the release was
+// sent is left open.
+func (s *browserStreams) release(viewer string, n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if cur := s.open[viewer]; cur != nil && cur.n <= n {
+		cur.end()
+		delete(s.open, viewer)
+	}
 }
 
 // BrowserViewing reports whether a GUI window is showing sessionID's
@@ -181,6 +249,25 @@ func (d *Daemon) handleBrowserStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, errors.New("streaming unsupported"))
 		return
 	}
+	// The page's viewer ID and its count of streams: a page that sends them
+	// has one stream open at a time (browserStreams). A stream without them
+	// lasts as long as its client holds it.
+	ctx, end := context.WithCancel(r.Context())
+	defer end()
+	q := r.URL.Query()
+	if viewer := q.Get("viewer"); viewer != "" {
+		n, err := strconv.ParseInt(q.Get("n"), 10, 64)
+		if err != nil || len(viewer) > maxViewerLen {
+			writeError(w, http.StatusBadRequest, errors.New("a stream's viewer is at most 64 characters, and its n a whole number"))
+			return
+		}
+		forget, ok := d.browserStreams.take(viewer, n, end)
+		if !ok {
+			writeError(w, http.StatusConflict, errors.New("this page has asked for a later stream"))
+			return
+		}
+		defer forget()
+	}
 	d.browserViewers.add(id, 1)
 	defer d.browserViewers.add(id, -1)
 	// A window shows the panel: the tabs a restart took for this
@@ -193,7 +280,6 @@ func (d *Daemon) handleBrowserStream(w http.ResponseWriter, r *http.Request) {
 	stream := &frameStream{w: w, flush: flusher.Flush}
 	stream.open()
 
-	ctx := r.Context()
 	write := stream.frame
 	for ctx.Err() == nil {
 		if d.Browser.Existing(id) == nil {
@@ -215,6 +301,26 @@ func (d *Daemon) handleBrowserStream(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
+}
+
+// handleBrowserRelease ends the frame stream a page has open: the page
+// hid its panel. The page cannot end it by dropping the <img> source in
+// WebKit (browserStreams). Answers whether or not a stream was open, and
+// with the browser setting off, which is one reason a panel hides.
+func (d *Daemon) handleBrowserRelease(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Viewer string `json:"viewer"`
+		N      int64  `json:"n"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Viewer == "" || len(req.Viewer) > maxViewerLen {
+		writeError(w, http.StatusBadRequest, errors.New("viewer is 1 to 64 characters"))
+		return
+	}
+	d.browserStreams.release(req.Viewer, req.N)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleBrowserState reports where the conversation's tab is.

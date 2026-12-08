@@ -43,6 +43,7 @@ type Daemon struct {
 	// browser panel. Nil when the daemon was built without one.
 	Browser        *browser.Manager
 	browserViewers browserViewers
+	browserStreams browserStreams
 	// SSH holds the conversations' SSH terminals, shown in the SSH panel.
 	// Nil when the daemon was built without one.
 	SSH *sshterm.Manager
@@ -394,6 +395,7 @@ func (d *Daemon) routes(webFS fs.FS) {
 	d.mux.HandleFunc("POST /api/browser/import", d.handleBrowserImport)
 	d.mux.HandleFunc("GET /api/sessions/{id}/browser", d.handleBrowserState)
 	d.mux.HandleFunc("GET /api/sessions/{id}/browser/stream", d.handleBrowserStream)
+	d.mux.HandleFunc("POST /api/browser/release", d.handleBrowserRelease)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/size", d.handleBrowserSize)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/navigate", d.handleBrowserNavigate)
 	d.mux.HandleFunc("POST /api/sessions/{id}/browser/input", d.handleBrowserInput)

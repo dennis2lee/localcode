@@ -21,7 +21,7 @@
 // a server's prompts) is asked in a box drawn by the page, not by the
 // remote, and answered here; nothing in the conversation can answer it.
 
-import { session } from './state.js';
+import { session, VIEWER } from './state.js';
 import { api } from './api.js';
 import { zoomKey } from './zoom.js';
 import { expandPanel } from './resize.js';
@@ -36,10 +36,10 @@ function clear(node, keep = null) {
   }
 }
 
-// VIEWER names this page to the daemon, for the terminal's size: the
-// smallest visible panel showing a terminal sets it. One for the page:
-// the two panels show terminals of their own, never each other's.
-export const VIEWER = 'v' + Math.random().toString(36).slice(2, 10);
+// VIEWER (state.js) names this page to the daemon, for the terminal's
+// size. One for the page: the two panels show terminals of their own,
+// never each other's.
+export { VIEWER };
 
 // Flags of a run, as internal/sshterm/screen.go numbers them.
 export const FLAGS = { bold: 1, faint: 2, italic: 4, under: 8, reverse: 16, strike: 32, conceal: 64, blink: 128 };

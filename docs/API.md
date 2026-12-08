@@ -353,10 +353,17 @@ follows the `schedule.*` events on that conversation's own stream.
 The desktop window's browser panel. The frame stream is also how the
 daemon knows a window is showing the conversation: the model is offered
 the `browser` tool only while one is open. Every route but the snapshot
-route answers `404` when the daemon has no browser, and every route
-answers `404` when the session is unknown. The stream, navigate and
+and release routes answers `404` when the daemon has no browser, and
+every route with a session answers `404` when the session is unknown. The stream, navigate and
 input routes answer `409` while the browser setting is off, so nothing
 starts the browser and no stream counts as watching.
+
+A page has one frame stream open at a time when it sends its `viewer` ID
+and its count `n` with each. WebKit (the macOS window) does not end a
+multipart `<img>` load when the page changes or removes its source. The
+daemon ends the stream instead: a stream with a higher `n` from the same
+`viewer` ends the one before, and the release route ends it when the
+panel hides.
 
 The daemon answers `403` to any request, on every route, whose
 User-Agent contains `LocalcodeBrowser`. That is every request the
@@ -365,7 +372,8 @@ model's browser sends, so a page it opens cannot drive the API.
 | Method and path | Takes | Answers | Errors |
 |---|---|---|---|
 | `GET /api/sessions/{id}/browser` | nothing | `200 {"has_tab", "url"?, "title"?, "tabs"?, "width", "height"}`; `url` and `title` are the active tab's; `tabs` is every tab in the order opened, each `{"id", "url", "title", "active"}`; `width` and `height` are the page size every coordinate is in: the active tab's, or the height the conversation's next tab opens at | `404` |
-| `GET /api/sessions/{id}/browser/stream` | `Sec-Fetch-Site`, or a `Referer` on the daemon's own host | `200 multipart/x-mixed-replace`, one JPEG per part, as long as the client holds it open. Waits while the conversation has no tab, and starts no browser | `404`; `409` the setting is off; `403` the request has neither header: an open stream offers the model the browser tool, and another site's `<img>` in a browser without Fetch Metadata can suppress its `Referer` |
+| `GET /api/sessions/{id}/browser/stream` | `Sec-Fetch-Site`, or a `Referer` on the daemon's own host; optionally `?viewer=` (the page's ID, at most 64 characters) with `&n=` (the page's count of the streams it has asked for) | `200 multipart/x-mixed-replace`, one JPEG per part, as long as the client holds it open, or until a stream with the same `viewer` and a higher `n` arrives or the `viewer` is released. Waits while the conversation has no tab, and starts no browser | `400` a `viewer` over 64 characters, or one without a whole-number `n`; `404`; `409` the setting is off, or the same `viewer` already has a stream with a higher `n`; `403` the request has neither header: an open stream offers the model the browser tool, and another site's `<img>` in a browser without Fetch Metadata can suppress its `Referer` |
+| `POST /api/browser/release` | `{"viewer", "n"}` | `204`: ends the stream `viewer` has open if its `n` is `n` or lower. A stream asked for after the release was sent stays open. Answered with the setting off, without a browser, and with no stream open | `400` no `viewer`, or one over 64 characters |
 | `POST /api/sessions/{id}/browser/size` | `{"width", "height"}`: the room the panel has for the page, in any one unit | `200 {"width", "height"}`: the conversation's tabs, and the tabs it opens after, are 1280 wide and as tall as fills that room at that width, from 320 to 2560. Starts no browser | `400` a size that is not one (either side 0 or less); `404`; `503` a tab the browser did not answer for, which is told the height again with the next size |
 | `POST /api/sessions/{id}/browser/navigate` | `{"url"}` (`http`, `https`, `file`, a full path on this computer, or `about:blank`; a file's folder is added to those the conversation's file pages may load from), or `{"action": "back"\|"forward"\|"reload"}`; starts the browser and opens the tab when there is none | `200 {"url", "title"}` | `400` the page could not load, an address of another scheme, a file on another computer, or an unknown action; `403` a deny rule for `browser` covers the page or one a redirect led to, and it was not loaded; `409` the setting is off; `503` the browser could not start |
 | `POST /api/sessions/{id}/browser/tabs` | nothing | `200 {"tabs"}`: opens an empty tab and makes it the active one, starting the browser if it is not running | `409` the setting is off; `503` the browser could not start |

@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.193.0
+
+The macOS desktop window answers "+ new" and "+ group" after any number of conversations, and starts in a directory of the person's choosing.
+
+**Fixed**
+
+* macOS window: "+ new", "+ group" and every other request waited with no answer after six conversations had been opened. WebKit goes on loading a browser panel stream the page has dropped, and six of them held every connection the page has to the daemon. The daemon now ends a page's stream when the page opens the next one, and when the panel hides
+* A conversation no window shows any more is no longer offered the browser tool because of a stream left open for it
+
+**Added**
+
+* `default_workspace` in config.json: the directory the desktop window starts in, as an absolute path or under `~/`
+* `POST /api/browser/release`, and `viewer` and `n` on the browser stream: one stream per page
+
+**Changed**
+
+* A window macOS starts in `/` (the Dock, Finder, a login item) starts in the home directory. Notes an earlier version kept for `/` still become user memory
+* The gate runs the dead-code analysis on the macOS build on every host, so a Linux runner checks the same list as a Mac
+
 ## v0.192.0
 
 Apps on this computer work on macOS.

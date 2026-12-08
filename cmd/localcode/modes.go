@@ -150,6 +150,7 @@ func handoffFailed(coming, own string, progress, setVersion func(string)) {
 }
 
 func runGUI(configPath string) error {
+	configPath = enterGUIWorkspace(configPath)
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {

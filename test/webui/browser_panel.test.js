@@ -22,7 +22,19 @@ const settingsWith = (extra) => ({
     ...extra,
   },
   'GET /api/sessions/*/browser': { has_tab: false, width: 1280, height: 800 },
+  'POST /api/browser/release': { status: 204 },
 });
+
+// streamN reads the count from the address of a frame stream of
+// conversation id, as this page asks for one: with the page's viewer ID
+// and its count of streams (browser.js streamSrc). null for any other
+// address, a stream without the viewer included: the daemon keeps such a
+// stream as long as the client holds it, and WebKit holds it forever.
+const streamN = (app, id, src) => {
+  const re = new RegExp(`^/api/sessions/${id}/browser/stream\\?viewer=${app.internals.VIEWER}&n=(\\d+)$`);
+  const m = re.exec(src || '');
+  return m ? Number(m[1]) : null;
+};
 
 test('outside the desktop window there is no panel, even with the setting on', async () => {
   const app = await load({ routes: settingsWith({ browser: true }) });
@@ -41,7 +53,7 @@ test('in the desktop window with it on, the panel streams the conversation on sc
   const app = await load({ globals: { lcGUI: true }, routes: settingsWith({ browser: true }) });
   assert.equal(app.el('browser-panel').hidden, false);
   assert.equal(app.el('resize-browser').hidden, false, 'the panel is shown without its drag handle');
-  assert.equal(app.el('browser-view').getAttribute('src'), '/api/sessions/sess-1/browser/stream');
+  assert.equal(streamN(app, 'sess-1', app.el('browser-view').getAttribute('src')), 1);
 });
 
 test('turning the setting off elsewhere closes the stream', async () => {
@@ -54,11 +66,33 @@ test('turning the setting off elsewhere closes the stream', async () => {
     'the stream stayed open, so the daemon would go on offering the browser');
 });
 
+// Dropping the <img> source ends nothing in WebKit: the macOS window went
+// on loading every stream it dropped, until six of them held every
+// connection to the daemon. The daemon ends the page's stream when asked.
+test('closing the panel asks the daemon to end the page\'s stream', async () => {
+  const app = await load({ globals: { lcGUI: true }, routes: settingsWith({ browser: true }) });
+  app.internals.selectSession('sess-2', 'general-purpose', '/tmp/workspace');
+  await app.settle();
+  app.internals.applyEvent({ type: 'settings.changed', data: { browser: false } });
+  await app.settle();
+  assert.deepEqual(app.callsTo('POST', '/api/browser/release').map((c) => ({ ...c.body })),
+    [{ viewer: app.internals.VIEWER, n: 2 }],
+    'the page did not release the stream it last asked for, which WebKit goes on loading');
+
+  // Shown again, the stream opened is a later one than any released.
+  app.internals.applyEvent({ type: 'settings.changed', data: { browser: true } });
+  await app.settle();
+  assert.equal(streamN(app, 'sess-2', app.el('browser-view').getAttribute('src')), 3,
+    'the stream opened after a release is numbered as one the release covers, so a late release would end it');
+});
+
 test('opening another conversation points the stream at it', async () => {
   const app = await load({ globals: { lcGUI: true }, routes: settingsWith({ browser: true }) });
   app.internals.selectSession('sess-2', 'general-purpose', '/tmp/workspace');
   await app.settle();
-  assert.equal(app.el('browser-view').getAttribute('src'), '/api/sessions/sess-2/browser/stream');
+  assert.equal(streamN(app, 'sess-2', app.el('browser-view').getAttribute('src')), 2);
+  assert.equal(app.callsTo('POST', '/api/browser/release').length, 0,
+    'a switch released the stream it opened: the daemon ends the stream before when the next one arrives');
 });
 
 // Every conversation has its own tab, so each shows its own page. The
@@ -85,7 +119,7 @@ test('each conversation shows its own page, never the one before', async () => {
 
   app.internals.selectSession('sess-2', 'general-purpose', '/tmp/workspace');
   await app.settle();
-  assert.equal(view.getAttribute('src'), '/api/sessions/sess-2/browser/stream');
+  assert.equal(streamN(app, 'sess-2', view.getAttribute('src')), 2);
   assert.equal(view.classList.contains('stale'), true,
     'the view went on showing the first conversation\'s page in the second');
   assert.equal(app.el('browser-url').value, '', 'the address bar kept the first conversation\'s address');
@@ -246,9 +280,10 @@ test('a reconnect left from the conversation before does not take the next one\'
   view.fire('error');
   app.internals.selectSession('sess-2', 'general-purpose', '/tmp/workspace');
   await app.settle();
+  const broken = streamN(app, 'sess-2', view.getAttribute('src'));
   view.fire('error');
   await new Promise((r) => realTimeout(r, 2100));
-  assert.match(view.getAttribute('src'), /^\/api\/sessions\/sess-2\/browser\/stream\?r=\d+$/,
+  assert.ok(streamN(app, 'sess-2', view.getAttribute('src')) > broken,
     'the second conversation\'s broken stream was never opened again');
 });
 
@@ -311,6 +346,7 @@ test('a tab that closes under the panel is not shown again before the next tab\'
   app.el('browser-back').click();
   await app.settle();
   assert.match(app.el('browser-empty').textContent, /^Could not open it/);
+  const before = streamN(app, 'sess-1', view.getAttribute('src'));
   delete tabs['sess-1'];
   app.internals.renderBrowserPanel();
   await app.settle();
@@ -318,7 +354,7 @@ test('a tab that closes under the panel is not shown again before the next tab\'
   assert.equal(app.el('browser-url').value, '', 'the closed tab\'s address was left in the bar');
   assert.equal(app.el('browser-empty').textContent, 'No page yet.',
     'an earlier error came back as the reason there is no page');
-  assert.match(view.getAttribute('src'), /^\/api\/sessions\/sess-1\/browser\/stream\?r=\d+$/,
+  assert.ok(streamN(app, 'sess-1', view.getAttribute('src')) > before,
     'the stream was not opened again, so the next tab\'s first frame fires no load');
 
   tabs['sess-1'] = 'https://again.example/';
@@ -460,13 +496,9 @@ test('a frame on the stream calls off a reconnect still waiting', async () => {
 
 test('a stream opened again for a closed tab can still reconnect', async () => {
   const clock = handTimers();
-  // Every reading a millisecond on, so two addresses made in one real
-  // millisecond still differ.
-  let now = 1_000_000;
-  class TickingDate extends Date { static now() { now += 1; return now; } }
   const tabs = { 'sess-1': 'https://one.example/' };
   const app = await load({
-    globals: { lcGUI: true, Date: TickingDate, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout },
+    globals: { lcGUI: true, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout },
     routes: perConversation(tabs),
   });
   const view = app.el('browser-view');
@@ -477,7 +509,7 @@ test('a stream opened again for a closed tab can still reconnect', async () => {
   app.internals.renderBrowserPanel();
   await app.settle();
   const reopened = view.getAttribute('src');
-  assert.match(reopened, /\?r=\d+$/);
+  assert.equal(streamN(app, 'sess-1', reopened), 2);
   // The stream opened for the next tab breaks too.
   view.fire('error');
   for (const t of clock.timers.slice()) if (!t.cleared) t.fn();
@@ -1001,7 +1033,7 @@ test('a broken stream opens again after a pause', async () => {
   const realTimeout = setTimeout;
   view.fire('error');
   await new Promise((r) => realTimeout(r, 2100));
-  assert.match(view.getAttribute('src'), /^\/api\/sessions\/sess-1\/browser\/stream\?r=\d+$/);
+  assert.ok(streamN(app, 'sess-1', view.getAttribute('src')) > 1, 'the broken stream was never opened again');
   assert.equal(view.classList.contains('stale'), false,
     'the same conversation\'s stream opened again is not another conversation\'s page');
 });
@@ -1171,8 +1203,10 @@ test('the header button hides and shows the browser panel, and is there only wit
   toggle.click();
   assert.ok(app.el('browser-panel').classList.contains('collapsed'));
   assert.ok(app.el('resize-browser').classList.contains('collapsed'));
-  assert.equal(app.el('browser-view').getAttribute('src'), '/api/sessions/sess-1/browser/stream',
+  assert.equal(streamN(app, 'sess-1', app.el('browser-view').getAttribute('src')), 1,
     'hiding the panel closed its stream, and with it the model\'s browser');
+  assert.equal(app.callsTo('POST', '/api/browser/release').length, 0,
+    'hiding the panel released its stream, and with it the model\'s browser');
   assert.equal(JSON.parse(app.storage.get('localcode.panelWidths')).browserCollapsed, true);
 
   const reopened = await load({

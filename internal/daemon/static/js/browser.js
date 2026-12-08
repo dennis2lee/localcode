@@ -13,8 +13,15 @@
 // this conversation, which is the condition for the model being offered
 // the browser at all: closing the stream (the setting going off, another
 // conversation opened) takes the tool away with it.
+//
+// The page does not close a stream itself. WebKit (the macOS window) goes
+// on loading a multipart <img> after its src changes or is removed, and
+// six of them held every connection the page has to the daemon. So each
+// stream carries this page's VIEWER and a count (streamSrc), and the
+// daemon ends the stream a later one replaces, and the one hiding the
+// panel releases.
 
-import { app, session } from './state.js';
+import { app, session, VIEWER } from './state.js';
 import { api } from './api.js';
 import { zoomKey, zoomWheel } from './zoom.js';
 import { clipboardRead, clipboardWrite } from './clipboard.js';
@@ -31,6 +38,7 @@ export const PAGE_HEIGHT = 800;
 const el = (id) => document.getElementById(id);
 
 let streamFor = null;   // the conversation the <img> is streaming
+let streamSeq = 0;      // the streams this page has asked for (streamSrc)
 let pollTimer = null;
 let lastMove = 0;
 let reconnectTimer = null;
@@ -325,10 +333,18 @@ function setStale(stale) {
   if (view) view.classList.toggle('stale', stale);
 }
 
+// streamSrc is the address of a new frame stream of conversation id. The
+// count makes every address new, so the <img> fetches it again, and tells
+// the daemon which of this page's streams is the latest: it ends the one
+// before, and refuses an older one arriving after.
+function streamSrc(id) {
+  streamSeq += 1;
+  return `/api/sessions/${id}/browser/stream?viewer=${VIEWER}&n=${streamSeq}`;
+}
+
 // reconnect opens the frame stream again after it broke (the daemon
 // restarted, the connection dropped), if the panel still shows the same
-// conversation. The query only makes the address new, so the <img>
-// fetches it again.
+// conversation.
 function reconnect(delay) {
   if (reconnectTimer) return;
   // The stream opened again is a new one: the fallback waits for a tab
@@ -339,7 +355,7 @@ function reconnect(delay) {
     reconnectTimer = null;
     const view = el('browser-view');
     if (asked !== visit || !view || !browserShown() || streamFor !== session.sessionID) return;
-    view.setAttribute('src', `/api/sessions/${streamFor}/browser/stream?r=${Date.now()}`);
+    view.setAttribute('src', streamSrc(streamFor));
     // A stream breaks when the daemon stops, and one started in its place
     // (a restart, an update) knows no panel's size: told again.
     sizeSent = '';
@@ -494,7 +510,7 @@ function tabGone() {
   const url = el('browser-url');
   if (url && document.activeElement !== url) url.value = '';
   const view = el('browser-view');
-  if (view && streamFor) view.setAttribute('src', `/api/sessions/${streamFor}/browser/stream?r=${Date.now()}`);
+  if (view && streamFor) view.setAttribute('src', streamSrc(streamFor));
 }
 
 // renderBrowserPanel shows or hides the panel and points its stream at
@@ -516,10 +532,12 @@ export function renderBrowserPanel() {
   if (!shown) {
     if (streamFor !== null) {
       newVisit();
-      // Dropping the source ends the stream, and with it the daemon's
-      // reason to offer this conversation the browser.
+      // Dropping the source stops the view, and the release ends the
+      // stream, and with it the daemon's reason to offer this conversation
+      // the browser. Dropping the source alone ends nothing in WebKit.
       view.removeAttribute('src');
       streamFor = null;
+      api('POST', '/api/browser/release', { viewer: VIEWER, n: streamSeq }).catch(() => {});
     }
     if (pollTimer) {
       clearInterval(pollTimer);
@@ -538,7 +556,7 @@ export function renderBrowserPanel() {
     setStale(true);
     // Through the attribute, which is what removeAttribute above takes
     // away again.
-    view.setAttribute('src', `/api/sessions/${streamFor}/browser/stream`);
+    view.setAttribute('src', streamSrc(streamFor));
     const url = el('browser-url');
     if (url) url.value = '';
     restoreEmptyText();

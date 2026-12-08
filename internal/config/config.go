@@ -56,6 +56,20 @@ type Config struct {
 	// becomes an "ask". See resolveShellCommandUnder.
 	Shell string `json:"shell,omitempty"`
 
+	// DefaultWorkspace is the directory the desktop window starts in: its
+	// first conversation's workspace, and the project its configuration,
+	// skills and commands are read from. An absolute path, or one that
+	// starts with "~/" for the home directory. Empty: the directory the
+	// window was started in, except that a window macOS started in "/"
+	// (the Dock, Finder, a login item) starts in the home directory.
+	//
+	// Read from the person's own config file (or the one --config names)
+	// before anything else, by the desktop window only. A project's
+	// config is read after the window is in its workspace, so it cannot
+	// move the window anywhere, and the terminal modes start where the
+	// terminal is. See cmd/localcode enterGUIWorkspace.
+	DefaultWorkspace string `json:"default_workspace,omitempty"`
+
 	// AutoMemoryEnabled toggles Claude Code-style auto memory (the model
 	// accumulating its own notes across sessions under a per-project
 	// memory directory — see internal/memory). A nil pointer means

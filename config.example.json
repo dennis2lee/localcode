@@ -64,6 +64,8 @@
   "//default_profile": "The profile your own turns run on: the model that talks to you and, with orchestrate on, decides what to delegate. An agent with no profile of its own falls back to this one.",
   "default_profile": "smart-deep",
   "//default_agent": "Default agent role to answer as when --agent is omitted on the command line. An explicitly typed --agent always takes precedence. Must name an entry in agents, or general-purpose. See docs/USAGE.md.",
+  "//default_workspace": "The directory the desktop window starts in: an absolute path, or one that starts with ~/. Empty: the directory the window was started in, except that a window macOS starts in / (the Dock, Finder, a login item) starts in your home directory. Read from this file only, before any other, by the desktop window only.",
+  "default_workspace": "",
   "//shell": "The program bash tool calls run under. Default: sh, or Git for Windows' bash, or cmd.exe on a Windows box with neither. Naming a non-POSIX shell turns bash allow rules into prompts. This file names /bin/bash: delete the key on Windows, where that path does not exist.",
   "shell": "/bin/bash",
   "default_agent": "general-purpose",

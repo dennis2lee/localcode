@@ -6,6 +6,12 @@
 // here ever reassigns the exported binding, only its properties, so every
 // importer's reference stays valid across a reset.
 
+// VIEWER names this page to the daemon. The terminal panels send it with
+// their size: the smallest visible panel showing a terminal sets it. The
+// browser panel sends it with its frame stream: the daemon keeps one
+// stream open for a page, because WebKit never ends one the page dropped.
+export const VIEWER = 'v' + Math.random().toString(36).slice(2, 10);
+
 export const app = {
   // turnSends moves on every prompt this page sends, and turnMoves at
   // every turn boundary the stream shows: a prompt arriving from

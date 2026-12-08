@@ -151,11 +151,20 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	if cfg.MemoryEnabled() {
 		// Notes an earlier version kept for a start directory that is
 		// not a repository were every project's notes, so they become
-		// user memory, once. See memory.AdoptStartDirectory.
-		if adopted, err := memory.AdoptStartDirectory(projectDir, e.home); err != nil {
-			log.Printf("memory: carrying the notes of %s into user memory: %v", memory.Dir(projectDir, e.home), err)
-		} else if adopted {
-			log.Printf("memory: the notes of %s are now user memory too, in %s", memory.Dir(projectDir, e.home), memory.UserDir(e.home))
+		// user memory, once. See memory.AdoptStartDirectory. A desktop
+		// window moved to its workspace (enterGUIWorkspace) looks first
+		// in the directory it was started in, where an earlier version
+		// kept them: "/", for a window macOS started.
+		starts := []string{projectDir}
+		if guiStartedIn != "" && guiStartedIn != projectDir {
+			starts = []string{guiStartedIn, projectDir}
+		}
+		for _, start := range starts {
+			if adopted, err := memory.AdoptStartDirectory(start, e.home); err != nil {
+				log.Printf("memory: carrying the notes of %s into user memory: %v", memory.Dir(start, e.home), err)
+			} else if adopted {
+				log.Printf("memory: the notes of %s are now user memory too, in %s", memory.Dir(start, e.home), memory.UserDir(e.home))
+			}
 		}
 	}
 
