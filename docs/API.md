@@ -243,20 +243,32 @@ The file is `~/.localcode/window-state.json`. A browser tab calls neither
 route.
 
 Three names hold several items each: `localcode.panelWidths`,
-`localcode.panelViews` and `localcode.collapsedGroups`. The page writes
-each whole. It calls `GET` again before it changes one item and starts
-from the value the file has then. The items a second open window wrote
-are sent back unchanged.
+`localcode.panelViews` and `localcode.collapsedGroups`. The page sends a
+change to one of them as changes, `{"ops": [...]}`, not as the value. The
+daemon makes the changes to the value the file has when the request
+arrives. An item another open window changed since the page started is
+kept. The page waits for no answer: it draws its own copy at once and
+takes the file's value from the answer.
 
-The page starts from its own copy in two cases:
+| Change | Fields | What it does |
+|---|---|---|
+| `set` | `value`: a string or `null` | Replaces the value |
+| `init` | `value`: a string | Writes the value only when the file has none. The first page after the upgrade hands over its storage this way |
+| `merge` | `fields`: an object | On a JSON object: sets each field in place, keeps the others |
+| `add`, `remove` | `items`: strings | On a JSON array of names: adds each once at the end, or removes it |
+| `rename` | `from`, `to` | On a JSON array of names: replaces `from`, when present, with `to` at the end |
+| `entry` | `id`, `change` (name to `true` or `false`), `else` (names), `keep` (1 to 10000) | On a JSON array of `[id, [names]]`, oldest first: adds (`true`) or removes (`false`) each name in `change` in the entry for `id`, or makes the entry from `else` when there is none, and moves it to the end. Entries past `keep` are dropped from the start |
+| `drop` | `id` | Removes the entry for `id` |
 
-* A write of the same name from this page has not been answered with
-  `204` yet. The page then makes no `GET`.
-* The `GET` gives no answer the page can read.
+A value that is not the shape a change expects reads as empty.
+`internal/daemon/testdata/window_state_ops.json` lists the cases the
+daemon and the page are both tested against.
 
-The read and the write are two requests. Each window has its own daemon.
-Two windows that change the same name within those two requests keep the
-value written last.
+Each window has its own daemon. A daemon holds a lock on
+`.window-state.json.lock`, beside the file, from the read of the file to
+the write. Two windows that change the same item keep the change
+written last. `GET /api/window/state` does not wait for the lock: the file
+is only replaced whole.
 
 Both routes pass the SSH request guard (see SSH below) and answer `403`
 when it refuses.
@@ -264,7 +276,7 @@ when it refuses.
 | Method and path | Takes | Answers | Errors |
 |---|---|---|---|
 | `GET /api/window/state` | nothing | `200 {"available", "kept"}`. `kept` is an object of name to string, or `null` when nothing has been written yet (no file, or a file that is not an object of settings). `available` is false for a daemon started without a path | `403` refused by the request guard; `500` the file is there and could not be read |
-| `PUT /api/window/state` | an object of name to string or `null`: a string keeps the name, `null` forgets it, names not in the body are left alone. Names are `archiveOpen` or `localcode.` followed by 1 to 64 letters, digits, `.`, `_` or `-`, starting with a letter or digit. At most 64 names, 256 KiB a value, 1 MiB in all | `204`, with the file on disk | `400` a body that is not one object (`null`, or anything after the object), a name outside the rule, a value that is not a string or `null`, or more than 64 names; `403` refused by the request guard; `404` a daemon started without a path; `413` a body, a value or the resulting file too large; `500` the file could not be written, or is there and could not be read (nothing is written then) |
+| `PUT /api/window/state` | an object of name to a string, `null`, or `{"ops": [...]}`: a string keeps the name, `null` forgets it, changes are made to the file's value (above), names not in the body are left alone. Names are `archiveOpen` or `localcode.` followed by 1 to 64 letters, digits, `.`, `_` or `-`, starting with a letter or digit. At most 64 names, 256 KiB a value, 1 MiB in all | `204` for a body of values only. `200 {"kept"}` when a name has changes: each such name's value now, or `null`. The file is on disk. A request that leaves every value as it was does not write the file | `400` a body that is not one object (`null`, or anything after the object), a name outside the rule, a value that is not a string, `null` or changes, a change or a field not in the table above, a name in `items` or `else` that is not a string, or more than 64 names; `403` refused by the request guard; `404` a daemon started without a path; `413` a body, a value or the resulting file too large, a value made too large by its changes included; `500` the file could not be locked, written, or read (nothing is written then); `503` another daemon held the lock for 2 seconds (nothing is written) |
 
 ### Daemon-wide permission defaults
 

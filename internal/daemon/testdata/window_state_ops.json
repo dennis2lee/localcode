@@ -1,0 +1,569 @@
+{
+  "//": "Each change the window's page makes to a value that holds several items, and the value it leaves. internal/daemon/windowstate_ops.go and internal/daemon/static/js/itemops.js are both held to these (TestWindowStateOpsCases, and 'the page makes each change as the daemon does' in test/webui/window_state.test.js).",
+  "cases": [
+    {
+      "name": "set replaces the value",
+      "value": "a",
+      "ops": [
+        {
+          "op": "set",
+          "value": "b"
+        }
+      ],
+      "want": "b"
+    },
+    {
+      "name": "set to null forgets it",
+      "value": "a",
+      "ops": [
+        {
+          "op": "set",
+          "value": null
+        }
+      ],
+      "want": null
+    },
+    {
+      "name": "init writes a value the file does not have",
+      "value": null,
+      "ops": [
+        {
+          "op": "init",
+          "value": "{\"left\":300}"
+        }
+      ],
+      "want": "{\"left\":300}"
+    },
+    {
+      "name": "init leaves a value the file has",
+      "value": "{\"left\":200}",
+      "ops": [
+        {
+          "op": "init",
+          "value": "{\"left\":300}"
+        }
+      ],
+      "want": "{\"left\":200}"
+    },
+    {
+      "name": "merge into nothing",
+      "value": null,
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "left": 300
+          }
+        }
+      ],
+      "want": "{\"left\":300}"
+    },
+    {
+      "name": "merge keeps the other fields and their order",
+      "value": "{\"left\":200,\"right\":250,\"ssh\":500}",
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "right": 300,
+            "leftCollapsed": true
+          }
+        }
+      ],
+      "want": "{\"left\":200,\"right\":300,\"ssh\":500,\"leftCollapsed\":true}"
+    },
+    {
+      "name": "merge sets a field to null",
+      "value": "{\"left\":200,\"right\":250}",
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "left": null
+          }
+        }
+      ],
+      "want": "{\"left\":null,\"right\":250}"
+    },
+    {
+      "name": "merge into a value that is not an object",
+      "value": "[1,2]",
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "left": 1
+          }
+        }
+      ],
+      "want": "{\"left\":1}"
+    },
+    {
+      "name": "merge into a value that is not JSON",
+      "value": "not json",
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "left": 1
+          }
+        }
+      ],
+      "want": "{\"left\":1}"
+    },
+    {
+      "name": "merge writes what it keeps without spaces",
+      "value": "{\"a\": [1, 2],  \"b\" : {\"c\": true}}",
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "d": 1
+          }
+        }
+      ],
+      "want": "{\"a\":[1,2],\"b\":{\"c\":true},\"d\":1}"
+    },
+    {
+      "name": "merge with a name twice in the file keeps its first place and last value",
+      "value": "{\"a\":1,\"b\":2,\"a\":3}",
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "c": 4
+          }
+        }
+      ],
+      "want": "{\"a\":3,\"b\":2,\"c\":4}"
+    },
+    {
+      "name": "add to nothing",
+      "value": null,
+      "ops": [
+        {
+          "op": "add",
+          "items": [
+            "work"
+          ]
+        }
+      ],
+      "want": "[\"work\"]"
+    },
+    {
+      "name": "add keeps what is there and adds once",
+      "value": "[\"home\"]",
+      "ops": [
+        {
+          "op": "add",
+          "items": [
+            "work",
+            "home",
+            "work"
+          ]
+        }
+      ],
+      "want": "[\"home\",\"work\"]"
+    },
+    {
+      "name": "add reads only the strings, each once",
+      "value": "[\"a\",1,null,\"a\",\"b\"]",
+      "ops": [
+        {
+          "op": "add",
+          "items": []
+        }
+      ],
+      "want": "[\"a\",\"b\"]"
+    },
+    {
+      "name": "add to a value that is not a list",
+      "value": "{\"a\":1}",
+      "ops": [
+        {
+          "op": "add",
+          "items": [
+            "x"
+          ]
+        }
+      ],
+      "want": "[\"x\"]"
+    },
+    {
+      "name": "add writes names as they are",
+      "value": null,
+      "ops": [
+        {
+          "op": "add",
+          "items": [
+            "<b>&",
+            "가 나"
+          ]
+        }
+      ],
+      "want": "[\"<b>&\",\"가 나\"]"
+    },
+    {
+      "name": "remove leaves the others",
+      "value": "[\"a\",\"b\",\"c\"]",
+      "ops": [
+        {
+          "op": "remove",
+          "items": [
+            "b",
+            "x"
+          ]
+        }
+      ],
+      "want": "[\"a\",\"c\"]"
+    },
+    {
+      "name": "remove from nothing",
+      "value": null,
+      "ops": [
+        {
+          "op": "remove",
+          "items": [
+            "a"
+          ]
+        }
+      ],
+      "want": "[]"
+    },
+    {
+      "name": "rename moves the name",
+      "value": "[\"a\",\"b\"]",
+      "ops": [
+        {
+          "op": "rename",
+          "from": "a",
+          "to": "c"
+        }
+      ],
+      "want": "[\"b\",\"c\"]"
+    },
+    {
+      "name": "rename of a name that is not there changes nothing",
+      "value": "[\"b\"]",
+      "ops": [
+        {
+          "op": "rename",
+          "from": "a",
+          "to": "c"
+        }
+      ],
+      "want": "[\"b\"]"
+    },
+    {
+      "name": "rename onto a name that is there keeps it once",
+      "value": "[\"a\",\"b\"]",
+      "ops": [
+        {
+          "op": "rename",
+          "from": "a",
+          "to": "b"
+        }
+      ],
+      "want": "[\"b\"]"
+    },
+    {
+      "name": "rename to the same name changes nothing",
+      "value": "[\"a\",\"b\"]",
+      "ops": [
+        {
+          "op": "rename",
+          "from": "a",
+          "to": "a"
+        }
+      ],
+      "want": "[\"a\",\"b\"]"
+    },
+    {
+      "name": "add then remove the same name",
+      "value": "[\"x\"]",
+      "ops": [
+        {
+          "op": "add",
+          "items": [
+            "a"
+          ]
+        },
+        {
+          "op": "remove",
+          "items": [
+            "a"
+          ]
+        }
+      ],
+      "want": "[\"x\"]"
+    },
+    {
+      "name": "an entry made in nothing",
+      "value": null,
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s1",
+          "change": {},
+          "else": [
+            "right"
+          ],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s1\",[\"right\"]]]"
+    },
+    {
+      "name": "an entry there takes only the names changed, and becomes the newest",
+      "value": "[[\"s1\",[\"ssh\"]],[\"s2\",[]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s1",
+          "change": {
+            "browser": true
+          },
+          "else": [
+            "browser"
+          ],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s2\",[]],[\"s1\",[\"ssh\",\"browser\"]]]"
+    },
+    {
+      "name": "an entry there loses a name changed to false",
+      "value": "[[\"s1\",[\"ssh\",\"right\"]],[\"s2\",[]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s1",
+          "change": {
+            "ssh": false
+          },
+          "else": [],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s2\",[]],[\"s1\",[\"right\"]]]"
+    },
+    {
+      "name": "an entry there with no change only moves",
+      "value": "[[\"s1\",[\"ssh\"]],[\"s2\",[\"right\"]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s1",
+          "change": {},
+          "else": [
+            "browser"
+          ],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s2\",[\"right\"]],[\"s1\",[\"ssh\"]]]"
+    },
+    {
+      "name": "an entry already the newest with no change stays as it is",
+      "value": "[[\"s1\",[\"ssh\"]],[\"s2\",[\"right\"]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s2",
+          "change": {},
+          "else": [],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s1\",[\"ssh\"]],[\"s2\",[\"right\"]]]"
+    },
+    {
+      "name": "an entry not there is made with else, whatever the change says",
+      "value": "[[\"s1\",[]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s2",
+          "change": {
+            "ssh": true
+          },
+          "else": [
+            "right"
+          ],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s1\",[]],[\"s2\",[\"right\"]]]"
+    },
+    {
+      "name": "the oldest entries go past the limit",
+      "value": "[[\"a\",[]],[\"b\",[]],[\"c\",[]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "d",
+          "change": {},
+          "else": [],
+          "keep": 3
+        }
+      ],
+      "want": "[[\"b\",[]],[\"c\",[]],[\"d\",[]]]"
+    },
+    {
+      "name": "an entry list reads only entries of its shape",
+      "value": "[[\"a\",[\"x\",1]],\"junk\",[2,[]],[\"b\"],[\"c\",null],[\"d\",{}]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "z",
+          "change": {},
+          "else": [],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"a\",[\"x\"]],[\"z\",[]]]"
+    },
+    {
+      "name": "an id there twice is one entry, the first",
+      "value": "[[\"a\",[\"x\"]],[\"b\",[]],[\"a\",[\"y\"]]]",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "a",
+          "change": {},
+          "else": [],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"b\",[]],[\"a\",[\"x\"]]]"
+    },
+    {
+      "name": "an entry list in a value that is not a list",
+      "value": "{\"a\":1}",
+      "ops": [
+        {
+          "op": "entry",
+          "id": "s1",
+          "change": {},
+          "else": [],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"s1\",[]]]"
+    },
+    {
+      "name": "drop leaves the others",
+      "value": "[[\"a\",[]],[\"b\",[\"ssh\"]]]",
+      "ops": [
+        {
+          "op": "drop",
+          "id": "a"
+        }
+      ],
+      "want": "[[\"b\",[\"ssh\"]]]"
+    },
+    {
+      "name": "drop of an id that is not there",
+      "value": "[[\"b\",[]]]",
+      "ops": [
+        {
+          "op": "drop",
+          "id": "a"
+        }
+      ],
+      "want": "[[\"b\",[]]]"
+    },
+    {
+      "name": "drop from nothing",
+      "value": null,
+      "ops": [
+        {
+          "op": "drop",
+          "id": "a"
+        }
+      ],
+      "want": "[]"
+    },
+    {
+      "name": "drop then made again",
+      "value": "[[\"a\",[\"ssh\"]],[\"b\",[]]]",
+      "ops": [
+        {
+          "op": "drop",
+          "id": "a"
+        },
+        {
+          "op": "entry",
+          "id": "a",
+          "change": {
+            "right": true
+          },
+          "else": [
+            "right"
+          ],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"b\",[]],[\"a\",[\"right\"]]]"
+    },
+    {
+      "name": "an entry list does not read null as an id or a name",
+      "value": "[[null,[\"x\"]],[\"a\",[null,\"y\"]]]",
+      "ops": [
+        {
+          "op": "drop",
+          "id": "z"
+        }
+      ],
+      "want": "[[\"a\",[\"y\"]]]"
+    },
+    {
+      "name": "names are written as the page writes them",
+      "value": null,
+      "ops": [
+        {
+          "op": "add",
+          "items": [
+            "a b",
+            "c d",
+            "<&>",
+            "q\"\\",
+            "\b\f\n\r\t\u0001\u001f",
+            "한글"
+          ]
+        }
+      ],
+      "want": "[\"a b\",\"c d\",\"<&>\",\"q\\\"\\\\\",\"\\b\\f\\n\\r\\t\\u0001\\u001f\",\"한글\"]"
+    },
+    {
+      "name": "an entry is written as the page writes it",
+      "value": null,
+      "ops": [
+        {
+          "op": "entry",
+          "id": "x y",
+          "change": {},
+          "else": [
+            "p q",
+            "\b"
+          ],
+          "keep": 200
+        }
+      ],
+      "want": "[[\"x y\",[\"p q\",\"\\b\"]]]"
+    },
+    {
+      "name": "a field name is written as the page writes it",
+      "value": null,
+      "ops": [
+        {
+          "op": "merge",
+          "fields": {
+            "w \f": 1
+          }
+        }
+      ],
+      "want": "{\"w \\f\":1}"
+    }
+  ]
+}

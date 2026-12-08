@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"localcode/internal/filelock"
 )
 
 // Scope is how far a note reaches.
@@ -133,26 +135,14 @@ func (s Store) withLock(fn func() error) error {
 	if err := os.MkdirAll(s.Dir, dirMode); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(s.Dir, lockFileName), os.O_CREATE|os.O_RDWR, fileMode)
+	release, err := filelock.Hold(filepath.Join(s.Dir, lockFileName), fileMode, lockWait)
+	if errors.Is(err, filelock.ErrBusy) {
+		return ErrBusy
+	}
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	deadline := time.Now().Add(lockWait)
-	for {
-		ok, err := tryLockFile(f)
-		if err != nil {
-			return err
-		}
-		if ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			return ErrBusy
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	defer unlockFile(f)
+	defer release()
 	return fn()
 }
 

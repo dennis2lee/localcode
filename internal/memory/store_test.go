@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"localcode/internal/filelock"
 )
 
 var t0 = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
@@ -784,10 +786,10 @@ func TestABusyDirectoryTimesOutInsteadOfHanging(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if ok, err := tryLockFile(f); !ok || err != nil {
+	if ok, err := filelock.TryLock(f); !ok || err != nil {
 		t.Fatalf("taking the lock: %v %v", ok, err)
 	}
-	defer unlockFile(f)
+	defer filelock.Unlock(f)
 	defer func(w time.Duration) { lockWait = w }(lockWait)
 	lockWait = 300 * time.Millisecond
 	start := time.Now()

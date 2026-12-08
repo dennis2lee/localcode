@@ -7,7 +7,8 @@
 // not always get back (see js/kept.js), so there each change is also sent
 // to the daemon, which writes it into ~/.localcode/window-state.json
 // before it answers. js/kept.js reads that file back at the start of the
-// next page.
+// next page. Nothing here waits for the daemon: the page draws its own
+// copy, and the sending goes on behind it.
 //
 // Every read and write is wrapped: a private window, cleared site data or
 // a storage quota all throw, and none of them is a reason for the page
@@ -30,6 +31,8 @@ const BYTES_PER_CHAR = 3;
 // How many times a write that failed is sent before it is left for the
 // next change: six, with the waits doubling from 0.3 s, is 9.3 s in all.
 const RETRIES = 6;
+
+import { applyItemOps } from './itemops.js';
 
 // keeping is whether this page writes to the daemon: js/kept.js got an
 // answer at the start of this page, which it only asks for in the desktop
@@ -81,103 +84,138 @@ export function writePref(key, value) {
   // Nothing changed, so there is nothing to send: several of these are
   // written again on every page load with the value they already have.
   if (was === v) return;
-  keep(key, v);
+  keep(key, [{ op: 'set', value: v }]);
 }
 
-// readShared is readPref for the read that starts a change to a value
-// holding several items: the panel widths, the panels each conversation
-// shows, the folded groups. A change to one item is written as the whole
-// value with that item changed, so the value the change starts from
-// decides what every other item is afterwards.
+// setCopy makes value this page's copy of key, without sending it: it is
+// a change already on its way, or the file's own value.
+function setCopy(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    unstored.delete(key);
+  } catch {
+    if (keeping() && OWN.test(key)) unstored.set(key, value);
+  }
+}
+
+// changePref makes ops (js/itemops.js) to the value under key: one that
+// holds several items, the panel widths, the panels each conversation
+// shows, the folded groups.
 //
 // Two browser tabs share one localStorage, and a tab starts from what the
 // other last wrote. Two desktop windows do not: each is on its own port,
 // with its own storage, filled from the file when its page started (see
-// js/kept.js). A change that started from that copy put every other item
-// back to what the page had read then. Hiding a panel for one
-// conversation in one window brought back the panel another window had
-// hidden for a different conversation since.
+// js/kept.js). A whole value written after one item of that copy changed
+// put every other item back to what the page had read then: hiding a
+// panel for one conversation in one window brought back the panel
+// another window had hidden for a different conversation since.
 //
-// So in the window the page's copy of key is made the file's again
-// first, with the synchronous request js/kept.js makes at the start of
-// the page: about a millisecond on loopback, and the answer has to be in
-// hand before the caller goes on. A read that only draws stays readPref.
+// So in the window the change goes to the daemon as it is, and the daemon
+// makes it to the value the file has. The page makes it to its own copy
+// at once, and draws that. The answer brings the file's value, which may
+// hold what another window has changed since: it becomes this page's
+// copy, with the changes made here since the request was sent made to it
+// again, and what watches the name is told (watchPref).
 //
-// The page's copy is left as it is in two cases. A name this page has
-// changed and the daemon has not taken: the page's is then the newer of
-// the two, and the file's would undo the change that is on its way. And
-// any name when the daemon gives no answer that can be read: the change
-// is then made from what the page holds, as every change was before.
-export function readShared(key) {
-  const mine = readPref(key);
-  if (!keeping() || !OWN.test(key) || ahead.has(key)) return mine;
-  const kept = fileNow();
-  if (kept === null) return mine;
-  const has = Object.prototype.hasOwnProperty.call(kept, key);
-  // The daemon writes strings. Anything else is not read as a value,
-  // which is the rule js/kept.js has.
-  if (has && typeof kept[key] !== 'string') return mine;
-  const theirs = has ? kept[key] : null;
-  if (theirs !== mine) {
-    try {
-      if (theirs === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, theirs);
-      unstored.delete(key);
-    } catch {
-      // Storage refused: the change still starts from the file's, and
-      // the page goes on from it.
-      unstored.set(key, theirs);
-    }
-  }
-  return theirs;
+// A change is sent even when it changes nothing here. The file can hold
+// more than this page's copy, and the answer is how the page learns of it:
+// opening a conversation is one, so the panels another window chose for it
+// are the ones it shows.
+export function changePref(key, ops) {
+  const before = readPref(key);
+  const after = applyItemOps(before, ops);
+  if (after !== before) setCopy(key, after);
+  keep(key, ops);
 }
 
-// What the file holds, asked for once in a turn of the page: a panel's
-// toggle changes two of these values, and opening a conversation reads
-// two. null when there is no answer to read, which is also kept for the
-// turn, so a daemon that is not answering is asked once and not three
-// times with the page stopped for each.
-let asked = null;
+// What watches a name for the file's value arriving, by name.
+const watchers = new Map();
 
-function fileNow() {
-  if (asked !== null) return asked.kept;
-  let kept = null;
-  try {
-    const ask = new XMLHttpRequest();
-    ask.open('GET', '/api/window/state', false);
-    ask.send(null);
-    if (ask.status === 200) {
-      const answer = JSON.parse(ask.responseText);
-      const k = answer && answer.available === true ? answer.kept : null;
-      // An object of names. null is a file not written yet, and an array
-      // has no names: neither is something to replace the page's copy
-      // with.
-      if (k && typeof k === 'object' && !Array.isArray(k)) kept = k;
-    }
-  } catch { /* no answer */ }
-  asked = { kept };
-  queueMicrotask(() => { asked = null; });
-  return kept;
+// watchPref has fn(before, after) called when the file's value of key
+// arrives and is not this page's copy: another window changed an item of
+// it. after is this page's copy from then on.
+export function watchPref(key, fn) {
+  if (!watchers.has(key)) watchers.set(key, []);
+  watchers.get(key).push(fn);
 }
 
-// What has not reached the daemon yet, by name: a later write to a name
-// replaces an earlier one that was still waiting.
+// What has not reached the daemon yet, by name: the changes to make, in
+// order. A value written whole is one change that replaces everything
+// before it.
 const waiting = new Map();
-// The names whose value in this page the file does not have: changed
-// here, and not yet taken by the daemon. That is one waiting to be sent,
-// one in the request on its way, and one the daemon refused. readShared
-// leaves these as the page has them.
-const ahead = new Set();
 let sending = false;
+// Whether a send is due once the code that made a change has finished.
+let due = false;
 // Whether a change was made while a request was on its way.
 let arrived = false;
 
-function keep(key, value) {
+// joined is the changes in a, then those in b, from the last value written
+// whole on.
+function joined(a, b) {
+  const all = [...a, ...b];
+  for (let i = all.length - 1; i > 0; i--) {
+    if (all[i].op === 'set') return all.slice(i);
+  }
+  return all;
+}
+
+function keep(key, ops) {
   if (!keeping() || !OWN.test(key)) return;
-  waiting.set(key, value);
-  ahead.add(key);
+  waiting.set(key, joined(waiting.get(key) || [], ops));
   arrived = true;
-  send();
+  // Sent when the code that made the change has finished, so every change
+  // one click makes goes in one request. Sent at once, the first change
+  // went alone and the others waited for its answer, which a window
+  // closed straight after the click never gets: they were not sent.
+  if (due) return;
+  due = true;
+  queueMicrotask(() => {
+    due = false;
+    send();
+  });
+}
+
+// onWire is how a name's changes are sent: a value written whole as the
+// value, anything else as the changes.
+function onWire(ops) {
+  return ops.length === 1 && ops[0].op === 'set' ? ops[0].value : { ops };
+}
+
+// took reads the daemon's answer to changes: the value each name has in
+// the file now. The changes made here since it was sent are made to it
+// again, so the page's copy is the file's with them, as the file will be
+// once they arrive.
+async function took(res, batch) {
+  let answer;
+  try {
+    answer = await res.json();
+  } catch {
+    return;
+  }
+  const kept = answer && answer.kept;
+  if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return;
+  for (const [key, ops] of batch) {
+    // A value written whole is not answered: the page has it already.
+    const wire = onWire(ops);
+    if (wire === null || typeof wire !== 'object') continue;
+    if (!Object.prototype.hasOwnProperty.call(kept, key)) continue;
+    const theirs = kept[key];
+    // The daemon writes strings. Anything else is not read as a value,
+    // which is the rule js/kept.js has.
+    if (theirs !== null && typeof theirs !== 'string') continue;
+    const after = applyItemOps(theirs, waiting.get(key) || []);
+    const before = readPref(key);
+    if (after === before) continue;
+    setCopy(key, after);
+    for (const fn of watchers.get(key) || []) {
+      try {
+        fn(before, after);
+      } catch (err) {
+        console.error(`drawing ${key} as the file has it:`, err);
+      }
+    }
+  }
 }
 
 // send writes what is waiting, one request at a time. A request that
@@ -198,21 +236,19 @@ async function send() {
       arrived = false;
       const batch = new Map(waiting);
       waiting.clear();
-      const body = JSON.stringify(Object.fromEntries(batch));
+      const body = JSON.stringify(Object.fromEntries([...batch].map(([k, ops]) => [k, onWire(ops)])));
       const keepalive = outlive && body.length * BYTES_PER_CHAR <= KEEPALIVE_MAX;
       let done = false;
       let refusedUnsent = false;
+      let res = null;
       try {
-        const res = await fetch('/api/window/state', {
+        res = await fetch('/api/window/state', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body,
           keepalive,
         });
         done = res.ok || (res.status >= 400 && res.status < 500);
-        // Taken: the file has these now, except a name changed again
-        // while this was on its way.
-        if (res.ok) for (const k of batch.keys()) if (!waiting.has(k)) ahead.delete(k);
       } catch {
         // The daemon is not answering, or the browser would not send
         // it as one that outlives the page.
@@ -223,9 +259,11 @@ async function send() {
       }
       if (done) {
         failed = 0;
+        if (res.status === 200) await took(res, batch);
         continue;
       }
-      for (const [k, v] of batch) if (!waiting.has(k)) waiting.set(k, v);
+      // Sent again, before what was changed meanwhile.
+      for (const [k, ops] of batch) waiting.set(k, joined(ops, waiting.get(k) || []));
       // Sent plainly at once, and not counted: it may never have left.
       if (refusedUnsent) continue;
       failed += 1;
@@ -254,10 +292,10 @@ function handOver() {
       const key = localStorage.key(i);
       if (typeof key !== 'string' || !OWN.test(key)) continue;
       const value = localStorage.getItem(key);
-      if (value !== null && value !== '') {
-        waiting.set(key, value);
-        ahead.add(key);
-      }
+      // As a value the file does not have yet: another window that found
+      // nothing either may have begun the file since, and what it wrote
+      // is not replaced.
+      if (value !== null && value !== '') waiting.set(key, [{ op: 'init', value }]);
     }
   } catch { /* storage refused: nothing to hand over */ }
   if (waiting.size > 0) send();

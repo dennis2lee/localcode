@@ -1,6 +1,6 @@
 //go:build windows
 
-package memory
+package filelock
 
 import (
 	"errors"
@@ -9,9 +9,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// tryLockFile takes an exclusive lock on f's first byte if nobody holds
+// TryLock takes an exclusive lock on f's first byte if nobody holds
 // one, reporting false when somebody does.
-func tryLockFile(f *os.File) (bool, error) {
+func TryLock(f *os.File) (bool, error) {
 	var ol windows.Overlapped
 	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ol)
 	switch {
@@ -24,7 +24,8 @@ func tryLockFile(f *os.File) (bool, error) {
 	}
 }
 
-func unlockFile(f *os.File) error {
+// Unlock lets go of the lock TryLock took.
+func Unlock(f *os.File) error {
 	var ol windows.Overlapped
 	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &ol)
 }

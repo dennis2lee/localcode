@@ -3737,11 +3737,10 @@ A switch the daemon applied and could not write to config.json shows a warning u
 
 * Deleting `window-state.json` while the window is closed does not reset these settings when the window comes back on the same port: the page writes the file again from its own storage. To reset them, put each back to its default in the window.
 * Two windows open at once share the file. A setting changed in one window is not undone by a different setting changed in the other.
-* Three settings hold several items each: the panel widths, the panels each conversation shows, and the folded groups. A window reads the file again before it changes one item (one panel's width, one conversation's panels, one group's fold). The items the other window changed are kept.
-* When both windows change the same setting or the same item, the change written last is kept.
-* A change to one of those items is made from the window's own copy in two cases: the daemon does not answer that read, or an earlier change to the same setting from that window is not written yet. Items another window changed after that copy was read are then put back.
-* A conversation's panels are one item. A window that hides or shows any panel, the session panel included, writes the panels of the conversation it shows as they are on its own screen. With the same conversation in two windows, the window that did that last decides that conversation's panels.
-* A window that changes one of those items takes what the other window wrote for the rest of that setting. It draws the other window's folds at that moment: after a group is folded, opened, made, renamed or deleted in it. A conversation opens with the panels the other window left it.
+* Three settings hold several items each: the panel widths, the panels each conversation shows, and the folded groups. A window sends the change to one item (one panel's width, one panel of a conversation, one group's fold) to its daemon, which makes it to the file as the file is then. The items the other window changed are kept, also when the window closes right after the change.
+* When both windows change the same item, the change written last is kept. A window that hides or shows a panel changes that panel of the conversation it shows, and no other panel.
+* A window does not wait for its daemon to answer a change. It shows the change at once.
+* A window learns what the other window wrote for one of those settings from the answer to its own next change to it, and draws it then: the other window's folds after a group is folded, opened, made, renamed or deleted, and the panels the other window left a conversation once it is opened.
 * Each window has its own daemon. A group made in one window is not listed in another until that one is started again. A group deleted or renamed in one window stays listed in the other. A window leaves alone the fold another window makes for a group that is not in its own list. A reload of its page drops that fold.
 * A change is written as it is made, one request at a time. A second change made while the first is still being written, with the window ended in that same moment, is not written.
 * The page asks for the file when it starts, up to three times. With no answer, or with a file that is there and cannot be read, the page writes nothing to the file while it stays open, and the settings changed in it are not there the next time. A file that cannot be read is never replaced.
@@ -6700,6 +6699,7 @@ Behaviour that changed in a way an upgrade can notice. The full record is [CHANG
 
 | Version | Change | See |
 |---|---|---|
+| v0.194.0 | A desktop window that hides or shows a panel changes that panel of the conversation, and no other. Before, it wrote every panel of the conversation as its own screen showed them, and with the same conversation in two windows the window that wrote last decided all of them. | [Settings](#settings) |
 | v0.189.0 | A clock with a leading zero (`09:00`, `09시`) is the 24-hour clock. Before, `every day at 09:00` booked in the afternoon ran at 21:00. | [Scheduled tasks](#scheduled-tasks) |
 | v0.189.0 | Permission keys such as `mcp__github__*` and `mcp__*` decide the MCP tools they match. Before, they were accepted and ignored. | [Fine grained permission rules](#fine-grained-permission-rules) |
 | v0.189.0 | An `auto_delegate` block with no agent starts and delegates nothing. Before, it stopped the next start. | [Auto delegation](#auto-delegation) |

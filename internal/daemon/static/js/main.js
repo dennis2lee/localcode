@@ -454,12 +454,12 @@ export { snapshotURL } from './transcript.js';
 export { externalHref, openExternally } from './links.js';
 export { linkify, splitURL } from './markdown.js';
 export { importNote } from './settings.js';
-export { loadSessions, renderSessionList, selectSession, deleteSessionConfirm, reorderList, landsBelow, groupLandsBelow, dropGroupOn, wireSessionDragGuard, dropSessionOn, sessionMatchesFilter, dropSessionOnGroupHeader, dropSessionToUngroupedTop, promptCreateGroup, promptRenameGroup, promptDeleteGroup, readCollapsedGroups, writeCollapsedGroups } from './sessions.js';
+export { loadSessions, renderSessionList, selectSession, deleteSessionConfirm, reorderList, landsBelow, groupLandsBelow, dropGroupOn, wireSessionDragGuard, dropSessionOn, sessionMatchesFilter, dropSessionOnGroupHeader, dropSessionToUngroupedTop, promptCreateGroup, promptRenameGroup, promptDeleteGroup, readCollapsedGroups } from './sessions.js';
 export {
   openFind, closeFind, findIsOpen, stepFind, runFind, findRefresh,
   findMatches, markRange, unmark, searchableBlocks,
 } from './find.js';
 export { resetMCPServers, mcpResetConfirmText } from './loaders.js';
 export { wireZoom, applyZoom, zoomKey, zoomWheel } from './zoom.js';
-export { readPref, readShared, writePref } from './prefs.js';
+export { readPref, writePref, changePref } from './prefs.js';
 export { wirePromptDialog, askText, askConfirm, anyPromptOpen } from './prompt.js';

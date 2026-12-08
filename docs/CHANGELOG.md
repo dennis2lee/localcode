@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.194.0
+
+The desktop window no longer waits on its daemon before it changes a panel or a group fold.
+
+**Fixed**
+
+* Desktop window: no request the page waits on before a change to a panel width, a conversation's panels or a group fold. The page read the settings file first, with a request that cannot carry a timeout, and a daemon that did not answer held the whole page still. The change now goes to the daemon as a change, and the page draws it at once
+* Items another window changed no longer put back by a change made while an earlier one from the same window was on its way, or made when that read had no answer. The daemon makes each change to the file as the file is then, under a lock every window's daemon takes
+* A panel shown or hidden in one window no longer undoes the other panels of the same conversation as another window left them
+* Desktop window: a panel or a fold changed just before the window closes is no longer kept only in part. Every change one click makes goes to the daemon in one request, which outlives the page
+* A folded group renamed in this window no longer opens when another group is folded before the session list comes back
+
+**Changed**
+
+* `PUT /api/window/state`: changes, `{"ops": [...]}`, for a name that holds several items, answered `200` with each such name's value now. A request that leaves every value as it was writes nothing
+
 ## v0.193.0
 
 The macOS desktop window answers "+ new" and "+ group" after any number of conversations, and starts in a directory of the person's choosing.

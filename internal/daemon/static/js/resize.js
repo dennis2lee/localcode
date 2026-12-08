@@ -3,7 +3,7 @@ import {
   resizeLeftHandle, resizeRightHandle, resizeBrowserHandle, resizeSshHandle, resizePsHandle, resizeRdpHandle,
   toggleLeftBtn, toggleRightBtn, toggleBrowserBtn, toggleSshBtn, togglePsBtn, toggleRdpBtn,
 } from './dom.js';
-import { readPref, readShared, writePref } from './prefs.js';
+import { readPref, changePref, watchPref } from './prefs.js';
 
 // Every panel is a flex item with a fixed width, so resizing is just
 // writing a new width — no layout recalculation of our own, and the
@@ -54,21 +54,21 @@ function clamp(px, bounds) {
 // The store is best-effort on purpose. A WebView with storage disabled, or
 // a browser in a private mode that throws on write, should cost the user a
 // remembered width — not a dead handle or a page that fails to start.
-function readStored(read = readPref) {
+function readStored() {
   try {
-    return JSON.parse(read(STORAGE_KEY)) || {};
+    return JSON.parse(readPref(STORAGE_KEY)) || {};
   } catch (err) {
     return {};
   }
 }
 
 // store changes the widths and flags named in patch and leaves the
-// others as they are kept now, which in the desktop window is as the
-// file has them and not as this page read them when it started: another
-// window may have dragged a different panel since (readShared in
-// js/prefs.js).
+// others as they are. In the desktop window the daemon makes the change
+// to the widths as the file has them, and not as this page read them when
+// it started: another window may have dragged a different panel since
+// (changePref in js/prefs.js).
 function store(patch) {
-  writePref(STORAGE_KEY, JSON.stringify({ ...readStored(readShared), ...patch }));
+  changePref(STORAGE_KEY, [{ op: 'merge', fields: patch }]);
 }
 
 // Which of the panels right of the conversation are shown belongs to the
@@ -92,24 +92,19 @@ export const VIEWS_KEEP = 200;
 // The conversation on screen, whose choice a change is written to.
 let viewFor = '';
 
-// Every read of the choices starts a change to one conversation's: it is
-// written down, moved to the newest place, or dropped. So each starts
-// from the choices as they are kept now (readShared in js/prefs.js), and
-// the other conversations' are written back as another window left them.
-// The one forgotten at the limit is then the oldest in the file, not the
-// oldest this page knew of.
-function readViews() {
+// The choices as this page holds them. A change to one conversation's is
+// sent as that change (rememberPanels), and in the desktop window the daemon
+// makes it to the choices as the file has them: the other conversations'
+// are kept as another window left them, and the one forgotten at the
+// limit is the oldest in the file, not the oldest this page knew of.
+function readViews(raw = readPref(VIEWS_KEY)) {
   try {
-    const v = JSON.parse(readShared(VIEWS_KEY));
+    const v = JSON.parse(raw);
     if (!Array.isArray(v)) return [];
     return v.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && Array.isArray(e[1]));
   } catch (err) {
     return [];
   }
-}
-
-function writeViews(views) {
-  writePref(VIEWS_KEY, JSON.stringify(views.slice(-VIEWS_KEEP)));
 }
 
 // The panels a conversation chooses: name, panel, handle, toggle, and
@@ -131,32 +126,45 @@ const widePanels = () => [
   { name: 'rdp', panel: rdpPanel, handle: resizeRdpHandle, btn: toggleRdpBtn, key: 'rdpCollapsed', bounds: RDP_BOUNDS },
 ];
 
-// rememberPanels writes down which panels the conversation on screen
-// shows.
-function rememberPanels() {
+// The names of the panels hidden on screen now.
+const hiddenNow = () => rightPanels().filter(([, panel]) => panel && panel.classList.contains('collapsed')).map(([name]) => name);
+
+// nameOf is the name a conversation's choice keeps panel under, or
+// nothing for the session panel on the left, which is the window's.
+const nameOf = (panel) => (rightPanels().find(([, p]) => p === panel) || [])[0];
+
+// rememberPanels writes down a change to the panels of the conversation
+// on screen: change names each panel shown (false) or hidden (true) by
+// it. Only those: another window may have chosen the other panels of the
+// same conversation since this page read its copy, and the daemon keeps
+// what it chose. A conversation not written down yet is written down with
+// the panels as they are now. Either way it becomes the newest, and the
+// conversations forgotten are the ones not opened for longest.
+function rememberPanels(change = {}) {
   if (!viewFor) return;
-  const hidden = rightPanels().filter(([, panel]) => panel && panel.classList.contains('collapsed')).map(([name]) => name);
-  writeViews([...readViews().filter((e) => e[0] !== viewFor), [viewFor, hidden]]);
+  changePref(VIEWS_KEY, [{ op: 'entry', id: viewFor, change, else: hiddenNow(), keep: VIEWS_KEEP }]);
 }
 
 // showPanelsFor makes conversation id the one on screen: its panels as
 // it left them, or, opened for the first time, the panels as they are.
+// In the desktop window the choice another window made for it since this
+// page started arrives in the daemon's answer, and is shown then.
 export function showPanelsFor(id) {
   viewFor = id || '';
   if (!viewFor) return;
-  const views = readViews();
-  const mine = views.find((e) => e[0] === viewFor);
-  if (!mine) {
-    rememberPanels();
-    return;
-  }
-  // Opened again, it is the newest: the conversations forgotten are the
-  // ones not opened for longest.
-  if (views[views.length - 1] !== mine) writeViews([...views.filter((e) => e !== mine), mine]);
+  const mine = readViews().find((e) => e[0] === viewFor);
+  // Shown first, so that what is written down for a conversation the
+  // file no longer has is its panels and not the last conversation's.
+  if (mine) showView(mine[1]);
+  rememberPanels();
+}
+
+// showView puts the panels of the conversation on screen as hidden says.
+function showView(hidden) {
   const patch = {};
   for (const [name, panel, handle, btn, key] of rightPanels()) {
     if (!panel) continue;
-    const collapsed = mine[1].includes(name);
+    const collapsed = hidden.includes(name);
     setCollapsed(panel, handle, collapsed);
     if (btn) btn.setAttribute('aria-expanded', String(!collapsed));
     patch[key] = collapsed;
@@ -174,10 +182,21 @@ export function showPanelsFor(id) {
   }
 }
 
-// forgetPanels drops a conversation's choice: it was deleted.
+// The choices as the file has them arrive with the answer to a change. The
+// conversation on screen is shown as they say when another window chose
+// differently for it.
+watchPref(VIEWS_KEY, (before, after) => {
+  if (!viewFor) return;
+  const mine = readViews(after).find((e) => e[0] === viewFor);
+  if (!mine) return;
+  const differs = rightPanels().some(([name, panel]) => panel && panel.classList.contains('collapsed') !== mine[1].includes(name));
+  if (differs) showView(mine[1]);
+});
+
+// forgetPanels drops a conversation's choice: it was deleted. Sent
+// whatever this page holds: another window may have written it down.
 export function forgetPanels(id) {
-  const views = readViews();
-  if (views.some((e) => e[0] === id)) writeViews(views.filter((e) => e[0] !== id));
+  changePref(VIEWS_KEY, [{ op: 'drop', id }]);
 }
 
 export function setPanelWidth(panel, px, bounds = SIDE_BOUNDS) {
@@ -240,16 +259,16 @@ export function fitsWith(panel, width = layoutWidth()) {
 export function makeRoomFor(panel, width) {
   const wide = widePanels();
   if (!panel || !wide.some((w) => w.panel === panel)) return;
-  let hid = false;
+  const hid = {};
   for (const w of wide) {
     if (fitsWith(panel, width)) break;
     if (w.panel === panel || !showing(w.panel)) continue;
     setCollapsed(w.panel, w.handle, true);
     store({ [w.key]: true });
     if (w.btn) w.btn.setAttribute('aria-expanded', 'false');
-    hid = true;
+    hid[w.name] = true;
   }
-  if (hid) rememberPanels();
+  if (Object.keys(hid).length > 0) rememberPanels(hid);
 }
 
 // A handle drags one panel. side is which edge of that panel the handle
@@ -366,7 +385,8 @@ function attachToggle(btn, panel, handle, key) {
     store({ [key]: collapsed });
     btn.setAttribute('aria-expanded', String(!collapsed));
     if (!collapsed) btn.classList.remove('attention');
-    rememberPanels();
+    const name = nameOf(panel);
+    rememberPanels(name ? { [name]: collapsed } : {});
   });
 }
 
@@ -386,7 +406,7 @@ export function expandPanel(name) {
       toggleRightBtn.setAttribute('aria-expanded', 'true');
       toggleRightBtn.classList.remove('attention');
     }
-    rememberPanels();
+    rememberPanels({ right: false });
     return;
   }
   const w = widePanels().find((x) => x.name === name && (name === 'ssh' || name === 'powershell' || name === 'rdp'));
@@ -399,7 +419,7 @@ export function expandPanel(name) {
     w.btn.setAttribute('aria-expanded', 'true');
     w.btn.classList.remove('attention');
   }
-  rememberPanels();
+  rememberPanels({ [w.name]: false });
 }
 
 // The browser panel is there while the browser setting is on in the

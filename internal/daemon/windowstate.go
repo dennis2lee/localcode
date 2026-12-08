@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"localcode/internal/filelock"
 )
 
 // What the desktop window remembers for the person in front of it: the
@@ -118,9 +120,11 @@ func (d *Daemon) handleGetWindowState(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"available": false, "kept": nil})
 		return
 	}
-	d.windowStateMu.Lock()
+	// Read without the lock a write holds. The page waits for this answer
+	// before it draws, and a write can wait up to windowStateLockWait for
+	// another daemon. The file is only ever replaced whole, by a rename,
+	// and a read beside one is the same as another window's read.
 	state, kept, err := readWindowState(d.WindowStatePath)
-	d.windowStateMu.Unlock()
 	if err != nil {
 		// Not "nothing kept": a page told that hands over what its own
 		// storage holds, which would replace the file it could not read.
@@ -134,8 +138,18 @@ func (d *Daemon) handleGetWindowState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"available": true, "kept": state})
 }
 
-// handleSetWindowState writes the named keys and leaves the rest: a string
-// keeps it, null forgets it. The file is on disk when this answers.
+// handleSetWindowState writes the named keys and leaves the rest. A string
+// keeps it, null forgets it, and {"ops": [...]} makes those changes to the
+// value the file has (windowstate_ops.go). The file is on disk when this
+// answers.
+//
+// The answer is 204 for a request of values only. A request with changes
+// is answered 200 with the value each changed name has now, so the page
+// that sent them holds what the file holds, other windows' items included.
+//
+// The read and the write are made under a lock on a file beside it, which
+// every daemon on the file takes: each window has its own daemon, and a
+// change one made between another's read and write was lost.
 func (d *Daemon) handleSetWindowState(w http.ResponseWriter, r *http.Request) {
 	if !d.sameSiteGuard(w, r, "the window's settings") {
 		return
@@ -144,7 +158,7 @@ func (d *Daemon) handleSetWindowState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, errors.New("this daemon keeps no window settings"))
 		return
 	}
-	var req map[string]*string
+	var req map[string]json.RawMessage
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWindowStateFile))
 	// refuse answers for a body that is not one object. A body over the
 	// limit is told apart wherever the reading stopped on it: in the
@@ -155,7 +169,7 @@ func (d *Daemon) handleSetWindowState(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("the body is larger than %d bytes", maxWindowStateFile))
 			return
 		}
-		writeError(w, http.StatusBadRequest, errors.New("the body must be one object of names to a string or null"))
+		writeError(w, http.StatusBadRequest, errors.New("the body must be one object of names to a string, null, or changes"))
 	}
 	if err := dec.Decode(&req); err != nil {
 		refuse(err)
@@ -176,46 +190,109 @@ func (d *Daemon) handleSetWindowState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("at most %d names in one request", maxWindowStateKeys))
 		return
 	}
-	for k, v := range req {
+	writes := make(map[string]windowStateWrite, len(req))
+	changes := false
+	for k, raw := range req {
 		if !windowStateKey.MatchString(k) {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("%q is not a name the window keeps a setting under", k))
 			return
 		}
-		if v != nil && len(*v) > maxWindowStateValue {
+		wr, err := parseWindowStateWrite(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %w", k, err))
+			return
+		}
+		if wr.value != nil && len(*wr.value) > maxWindowStateValue {
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("the value of %q is larger than %d bytes", k, maxWindowStateValue))
 			return
 		}
+		writes[k] = wr
+		changes = changes || wr.ops != nil
 	}
 
 	d.windowStateMu.Lock()
 	defer d.windowStateMu.Unlock()
-	state, _, err := readWindowState(d.WindowStatePath)
+	release, err := lockWindowState(d.WindowStatePath)
+	if errors.Is(err, filelock.ErrBusy) {
+		writeError(w, http.StatusServiceUnavailable, errors.New("another window has been writing its settings for too long; nothing was written"))
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("could not lock %s, so nothing was written to it: %w", d.WindowStatePath, err))
+		return
+	}
+	defer release()
+	state, kept, err := readWindowState(d.WindowStatePath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("could not read %s, so nothing was written to it: %w", d.WindowStatePath, err))
 		return
 	}
-	for k, v := range req {
-		if v == nil {
+	changed := false
+	now := map[string]*string{}
+	for k, wr := range writes {
+		var cur *string
+		if v, ok := state[k]; ok {
+			cur = &v
+		}
+		next := wr.to(cur)
+		if next != nil && len(*next) > maxWindowStateValue {
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("the value of %q would be larger than %d bytes", k, maxWindowStateValue))
+			return
+		}
+		if (cur == nil) != (next == nil) || (cur != nil && *cur != *next) {
+			changed = true
+		}
+		if next == nil {
 			delete(state, k)
 		} else {
-			state[k] = *v
+			state[k] = *next
+		}
+		if wr.ops != nil {
+			now[k] = next
 		}
 	}
-	out, err := json.MarshalIndent(state, "", "  ")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
+	// Nothing to write when nothing changed: opening a conversation sends
+	// a change to say it is the newest, which it often already is. A file
+	// not there yet is written all the same, so the next page finds one.
+	if changed || !kept {
+		out, err := json.MarshalIndent(state, "", "  ")
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		out = append(out, '\n')
+		if len(out) > maxWindowStateFile {
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("the window's settings would be larger than %d bytes", maxWindowStateFile))
+			return
+		}
+		if err := writeWindowState(d.WindowStatePath, out); err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("could not write %s: %w", d.WindowStatePath, err))
+			return
+		}
+	}
+	if !changes {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	out = append(out, '\n')
-	if len(out) > maxWindowStateFile {
-		writeError(w, http.StatusRequestEntityTooLarge, fmt.Errorf("the window's settings would be larger than %d bytes", maxWindowStateFile))
-		return
+	writeJSON(w, http.StatusOK, map[string]any{"kept": now})
+}
+
+// windowStateLockWait is how long a write waits for another daemon that
+// holds the file. A write takes milliseconds; longer is a daemon that is
+// stuck, and the page tries again later. A variable so a test can wait
+// less.
+var windowStateLockWait = 2 * time.Second
+
+// lockWindowState takes the lock every daemon takes around a read of the
+// file and the write after it. The lock is a file of its own beside it,
+// which stays: removing it would let two daemons each lock a different
+// one.
+func lockWindowState(path string) (release func(), err error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
 	}
-	if err := writeWindowState(d.WindowStatePath, out); err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("could not write %s: %w", d.WindowStatePath, err))
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	return filelock.Hold(filepath.Join(dir, "."+filepath.Base(path)+".lock"), 0o600, windowStateLockWait)
 }
 
 // writeWindowState replaces the file in one step, so a crash or a full

@@ -23,6 +23,33 @@ const { load } = require('./harness');
 const STATIC_DIR = path.join(__dirname, '..', '..', 'internal', 'daemon', 'static');
 const JS_DIR = path.join(STATIC_DIR, 'js');
 const ROUTE = '/api/window/state';
+const OPS_CASES = path.join(STATIC_DIR, '..', 'testdata', 'window_state_ops.json');
+
+// The changes to a value that holds several items, as the daemon makes
+// them: js/itemops.js, which is held to the same table of cases as
+// internal/daemon/windowstate_ops.go (the first test below, and
+// TestWindowStateOpsCases). The daemons these tests stand up make each
+// change with it.
+let applyItemOps;
+test.before(async () => {
+  const mod = new vm.SourceTextModule(fs.readFileSync(path.join(JS_DIR, 'itemops.js'), 'utf8'), { identifier: 'itemops.js' });
+  await mod.link(() => { throw new Error('js/itemops.js imports nothing'); });
+  await mod.evaluate();
+  applyItemOps = mod.namespace.applyItemOps;
+});
+
+// What a request writes under one name, from what the file had: a value
+// written whole, or changes made to the file's.
+function written(part, had = null) {
+  if (part !== null && typeof part === 'object') return applyItemOps(had, part.ops);
+  return part;
+}
+
+test('the page makes each change as the daemon does', () => {
+  const { cases } = JSON.parse(fs.readFileSync(OPS_CASES, 'utf8'));
+  assert.ok(cases.length >= 30, 'the table is not what this test reads');
+  for (const c of cases) assert.equal(applyItemOps(c.value, c.ops), c.want, c.name);
+});
 
 // The desktop window, with js/kept.js having read the file at the start
 // of the page. kept says what it found there.
@@ -38,14 +65,18 @@ function writes(app) {
   return app.calls.filter((c) => c.path === ROUTE);
 }
 
-// Everything sent, as one object: a later write of a name over an
-// earlier one, the way the daemon applies them. from is how many writes
-// to skip: a page writes two things as it loads (the zoom it starts at,
+// Everything sent, as one object: each write of a name made to what the
+// writes before it left, the way the daemon applies them. from is how
+// many writes to skip: a page writes as it loads (the zoom it starts at,
 // and which panels the conversation it opens shows), and a test about
 // one change counts from after those.
 function sent(app, from = 0) {
   const all = {};
-  for (const c of writes(app).slice(from)) Object.assign(all, c.body);
+  for (const c of writes(app).slice(from)) {
+    for (const [name, part] of Object.entries(c.body)) {
+      all[name] = written(part, Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null);
+    }
+  }
   return all;
 }
 
@@ -126,7 +157,7 @@ test('every kind of thing the page remembers is written, each under the name it 
   // The archive, opened.
   await app.el('archive-toggle').click();
   // A group, folded.
-  app.internals.writeCollapsedGroups(new Set(['work']));
+  app.changePref('localcode.collapsedGroups', [{ op: 'add', items: ['work'] }]);
   await app.settle();
 
   const all = sent(app);
@@ -185,7 +216,13 @@ test('the first page that finds nothing kept hands over what its own storage hol
   // Once, in one request, with everything in it.
   const carrying = writes(app).filter((c) => 'localcode.textScale' in c.body);
   assert.equal(carrying.length, 1);
-  assert.equal(carrying[0].body['localcode.face.ui'], 'Verdana, Geneva, Tahoma, sans-serif');
+  assert.equal(written(carrying[0].body['localcode.face.ui']), 'Verdana, Geneva, Tahoma, sans-serif');
+  // Each as a value the file does not have yet: another window that found
+  // nothing either may have begun the file since, and what it wrote stays.
+  for (const [name, part] of Object.entries(carrying[0].body)) {
+    assert.deepEqual(part.ops.map((op) => op.op), ['init'], `${name} is handed over over what the file may have`);
+    assert.equal(written(part, 'what another window wrote'), 'what another window wrote', name);
+  }
 });
 
 test('with a file already kept, the page hands nothing over on load', async () => {
@@ -470,7 +507,6 @@ test('a browser tab whose storage refuses reads what the storage answers, as bef
   app.storage.set = () => { throw new Error('QuotaExceededError'); };
   app.writePref('localcode.textScale', '1.25');
   assert.equal(app.readPref('localcode.textScale'), '1.125');
-  assert.equal(app.readShared('localcode.textScale'), '1.125');
 });
 
 // ---- js/kept.js, run as the page runs it: a classic script, first in
@@ -655,44 +691,46 @@ test('kept.js survives storage that refuses', () => {
 
 // A daemon's file, and windows on it. Each window is its own address, so
 // its own localStorage; open() is a page load there: kept.js first, then
-// the page. An open page asks for the file again before it changes a
-// value that holds several items (readShared in js/prefs.js), with the
-// same synchronous request: asked lists those, and answer is what the
-// daemon says to them, in the forms runKept takes.
+// the page. put is the daemon's PUT: a value written whole, or changes
+// made to the file's value, which are answered with the value each
+// changed name has now.
+//
+// A page after kept.js makes no request it waits on. Each window counts
+// any it does make (syncRequests).
 function sharedFile(initial = null) {
   const file = { kept: initial };
   const answer = () => ({ available: true, kept: file.kept === null ? null : { ...file.kept } });
   const put = (body) => {
     if (file.kept === null) file.kept = {};
-    for (const [k, v] of Object.entries(body)) {
+    const now = {};
+    let changes = false;
+    for (const [k, part] of Object.entries(body)) {
+      const had = Object.prototype.hasOwnProperty.call(file.kept, k) ? file.kept[k] : null;
+      const v = written(part, had);
       if (v === null) delete file.kept[k];
       else file.kept[k] = v;
+      if (part !== null && typeof part === 'object') {
+        changes = true;
+        now[k] = v;
+      }
     }
-    return { status: 204 };
+    return changes ? { status: 200, body: { kept: now } } : { status: 204 };
   };
   const window_ = (opts = {}) => {
     const st = storage();
     const win = {
       stored: st.map,
-      asked: [],
-      answer,
+      syncRequests: 0,
       async open() {
         const r = runKept({ store: st, answer: answer() });
-        class Ask {
-          open(method, url, isAsync) { this.asking = { method, url, isAsync }; }
-          send() {
-            win.asked.push(this.asking);
-            const a = win.answer();
-            if (typeof a === 'function') return a(this);
-            if (typeof a === 'number') { this.status = a; this.responseText = ''; return undefined; }
-            this.status = 200;
-            this.responseText = typeof a === 'string' ? a : JSON.stringify(a);
-            return undefined;
-          }
+        class Sync {
+          constructor() { win.syncRequests += 1; }
+          open() {}
+          send() { throw new Error('the page made a request it waits on'); }
         }
         return load({
           localStorage: Object.fromEntries(st.map),
-          globals: { lcGUI: true, localcodeKept: r.kept, XMLHttpRequest: Ask, ...(opts.globals || {}) },
+          globals: { lcGUI: true, localcodeKept: r.kept, XMLHttpRequest: Sync, ...(opts.globals || {}) },
           routes: { [`PUT ${ROUTE}`]: put, ...(opts.routes || {}) },
         }).then((app) => {
           // The page's storage is the harness's own Map from here on:
@@ -832,6 +870,64 @@ test('a conversation opened in a second window shows the panels the first window
   assert.deepEqual(viewsOf(daemon)['sess-2'], ['right']);
 });
 
+test('a conversation this page already has is shown as another window left it, once the answer comes', async () => {
+  // The second page started with the conversation in its copy. Opened,
+  // it is drawn from that copy at once, and from the file's when the
+  // daemon answers.
+  const daemon = sharedFile({ 'localcode.panelViews': JSON.stringify([['sess-2', []], ['sess-1', []]]) });
+  const a = await daemon.window().open();
+  const b = await daemon.window().open();
+  await a.settle();
+  await b.settle();
+  open(a, 'sess-2');
+  a.el('toggle-right').click();
+  await a.settle();
+  assert.deepEqual(viewsOf(daemon)['sess-2'], ['right']);
+
+  open(b, 'sess-2');
+  assert.equal(b.el('right-panel').classList.contains('collapsed'), false, 'drawn from the file before the daemon answered; this test reads the wrong thing');
+  await b.settle();
+  assert.equal(b.el('right-panel').classList.contains('collapsed'), true, 'the panel the other window hid is shown');
+  assert.deepEqual(viewsOf(daemon)['sess-2'], ['right']);
+});
+
+test('a panel hidden before the daemon answers keeps the panel another window hid for the same conversation', async () => {
+  // The second window opens the conversation from a copy that has
+  // nothing for it, and hides a panel before the answer comes. Written
+  // as the panels then stood, its choice put back the panel the first
+  // window had hidden.
+  const daemon = sharedFile();
+  let hold = false;
+  const held = [];
+  const a = await daemon.window().open();
+  const b = await daemon.window({
+    routes: {
+      [`PUT ${ROUTE}`]: (body) => (hold ? new Promise((resolve) => { held.push(() => resolve(daemon.put(body))); }) : daemon.put(body)),
+    },
+  }).open();
+  await a.settle();
+  await b.settle();
+  open(a, 'sess-2');
+  a.el('toggle-ssh').click();
+  await a.settle();
+  assert.equal(a.el('ssh-panel').classList.contains('collapsed'), true);
+  assert.deepEqual(viewsOf(daemon)['sess-2'], ['ssh']);
+
+  hold = true;
+  open(b, 'sess-2');
+  b.el('toggle-right').click();
+  await b.settle();
+  assert.equal(b.el('ssh-panel').classList.contains('collapsed'), false, 'the daemon answered before the click; this test reads the wrong thing');
+  hold = false;
+  while (held.length) {
+    held.shift()();
+    await b.settle();
+  }
+  assert.deepEqual([...viewsOf(daemon)['sess-2']].sort(), ['right', 'ssh']);
+  assert.equal(b.el('ssh-panel').classList.contains('collapsed'), true, 'the panel the other window hid is still shown here');
+  assert.equal(b.el('right-panel').classList.contains('collapsed'), true);
+});
+
 test('a conversation deleted in one window does not come back with another window\'s change', async () => {
   const daemon = sharedFile();
   const a = await daemon.window().open();
@@ -846,6 +942,34 @@ test('a conversation deleted in one window does not come back with another windo
   b.el('toggle-right').click();
   await b.settle();
   assert.deepEqual(viewsOf(daemon), { 'sess-1': ['right'] });
+});
+
+test('a conversation another window deleted is written down again with its own panels, not the last one\'s', async () => {
+  // This page still holds the conversation another window forgot. Opened,
+  // it is written down again as this page shows it, which is its own
+  // panels: written down first, it took the panels of the conversation
+  // on screen before it.
+  const daemon = sharedFile({ 'localcode.panelViews': JSON.stringify([['sess-2', ['ssh']], ['sess-1', []]]) });
+  const a = await daemon.window().open();
+  const b = await daemon.window().open();
+  await a.settle();
+  await b.settle();
+  open(b, 'sess-1');
+  b.el('toggle-right').click();
+  await b.settle();
+  assert.deepEqual(viewsOf(daemon)['sess-1'], ['right']);
+
+  a.forgetPanels('sess-2');
+  await a.settle();
+  assert.equal('sess-2' in viewsOf(daemon), false);
+  assert.equal(b.storage.get('localcode.panelViews').includes('sess-2'), true, 'the second window no longer holds the conversation; this test reads the wrong thing');
+
+  open(b, 'sess-2');
+  await b.settle();
+  assert.equal(b.el('ssh-panel').classList.contains('collapsed'), true, 'the conversation is not shown with its own panels');
+  assert.equal(b.el('right-panel').classList.contains('collapsed'), false, 'the conversation is shown with the last one\'s panels');
+  assert.equal(viewsOf(daemon)['sess-2'].includes('right'), false, 'written down with the last conversation\'s panels');
+  assert.equal(viewsOf(daemon)['sess-2'].includes('ssh'), true);
 });
 
 test('a conversation deleted in a window that never had its panels is forgotten in the file', async () => {
@@ -1060,15 +1184,14 @@ test('dropping the fold of a group that is gone leaves the folds another window 
   await b.settle();
   assert.deepEqual(folds(daemon), ['work']);
 
-  // With nothing to drop, a list read again does not ask for the file:
-  // the list is read on every change to any conversation.
-  const third = daemon.window(withGroups());
-  const c = await third.open();
+  // With nothing to drop, a list read again sends nothing: the list is
+  // read on every change to any conversation.
+  const c = await daemon.window(withGroups()).open();
   await c.settle();
-  const n = third.asked.length;
+  const n = writes(c).length;
   await c.loadSessions();
   await c.settle();
-  assert.equal(third.asked.length, n, 'every refresh of the session list asked for the file');
+  assert.equal(writes(c).length, n, 'every refresh of the session list wrote to the file');
 });
 
 // Answers the in-page dialog that a group action opens.
@@ -1184,7 +1307,7 @@ test('folds a delete or a rename brings in from another window are drawn at once
   const first = await swapped.window(withGroups(['work', 'home', 'more'])).open();
   const second = await heldWindow(swapped, withGroups(['work', 'home', 'more']));
   await first.settle();
-  first.internals.writeCollapsedGroups(new Set(['more']));
+  first.changePref('localcode.collapsedGroups', [{ op: 'set', value: JSON.stringify(['more']) }]);
   await first.settle();
   second.hold = true;
   const waiting = second.app.internals.promptDeleteGroup('work');
@@ -1246,6 +1369,37 @@ test('a click made while a delete or a rename waits judges folds by the list as 
     await b.settle();
     assert.deepEqual(folds(daemon).sort(), ['home', 'work'], `${how}: the other window's fold was dropped when the list arrived`);
   }
+});
+
+test('a click made while a rename waits keeps the fold the rename moved', async () => {
+  // The group was folded, and the rename moved its fold to the new name.
+  // Judged by the list the header was drawn with, which has the old name
+  // and not the new one, the click took the new name's fold for a group
+  // that is gone, and dropped it.
+  const daemon = sharedFile({ 'localcode.collapsedGroups': JSON.stringify(['work']) });
+  const win = await heldWindow(daemon);
+  const b = win.app;
+  assert.equal(shut(b, 'work'), true);
+
+  b.routes['GET /api/sessions/groups'] = { names: ['job', 'home'] };
+  win.hold = true;
+  const asking = b.internals.promptRenameGroup('work');
+  await b.settle();
+  b.el('prompt-input').value = 'job';
+  b.el('prompt-ok').click();
+  await b.settle();
+  assert.equal(typeof win.release, 'function', 'the session list is not being waited for; this test reads the wrong thing');
+  assert.deepEqual(folds(daemon), ['job']);
+
+  header(b, 'home').fire('click');
+  await b.settle();
+  win.hold = false;
+  win.release();
+  await asking;
+  await b.settle();
+  assert.deepEqual(folds(daemon).sort(), ['home', 'job'], 'the fold the rename moved was dropped');
+  assert.equal(shut(b, 'job'), true);
+  assert.equal(shut(b, 'home'), true);
 });
 
 test('a group renamed here is this window\'s to judge under its new name, even when the list cannot be read after', async () => {
@@ -1373,7 +1527,7 @@ test('a fold read from the file for a group this window lists is its own to drop
   await a.settle();
   await b.settle();
   a.app.sessionGroups = ['work', 'home', 'extra'];
-  a.internals.writeCollapsedGroups(new Set(['extra']));
+  a.changePref('localcode.collapsedGroups', [{ op: 'set', value: JSON.stringify(['extra']) }]);
   await a.settle();
   assert.deepEqual(folds(daemon), ['extra']);
 
@@ -1451,7 +1605,7 @@ test('a group deleted or renamed in one window takes the fold another window mad
 // changes, one window at a time as one person makes them. After every
 // step, each item the step did not name is in the file as it was before
 // the step, and at the end a page that starts fresh holds what the file
-// holds. Before the page read the file again, every sequence failed this
+// holds. Written whole from a page's copy, every sequence failed this
 // within a few steps, on all three values.
 test('whatever three windows change, in any order, an item nobody changed stays as it was', async () => {
   const GROUPS = ['work', 'home'];
@@ -1543,9 +1697,10 @@ test('whatever three windows change, in any order, an item nobody changed stays 
   }
 });
 
-// ---- the read that starts such a change (readShared in js/prefs.js)
+// ---- a change, and the answer that brings the file's value (changePref
+// in js/prefs.js)
 
-test('a browser tab asks the daemon for nothing before a change', async () => {
+test('a browser tab makes a change in its own storage and tells the daemon nothing', async () => {
   // Tabs share one localStorage, which is already the newest copy.
   const asked = [];
   class Ask {
@@ -1557,7 +1712,6 @@ test('a browser tab asks the daemon for nothing before a change', async () => {
   open(app, 'sess-2');
   await app.settle();
   assert.deepEqual(asked, []);
-  assert.equal(app.readShared('localcode.panelWidths'), app.storage.get('localcode.panelWidths'));
   assert.deepEqual(JSON.parse(app.storage.get('localcode.panelWidths')), { left: 300, rightCollapsed: true });
   assert.deepEqual(writes(app), []);
 });
@@ -1578,26 +1732,56 @@ test('a window that was not given the file at the start asks for nothing before 
   assert.equal(JSON.parse(app.storage.get('localcode.panelWidths')).rightCollapsed, true);
 });
 
-test('a change asks for the file once, however many values it changes', async () => {
-  // A toggle writes the window's own record and the conversation's.
-  const daemon = sharedFile();
-  const win = daemon.window();
+test('nothing a change does waits for the daemon', async () => {
+  // A daemon that never answers. Before, the page read the file with a
+  // request it waited on before each change, and a request with no answer
+  // held the whole page still.
+  const daemon = sharedFile({ 'localcode.collapsedGroups': JSON.stringify(['home']) });
+  let hold = false;
+  const held = [];
+  const win = daemon.window({
+    ...withGroups(),
+    routes: {
+      ...withGroups().routes,
+      [`PUT ${ROUTE}`]: (body) => (hold ? new Promise((resolve) => { held.push(() => resolve(daemon.put(body))); }) : daemon.put(body)),
+    },
+  });
   const app = await win.open();
   await app.settle();
-  const n = win.asked.length;
+  hold = true;
+
+  // Each is on screen when the click returns.
   app.el('toggle-right').click();
-  assert.equal(win.asked.length - n, 1);
-  assert.deepEqual(win.asked[n], { method: 'GET', url: ROUTE, isAsync: false }, 'the answer has to be in hand before the change is made');
+  assert.equal(app.el('right-panel').classList.contains('collapsed'), true);
+  header(app, 'work').fire('click');
+  assert.equal(shut(app, 'work'), true);
+  header(app, 'home').fire('click');
+  assert.equal(shut(app, 'home'), false);
+  open(app, 'sess-2');
+  app.el('toggle-right').click();
+  assert.equal(app.el('right-panel').classList.contains('collapsed'), false);
+  dragLeftTo400(app);
+  assert.equal(app.el('left-panel').style.width, '400px');
   await app.settle();
-  // The next change is another turn, and asks again.
-  app.el('toggle-right').click();
-  assert.equal(win.asked.length - n, 2);
+  assert.equal(win.syncRequests, 0, 'the page made a request it waits on');
+  assert.equal(held.length, 1, 'more than one request is on its way at a time');
+
+  // Taken in the end, in order, and the file has every one.
+  hold = false;
+  while (held.length) {
+    held.shift()();
+    await app.settle();
+  }
+  assert.deepEqual(folds(daemon), ['work']);
+  assert.equal(kept(daemon, 'localcode.panelWidths').left, 400);
+  assert.equal(kept(daemon, 'localcode.panelWidths').rightCollapsed, false);
+  assert.deepEqual(viewsOf(daemon), { 'sess-1': ['right'], 'sess-2': [] });
 });
 
-test('a change still on its way to the daemon is not undone by the file it has not reached', async () => {
-  // The first change is with the daemon, and the file does not have it.
-  // A second change to another item of the same value starts from this
-  // page's copy: started from the file's, it would drop the first.
+test('the file\'s value an answer brings is this page\'s copy, with the changes made since', async () => {
+  // The first change is with the daemon. A second, to another item of
+  // the same value, is made here meanwhile, and another window changes a
+  // third. The answer to the first has the third and not the second.
   const daemon = sharedFile({ 'localcode.panelWidths': JSON.stringify({ left: 300 }) });
   let hold = false;
   const held = [];
@@ -1615,34 +1799,87 @@ test('a change still on its way to the daemon is not undone by the file it has n
   app.el('toggle-right').click();
   await app.settle();
   assert.equal(held.length, 1);
-  assert.equal(kept(daemon, 'localcode.panelWidths').rightCollapsed, undefined, 'the first change is not held back; this test reads the wrong thing');
-  const askedBefore = win.asked.length;
   dragLeftTo400(app);
   await app.settle();
-  assert.equal(win.asked.length, askedBefore, 'the file was asked for under a name this page is ahead of it on');
-  // The first is taken and the second, made meanwhile, goes out and is
-  // held in its turn. The file has the first only, so a third change
-  // still starts from this page's copy.
+  daemon.put({ 'localcode.panelWidths': { ops: [{ op: 'merge', fields: { ssh: 500 } }] } });
   held.shift()();
   await app.settle();
-  assert.equal(held.length, 1);
-  assert.equal(kept(daemon, 'localcode.panelWidths').left, 300, 'the second change is not held back; this test reads the wrong thing');
-  app.el('toggle-left').click();
-  await app.settle();
-  hold = false;
-  while (held.length) held.shift()();
-  await app.settle();
-  const widths = kept(daemon, 'localcode.panelWidths');
-  assert.equal(widths.rightCollapsed, true, 'the change that was on its way was undone by the one after it');
-  assert.equal(widths.left, 400, 'a change made while another was on its way was undone by the one after it');
-  assert.equal(widths.leftCollapsed, true);
+  const mine = JSON.parse(app.storage.get('localcode.panelWidths'));
+  assert.equal(mine.ssh, 500, 'the other window\'s width did not arrive with the answer');
+  assert.equal(mine.rightCollapsed, true);
+  assert.equal(mine.left, 400, 'the answer undid a change made here while it was on its way');
+  assert.equal(held.length, 1, 'the change made meanwhile is not on its way; this test reads the wrong thing');
 
-  // Taken by the daemon, the name is the file's to answer for again.
-  daemon.put({ 'localcode.panelWidths': JSON.stringify({ ...widths, ssh: 500 }) });
+  hold = false;
+  held.shift()();
+  await app.settle();
+  assert.deepEqual(kept(daemon, 'localcode.panelWidths'), { left: 400, rightCollapsed: true, ssh: 500 });
+  assert.deepEqual(JSON.parse(app.storage.get('localcode.panelWidths')), kept(daemon, 'localcode.panelWidths'));
+});
+
+test('a change sent as the window closes is made by the daemon, to the value the file has', async () => {
+  // The page may be gone before the answer comes, and nothing in it is
+  // left to read the answer. The change is in the request as a change, so
+  // the daemon keeps what another window wrote whether or not the page is
+  // still there.
+  const app = await inWindow('read', { localStorage: { 'localcode.panelWidths': JSON.stringify({ left: 200 }) } });
+  await app.settle();
+  const from = writes(app).length;
   app.el('toggle-right').click();
   await app.settle();
-  assert.equal(kept(daemon, 'localcode.panelWidths').ssh, 500);
-  assert.equal(kept(daemon, 'localcode.panelWidths').rightCollapsed, false);
+  const calls = writes(app).slice(from);
+  const part = (name) => calls.find((c) => name in c.body);
+  for (const name of ['localcode.panelWidths', 'localcode.panelViews']) {
+    assert.ok(part(name), `${name} was not sent`);
+    assert.equal(part(name).keepalive, true, `${name}: the change does not ask to outlive the page`);
+  }
+  assert.deepEqual(part('localcode.panelWidths').body['localcode.panelWidths'], { ops: [{ op: 'merge', fields: { rightCollapsed: true } }] });
+  assert.deepEqual(part('localcode.panelViews').body['localcode.panelViews'].ops.map((op) => [op.op, op.change]), [['entry', { right: true }]]);
+  assert.deepEqual(JSON.parse(written(part('localcode.panelWidths').body['localcode.panelWidths'], JSON.stringify({ left: 200, right: 300 }))), { left: 200, right: 300, rightCollapsed: true });
+});
+
+test('every change one click makes goes in one request, which asks to outlive the page', async () => {
+  // Sent as each was made, the first change of a click went alone and the
+  // rest waited for its answer, which a window closed straight after the
+  // click never gets. Nothing here answers: the window is closing.
+  for (const [what, initial, groups, act, name] of [
+    ['a panel', {}, undefined, (app) => app.el('toggle-right').click(), 'localcode.panelViews'],
+    ['a fold beside a fold for a group gone', { 'localcode.collapsedGroups': JSON.stringify(['stale']) }, withGroups(['work', 'home', 'stale']),
+      (app) => {
+        // The group is gone from this page's list, and the fold under it
+        // has not been dropped yet: the click drops it.
+        app.app.sessionGroups = ['work', 'home'];
+        app.renderSessionList();
+        header(app, 'home').fire('click');
+      }, 'localcode.collapsedGroups'],
+  ]) {
+    const daemon = sharedFile(initial);
+    let closing = false;
+    const sent = [];
+    const app = await daemon.window({
+      routes: {
+        ...(groups ? groups.routes : {}),
+        [`PUT ${ROUTE}`]: (body) => {
+          if (!closing) return daemon.put(body);
+          sent.push({ body, keepalive: app.calls[app.calls.length - 1].keepalive });
+          return new Promise(() => {});
+        },
+      },
+    }).open();
+    await app.settle();
+    closing = true;
+    act(app);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(sent.length, 1, `${what}: ${JSON.stringify(sent)}`);
+    assert.equal(sent[0].keepalive, true, `${what}: the request does not ask to outlive the page`);
+    assert.ok(name in sent[0].body, `${what}: ${name} was not sent with the rest: ${JSON.stringify(sent)}`);
+    if (what === 'a panel') {
+      assert.deepEqual(Object.keys(sent[0].body).sort(), ['localcode.panelViews', 'localcode.panelWidths']);
+    } else {
+      assert.deepEqual(sent[0].body[name].ops.map((op) => [op.op, op.items]), [['remove', ['stale']], ['add', ['home']]]);
+    }
+  }
 });
 
 test('a change the daemon refused stays in the page, which goes on from its own copy', async () => {
@@ -1810,7 +2047,7 @@ test('with storage that refuses writes, two changes in one turn still keep anoth
   assert.deepEqual(folds(daemon).sort(), ['home', 'work']);
 });
 
-test('with storage that refuses writes and no answer from the daemon, a change still starts from what the page last sent', async () => {
+test('with storage that refuses writes, the page goes on from what it last made, not from what the storage still holds', async () => {
   const daemon = sharedFile({ 'localcode.panelWidths': JSON.stringify({ left: 300 }) });
   const win = daemon.window();
   const app = await win.open();
@@ -1819,48 +2056,36 @@ test('with storage that refuses writes and no answer from the daemon, a change s
   dragLeftTo400(app);
   await app.settle();
   assert.equal(kept(daemon, 'localcode.panelWidths').left, 400);
-
-  win.answer = () => 500;
   app.el('toggle-right').click();
   await app.settle();
   const widths = kept(daemon, 'localcode.panelWidths');
-  assert.equal(widths.left, 400, 'the width this page had sent was put back to what its storage still held');
+  assert.equal(widths.left, 400);
   assert.equal(widths.rightCollapsed, true);
+  assert.deepEqual(JSON.parse(app.readPref('localcode.panelWidths')), widths, 'the page\'s copy went back to what its storage still held');
 });
 
-test('with no answer from the daemon a change is made from what the page holds, and still written', async () => {
+test('an answer the page cannot read leaves its copy as it is', async () => {
   for (const [name, answer] of Object.entries({
-    'a request that throws': () => { throw new Error('NetworkError'); },
-    'a daemon that failed': 500,
-    'a refusal': 403,
-    'a body that is not JSON': '<html>',
-    'a body that is JSON and not an object': 'null',
-    'a daemon that keeps nothing': { available: false, kept: null },
-    'a daemon that keeps nothing and sends something': { available: false, kept: { 'localcode.panelWidths': '{"left":1}' } },
-    'a failure with a body that reads as an answer': (xhr) => {
-      xhr.status = 500;
-      xhr.responseText = JSON.stringify({ available: true, kept: { 'localcode.panelWidths': '{"left":1}' } });
-    },
-    'a file not written yet': { available: true, kept: null },
-    'an array': { available: true, kept: ['localcode.panelWidths'] },
-    'a number': { available: true, kept: 42 },
-    'a string': { available: true, kept: 'oops' },
-    'true': { available: true, kept: true },
-    'a value that is not a string': { available: true, kept: { 'localcode.panelWidths': { left: 1 }, 'localcode.panelViews': 7 } },
+    'a body that is not JSON': { status: 200, raw: '<html>', contentType: 'text/html' },
+    'null': { status: 200, body: null },
+    'no kept': { status: 200, body: {} },
+    'kept that is a list': { status: 200, body: { kept: ['localcode.panelWidths'] } },
+    'kept that is a number': { status: 200, body: { kept: 42 } },
+    'a value that is not a string': { status: 200, body: { kept: { 'localcode.panelWidths': { left: 1 }, 'localcode.panelViews': 7 } } },
+    'a value for a name that was not changed': { status: 200, body: { kept: { 'localcode.zoom': '3' } } },
+    'no body': { status: 204 },
   })) {
-    const daemon = sharedFile({ 'localcode.panelWidths': JSON.stringify({ left: 300 }) });
-    const win = daemon.window();
-    const app = await win.open();
+    const app = await inWindow('read', {
+      localStorage: { 'localcode.panelWidths': JSON.stringify({ left: 300 }) },
+      routes: { [`PUT ${ROUTE}`]: answer },
+    });
     await app.settle();
-    const n = win.asked.length;
-    win.answer = () => answer;
     app.el('toggle-right').click();
     await app.settle();
-    assert.equal(win.asked.length - n, 1, `${name}: asked again in the same turn`);
-    const widths = kept(daemon, 'localcode.panelWidths');
-    assert.equal(widths.left, 300, `${name}: the page's own copy was not what the change started from`);
-    assert.equal(widths.rightCollapsed, true, `${name}: the change was not written`);
-    assert.deepEqual(viewsOf(daemon)['sess-1'], ['right'], `${name}: the conversation's panels were not written`);
+    assert.deepEqual(JSON.parse(app.storage.get('localcode.panelWidths')), { left: 300, rightCollapsed: true }, name);
+    assert.equal(app.el('right-panel').classList.contains('collapsed'), true, name);
+    assert.notEqual(app.storage.get('localcode.zoom'), '3', `${name}: a value for a name this page did not change was taken`);
+    assert.deepEqual(app.consoleErrors, [], `${name}: ${app.consoleErrors.join(' | ')}`);
   }
 });
 
@@ -1876,41 +2101,36 @@ test('a name the file does not have is not brought back by the copy a page holds
   assert.deepEqual(folds(daemon), ['work']);
 
   daemon.put({ 'localcode.collapsedGroups': null });
-  assert.equal(app.readShared('localcode.collapsedGroups'), null);
-  assert.equal(app.storage.has('localcode.collapsedGroups'), false);
   header(app, 'home').fire('click');
   await app.settle();
   assert.deepEqual(folds(daemon), ['home']);
+  assert.equal(app.storage.get('localcode.collapsedGroups'), JSON.stringify(['home']));
+  assert.equal(shut(app, 'work'), false, 'a fold the file does not have is still drawn');
 });
 
-test('the read that starts a change takes the file\'s value even when storage refuses it', async () => {
+test('the file\'s value an answer brings is the page\'s copy even when storage refuses it', async () => {
   const daemon = sharedFile({ 'localcode.collapsedGroups': JSON.stringify(['work']) });
-  const win = daemon.window();
+  const win = daemon.window(withGroups());
   const app = await win.open();
   await app.settle();
-  // With storage that takes it, the page's copy is the file's afterwards:
-  // it is what the panel draws.
-  daemon.put({ 'localcode.collapsedGroups': JSON.stringify(['home']) });
-  assert.equal(app.readShared('localcode.collapsedGroups'), JSON.stringify(['home']));
-  assert.equal(app.storage.get('localcode.collapsedGroups'), JSON.stringify(['home']));
-  await app.settle();
-
   daemon.put({ 'localcode.collapsedGroups': JSON.stringify(['work', 'home']) });
   app.storage.set = () => { throw new Error('QuotaExceededError'); };
-  assert.equal(app.readShared('localcode.collapsedGroups'), JSON.stringify(['work', 'home']));
-  // The page goes on from that value, which its storage does not have.
-  assert.equal(app.readPref('localcode.collapsedGroups'), JSON.stringify(['work', 'home']));
-  // And asks for nothing under a name that is not the page's own.
-  const n = win.asked.length;
+  app.forgetPanels('gone');
+  header(app, 'work').fire('click');
   await app.settle();
-  assert.equal(app.readShared('smart_agent'), null);
-  assert.equal(win.asked.length, n);
+  // The page goes on from the file's, which its storage does not have.
+  assert.equal(app.readPref('localcode.collapsedGroups'), JSON.stringify(['home']));
+  assert.equal(app.storage.get('localcode.collapsedGroups'), JSON.stringify(['work']));
+  assert.equal(shut(app, 'home'), true);
+  assert.equal(shut(app, 'work'), false);
 
   // Storage that takes writes again answers for itself again.
   delete app.storage.set;
-  daemon.put({ 'localcode.collapsedGroups': JSON.stringify(['home']) });
-  assert.equal(app.readShared('localcode.collapsedGroups'), JSON.stringify(['home']));
-  assert.equal(app.readPref('localcode.collapsedGroups'), JSON.stringify(['home']));
+  daemon.put({ 'localcode.collapsedGroups': JSON.stringify(['home', 'aside']) });
+  header(app, 'work').fire('click');
+  await app.settle();
+  assert.equal(app.storage.get('localcode.collapsedGroups'), JSON.stringify(['home', 'aside', 'work']));
+  assert.equal(app.readPref('localcode.collapsedGroups'), JSON.stringify(['home', 'aside', 'work']));
 });
 
 // ---- the rules that hold it together

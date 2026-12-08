@@ -5,7 +5,7 @@ import { renderPowerShellPanel } from './powershell.js';
 import { renderRDPPanel } from './rdp.js';
 import { renderAppsPanel } from './apps.js';
 import { showPanelsFor, forgetPanels } from './resize.js';
-import { readPref, readShared, writePref } from './prefs.js';
+import { readPref, writePref, changePref, watchPref } from './prefs.js';
 import { app, session, resetSession, forgetHistory, stashDraft, draftFor, forgetDraft, returnToDraft, sessionWorking, overlayActivity } from './state.js';
 import * as apiClient from './api.js';
 import { appendError, appendTool, clearTranscript } from './transcript.js';
@@ -134,8 +134,8 @@ export function sessionMatchesFilter(s, q) {
 // profile, which is exactly that scope. (The desktop window also keeps it
 // in its own file, so it is there after a restart: see js/prefs.js. A
 // window already open is not folded by another until it changes a fold
-// of its own, which starts from the folds as the file has them: see
-// collapsedGroupsNow.)
+// of its own, whose answer brings the folds as the file has them: see
+// the watchPref below.)
 //
 // Every read and write goes through js/prefs.js, which wraps them: a
 // private window, cleared site data or a storage quota all throw, and
@@ -148,9 +148,8 @@ const GROUP_COLLAPSE_KEY = 'localcode.collapsedGroups';
 // valueOf would draw folded shut on the day it was made and never open
 // again, with its sessions unreachable from the panel. A Set has no
 // inherited members to collide with.
-export function readCollapsedGroups(read = readPref) {
+export function readCollapsedGroups(raw = readPref(GROUP_COLLAPSE_KEY)) {
   try {
-    const raw = read(GROUP_COLLAPSE_KEY);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     return new Set(Array.isArray(parsed) ? parsed.filter(n => typeof n === 'string') : []);
@@ -159,8 +158,11 @@ export function readCollapsedGroups(read = readPref) {
   }
 }
 
-export function writeCollapsedGroups(collapsed) {
-  writePref(GROUP_COLLAPSE_KEY, JSON.stringify([...collapsed]));
+// changeFolds makes ops (js/itemops.js) to the folds: in the desktop
+// window the daemon makes them to the folds as the file has them, so a
+// fold another window made since this page started is kept.
+function changeFolds(ops) {
+  changePref(GROUP_COLLAPSE_KEY, ops);
 }
 
 // The folds this page read from the file for a group that was not in its
@@ -176,28 +178,22 @@ export function writeCollapsedGroups(collapsed) {
 // see, and dropping it would undo that window's change.
 const foldedElsewhere = new Set();
 
-// collapsedGroupsNow is the read that starts a change to the folds: one
-// group folded or opened, a fold carried to a new name, the folds of
-// groups that are gone dropped. It is the folds as they are kept now,
-// which in the desktop window is as the file has them and not as this
-// page read them when it started (readShared in js/prefs.js), so the
-// folds another window has made since are written back with the change.
+// The folds as the file has them arrive with the answer to a change, and
+// may hold what another window changed since (changePref in js/prefs.js).
 //
 // A fold is another window's when its group is not in this page's list
 // as the fold arrives. The list is read here and not handed in: a group
 // header keeps the list it was drawn with, and a click on one while a
 // delete or a rename waited for the session list judged by a list that
-// still had the group. A delete and a rename read the folds before they
-// change the list, so the group they act on is still in it.
+// still had the group.
 //
 // The panel draws this page's copy, and a click on a group goes by that
-// copy. So when the read changed the copy, the panel is drawn again here,
-// before anything else can happen: a rename or a delete goes on to wait
-// for the session list, and a click made in that wait acted on folds the
-// panel was not showing.
-function collapsedGroupsNow() {
-  const mine = readCollapsedGroups();
-  const now = readCollapsedGroups(readShared);
+// copy. So the panel is drawn again as soon as the copy changes: a rename
+// or a delete waits for the session list, and a click made in that wait
+// acted on folds the panel was not showing.
+watchPref(GROUP_COLLAPSE_KEY, (before, after) => {
+  const mine = readCollapsedGroups(before);
+  const now = readCollapsedGroups(after);
   const known = new Set(app.sessionGroups || []);
   // Once this page lists the group, its fold is one this page can judge.
   for (const name of known) foldedElsewhere.delete(name);
@@ -205,30 +201,40 @@ function collapsedGroupsNow() {
     if (!mine.has(name) && !known.has(name)) foldedElsewhere.add(name);
   }
   if (now.size !== mine.size || [...now].some((name) => !mine.has(name))) renderSessionList();
-  return now;
-}
+});
 
 // forgetCollapsedGroups drops folds for groups that are gone. Nothing on
 // the server prunes this, so a group that was folded and then deleted
 // would leave its name here for good — and fold a brand-new group of the
 // same name shut on the day it was made.
 //
-// deleted says a group has just been deleted through this page: its
-// fold is looked for in the file whatever this page's own copy says.
+// deleted says a group has just been deleted through this page: its fold
+// goes from the file whatever this page's own copy says, since another
+// window may have folded it.
 export function forgetCollapsedGroups(groups, deleted) {
   const live = new Set(groups || []);
-  // The same as collapsedGroupsNow does, for the times it is not reached.
   for (const name of live) foldedElsewhere.delete(name);
-  const gone = (collapsed) => [...collapsed].filter((name) => !live.has(name) && !foldedElsewhere.has(name));
-  // This page's copy is asked first. This runs on every refresh of the
-  // session list, and the file is only worth asking for when there is
-  // something to drop.
-  if (deleted === undefined && gone(readCollapsedGroups()).length === 0) return;
-  const collapsed = collapsedGroupsNow();
-  const dropped = gone(collapsed);
+  // This page's copy is what is looked at. This runs on every refresh of
+  // the session list, and nothing is sent when there is nothing to drop.
+  const dropped = [...readCollapsedGroups()].filter((name) => !live.has(name) && !foldedElsewhere.has(name));
+  if (deleted !== undefined && !dropped.includes(deleted)) dropped.push(deleted);
   if (dropped.length === 0) return;
-  for (const name of dropped) collapsed.delete(name);
-  writeCollapsedGroups(collapsed);
+  changeFolds([{ op: 'remove', items: dropped }]);
+}
+
+// regroupLocally makes this page's list what the daemon has just made it,
+// before loadSessions reads it back. The panel can be drawn in that wait
+// (the folds another window made arrive, above), and drawn from the new
+// list with the rows as they were, the rows of the group were out of
+// their place. to is the group the rows of from are in now, or nothing.
+function regroupLocally(next, from, to) {
+  for (const s of app.sessions || []) {
+    if (s.group !== from) continue;
+    if (to) s.group = to;
+    else delete s.group;
+  }
+  app.sessionGroups = next;
+  app.sessions = panelOrder(app.sessions || [], next);
 }
 
 // runningTitle says what is working in a session whose light blinks: its
@@ -536,15 +542,15 @@ export function renderSessionList() {
       // the same reason.
       if (filtering) return;
       // The group goes to the opposite of what this panel shows, which is
-      // this page's own copy, read before anything makes it the file's.
-      // Decided from the file's, a click on a group another window had
-      // folded since would open it there and change nothing here.
+      // this page's own copy. Sent as a toggle, a click on a group another
+      // window had folded since would open it there and change nothing
+      // here.
       const fold = !readCollapsedGroups().has(groupName);
-      forgetCollapsedGroups(groups);
-      const cur = collapsedGroupsNow();
-      if (fold) cur.add(groupName);
-      else cur.delete(groupName);
-      writeCollapsedGroups(cur);
+      // The groups as this page knows them now, not as they were when the
+      // panel was drawn: a rename waiting for the session list has already
+      // made its new name one of them, and the fold under it is kept.
+      forgetCollapsedGroups(app.sessionGroups);
+      changeFolds([{ op: fold ? 'add' : 'remove', items: [groupName] }]);
       renderSessionList();
     });
 
@@ -1107,12 +1113,15 @@ export async function promptCreateGroup() {
   try {
     await apiClient.setGroups(next);
     app.sessionGroups = next;
-    // A group made here is drawn as the folds are kept now. This page's
-    // copy can hold a fold under the same name that another window made
-    // for a group of its own and has dropped since, and the new group
-    // would start folded shut.
-    collapsedGroupsNow();
+    // This page lists the name from here on, so a fold under it is this
+    // page's to judge, whoever folded it before.
+    foldedElsewhere.delete(trimmed);
     renderSessionList();
+    // And it is drawn as the folds are kept now. This page's copy can hold
+    // a fold under the same name that another window made for a group of
+    // its own and has dropped since, and the new group would start folded
+    // shut: no change, and the answer brings the file's.
+    changeFolds([]);
   } catch (err) {
     appendError(`could not create group: ${err}`);
   }
@@ -1133,19 +1142,15 @@ export async function promptRenameGroup(oldName) {
     // group and making another — and it has to know which, to decide
     // whether the sessions come along.
     await apiClient.setGroups(next, { from: oldName, to: trimmed });
+    regroupLocally(next, oldName, trimmed);
     // The fold belongs to the group, not to the name it had. Carrying it
     // across means renaming a folded group leaves it folded, and the old
-    // name does not stay behind to fold a future group of that name.
-    const collapsed = collapsedGroupsNow();
-    if (collapsed.has(oldName)) {
-      collapsed.delete(oldName);
-      collapsed.add(trimmed);
-      writeCollapsedGroups(collapsed);
-    }
+    // name does not stay behind to fold a future group of that name. Sent
+    // whatever this page's copy says: another window may have folded it.
+    changeFolds([{ op: 'rename', from: oldName, to: trimmed }]);
     // This page lists the new name from here on, so a fold under it is
     // this page's to judge, whatever it was read as before the rename.
     foldedElsewhere.delete(trimmed);
-    app.sessionGroups = next;
     await loadSessions();
   } catch (err) {
     appendError(`could not rename group: ${err}`);
@@ -1158,12 +1163,9 @@ export async function promptDeleteGroup(groupName) {
   const next = (app.sessionGroups || []).filter(g => g !== groupName);
   try {
     await apiClient.setGroups(next);
-    // The daemon has taken the deletion, so the fold goes with it. Before
-    // the list is changed: reading the folds can draw the panel, and the
-    // sessions are in the order of the list it has been drawn with until
-    // loadSessions puts them in the order of the new one.
+    regroupLocally(next, groupName, '');
+    // The daemon has taken the deletion, so the fold goes with it.
     forgetCollapsedGroups(next, groupName);
-    app.sessionGroups = next;
     await loadSessions();
   } catch (err) {
     appendError(`could not delete group: ${err}`);

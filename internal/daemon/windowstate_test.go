@@ -518,7 +518,8 @@ func TestWindowStateWritesAtOnceAllLand(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if e.Name() != filepath.Base(path) {
+		// The lock stays: see lockWindowState.
+		if e.Name() != filepath.Base(path) && e.Name() != "."+filepath.Base(path)+".lock" {
 			t.Errorf("left behind beside the file: %s", e.Name())
 		}
 	}
