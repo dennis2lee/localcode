@@ -149,8 +149,8 @@ func renderTranscript(title, sessionID string, evs []events.Event) string {
 				fmt.Fprintf(&b, "\n%s\n", text)
 			}
 		case events.TypeThinkingBlock:
-			// A muse model's reasoning, folded the way the clients draw
-			// it: the time on the summary line, the text behind it.
+			// A model's reasoning, folded the way the clients draw it:
+			// the time on the summary line, the text behind it.
 			if text := strings.TrimSpace(dataString(ev.Data, "text")); text != "" {
 				took := "Thought"
 				if ms, ok := ev.Data["elapsed_ms"]; ok {

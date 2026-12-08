@@ -35,9 +35,9 @@ type liveSettings struct {
 	autoCompactPercent int
 	showTPS            bool
 	showThinking       bool
-	// foldThinking draws a muse model's reasoning as a labelled block
-	// that folds once the answer starts. Daemon-wide like keepGoing, and
-	// like it only ever reaching one family: see foldsThinking.
+	// foldThinking draws a model's reasoning as a labelled block that
+	// folds once the answer starts. Daemon-wide like keepGoing; a
+	// profile can keep its model out of it: see foldsThinking.
 	foldThinking   bool
 	showTimestamps bool
 	autoDelegate   bool
@@ -799,9 +799,9 @@ func (l *Loop) SetShowThinking(v bool)   { l.settings.SetShowThinking(v) }
 func (l *Loop) ShowTimestamps() bool     { return l.settings.ShowTimestamps() }
 func (l *Loop) SetShowTimestamps(v bool) { l.settings.SetShowTimestamps(v) }
 
-// FoldThinkingEnabled reports the daemon-wide switch for the muse
-// reasoning block. Whether it reaches a given stream is foldsThinking's
-// question, which also asks what the model is.
+// FoldThinkingEnabled reports the daemon-wide switch for the reasoning
+// block. Whether it reaches a given stream is foldsThinking's question,
+// which also asks the stream's profile.
 func (l *Loop) FoldThinkingEnabled() bool     { return l.settings.FoldThinking() }
 func (l *Loop) SetFoldThinkingEnabled(v bool) { l.settings.SetFoldThinking(v) }
 

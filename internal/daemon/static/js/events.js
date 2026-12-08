@@ -171,15 +171,16 @@ const handlers = {
     const div = appendUser(d.text, d.images);
     if (div && applyingSeq > 0) div.dataset.seq = String(applyingSeq);
   },
-  // Reasoning, live. The deltas are never replayed; a muse model's block
-  // comes back on a reload as the thinking.block the daemon logged.
-  // "fold" marks a muse model's stream, which is drawn as a labelled
-  // block that folds when the answer starts; see appendThinking.
+  // Reasoning, live. The deltas are never replayed; a fold block comes
+  // back on a reload as the thinking.block the daemon logged. "fold"
+  // marks a stream drawn as a labelled block that folds when the answer
+  // starts, every model's unless its profile keeps it open; see
+  // appendThinking.
   'thinking.delta': (d) => {
     if (typeof d.text === 'string') appendThinking(d.text, d.fold === true);
   },
   'thinking.end': (d) => endThinking(typeof d.elapsed_ms === 'number' ? d.elapsed_ms : 0),
-  // A muse model's reasoning block as the log keeps it: live, it folds
+  // A reasoning block as the log keeps it: live, it folds
   // the block the deltas drew, with the whole text; on a reload or
   // reconnect it is the only sign of the block, and draws it folded.
   'thinking.block': (d) => settleThinkingBlock(d.text, typeof d.elapsed_ms === 'number' ? d.elapsed_ms : 0),

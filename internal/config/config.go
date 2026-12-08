@@ -142,18 +142,18 @@ type Config struct {
 	// showing different amounts of it is a difference nobody asked for,
 	// and a preference kept in a browser is lost on the next machine.
 	// Turning it off hides reasoning rather than deleting anything: a
-	// muse model's reasoning blocks are logged while FoldThinking is on,
-	// whatever this says, and other models' reasoning never is.
+	// folding block is logged while FoldThinking is on, whatever this
+	// says, and reasoning a profile keeps open never is.
 	ShowThinking *bool `json:"show_thinking,omitempty"`
 
-	// FoldThinking draws a muse model's reasoning as a block of its own:
+	// FoldThinking draws a model's reasoning as a block of its own:
 	// labelled, timed, and folded away once the answer starts, in the Web
 	// UI and in the TUI. Nil means unset, defaulting to enabled.
 	//
-	// Muse only, and the scope is the point. A muse model reasons at
-	// length before every answer, often starting by restating the
-	// question, and an unlabelled block of that sitting open above the
-	// reply read as part of it. Other models keep the drawing they had.
+	// A reasoning model often starts by restating the question, and an
+	// unlabelled block of that sitting open above the reply read as part
+	// of it. Every model's reasoning folds, except a profile's that sets
+	// its own fold_thinking to false (Profile.FoldThinking).
 	// show_thinking still decides whether reasoning is drawn at all.
 	// While it is on, each block is also written to the session log
 	// whole, so a reload draws it again; the model is never sent it.
@@ -645,9 +645,8 @@ func (c *Config) ShowThinkingEnabled() bool {
 	return c.ShowThinking == nil || *c.ShowThinking
 }
 
-// FoldThinkingEnabled reports whether a muse model's reasoning is drawn
-// as a labelled block that folds once the answer starts. Enabled when
-// unset.
+// FoldThinkingEnabled reports whether a model's reasoning is drawn as a
+// labelled block that folds once the answer starts. Enabled when unset.
 func (c *Config) FoldThinkingEnabled() bool {
 	return c.FoldThinking == nil || *c.FoldThinking
 }
@@ -970,13 +969,12 @@ type Profile struct {
 
 	// FoldThinking says whether this profile's reasoning is drawn as a
 	// block that folds when the answer starts, while the daemon-wide
-	// fold_thinking switch is on. Nil means the family rule: a model whose
-	// id contains "muse" folds, and any other does not.
+	// fold_thinking switch is on. Nil means it folds, as true does; false
+	// keeps this profile's reasoning open, drawn as it arrives.
 	//
-	// Per profile because a model behind a gateway is named whatever the
-	// gateway calls it, an alias such as "reasoning" among them, and a
-	// rule by name cannot reach it. False keeps a muse model's reasoning
-	// unfolded. The daemon-wide switch off folds nothing, whatever this
+	// Per profile, not by model name, because a model behind a gateway is
+	// named whatever the gateway calls it, an alias such as "reasoning"
+	// among them. The daemon-wide switch off folds nothing, whatever this
 	// says.
 	FoldThinking *bool `json:"fold_thinking,omitempty"`
 }

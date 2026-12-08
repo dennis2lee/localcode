@@ -476,12 +476,12 @@ func (m *Model) applyEvent(ev events.Event) {
 			m.appendTool(fmt.Sprintf("[delegated to %s]", name))
 		}
 	case events.TypeThinkingDelta:
-		// The status line, and for a muse model a block in the
+		// The status line, and for a stream marked "fold" a block in the
 		// transcript as well. Reasoning is worth knowing about while it
 		// happens and is not worth scrolling past afterwards, which is
-		// why every other model gets only the status line, and why the
-		// muse block folds to one line once the answer starts. See
-		// thinking.go.
+		// why reasoning a profile keeps open gets only the status line,
+		// and why the block folds to one line once the answer starts.
+		// See thinking.go.
 		m.thinking = true
 		// The delta carries the switch, and is always current: it is
 		// broadcast, never replayed. It keeps this client's copy right

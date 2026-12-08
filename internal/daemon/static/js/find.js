@@ -278,7 +278,7 @@ function land() {
   // exactly what a find is for. Landing on one opens what it is inside,
   // or the view would scroll to a match nothing on screen shows.
   //
-  // A folded part that has a header saying whether it is open (a muse
+  // A folded part that has a header saying whether it is open (a
   // reasoning block) opens through its own reveal, so the header follows.
   for (let p = mark.parentNode; p && p !== transcriptEl; p = p.parentNode) {
     if (!p.hidden) continue;

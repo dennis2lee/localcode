@@ -1002,21 +1002,14 @@
           </div>
           <input type="checkbox" class="setting-switch" role="switch" id="repeat-limit-checkbox">
         </div>
-      </div>
 
-      <!--
-        Muse models only. The note under the heading says which profiles in
-        this config run a muse model, and says it when none do.
-      -->
-      <h4 class="settings-group">Muse models only</h4>
-      <p class="note group-note" id="muse-note"></p>
-      <div class="setting-list">
         <!--
-          The reasoning block. A muse model reasons at length before every
-          answer, often by restating the question first, and drawn the plain
-          way that read as the start of the reply. The note speaks only when
-          show_thinking is hiding reasoning altogether, since this switch
-          then changes nothing on screen.
+          The reasoning block. A reasoning model often starts by restating
+          the question, and drawn the plain way that read as the start of
+          the reply. The note names the profiles whose own "fold_thinking":
+          false keeps them out of it, and says when show_thinking is hiding
+          reasoning altogether, since this switch then changes nothing on
+          screen.
         -->
         <div class="setting-row">
           <div class="setting-text">
@@ -1027,7 +1020,15 @@
           </div>
           <input type="checkbox" class="setting-switch" role="switch" id="fold-thinking-checkbox">
         </div>
+      </div>
 
+      <!--
+        Muse models only. The note under the heading says which profiles in
+        this config run a muse model, and says it when none do.
+      -->
+      <h4 class="settings-group">Muse models only</h4>
+      <p class="note group-note" id="muse-note"></p>
+      <div class="setting-list">
         <!--
           Keep going. The family's habit of stopping mid-task, and the nudge
           that answers it. The group carries the scope: the switch is

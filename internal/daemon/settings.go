@@ -31,7 +31,7 @@ func (d *Daemon) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"keep_going":           d.Loop.KeepGoingEnabled(),
 		"fold_thinking":        d.Loop.FoldThinkingEnabled(),
 		"muse_profiles":        d.Loop.MuseProfiles(),
-		"fold_profiles":        d.Loop.FoldProfiles(),
+		"open_profiles":        d.Loop.OpenProfiles(),
 		"repeat_limit":         d.Loop.RepeatLimit(),
 		"smart_agent":          d.Loop.SmartAgentEnabled(),
 		"browser":              d.Loop.Config.BrowserLive(),
@@ -348,10 +348,10 @@ func (d *Daemon) handleSetKeepGoing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// handleSetFoldThinking turns the muse reasoning block on or off live
-// and, when a config.json path is known, persists it. It does not check
-// whether any profile runs a muse model: GET /api/settings reports
-// muse_profiles, and the panel says it.
+// handleSetFoldThinking turns the reasoning block on or off live and,
+// when a config.json path is known, persists it. It does not check which
+// profiles keep their reasoning open: GET /api/settings reports
+// open_profiles, and the panel says it.
 //
 // It answers in two parts, as orchestrate does, rather than with a 500
 // for a save that failed: the switch was applied either way, and an

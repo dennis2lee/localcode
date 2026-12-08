@@ -16,16 +16,19 @@ import (
 	"localcode/internal/config"
 )
 
-// The muse reasoning block's switch has the same two homes keep_going
-// has: the settings window's checkbox and "/fold-thinking". The checkbox
+// The reasoning block's switch has the same two homes keep_going has:
+// the settings window's checkbox and "/fold-thinking". The checkbox
 // moves it, saves it, and every client hears; GET /api/settings is where
-// a window that just opened reads it, with the profiles it would reach.
-func TestFoldThinkingSwitchSyncsSavesAndNamesTheMuseProfiles(t *testing.T) {
+// a window that just opened reads it, with the profiles that keep their
+// reasoning out of it and the muse ones for the Muse group.
+func TestFoldThinkingSwitchSyncsSavesAndNamesTheProfiles(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer model.Close()
 
 	d := newTestDaemon(t, model.URL)
+	no := false
 	d.Loop.Config.Profiles["glimmer"] = config.Profile{Provider: "local", Model: "meta/muse-glimmer-30b"}
+	d.Loop.Config.Profiles["kept"] = config.Profile{Provider: "local", Model: "qwen3-30b-a3b", FoldThinking: &no}
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(cfgPath, []byte(`{"keep_going": true}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -91,6 +94,9 @@ func TestFoldThinkingSwitchSyncsSavesAndNamesTheMuseProfiles(t *testing.T) {
 	if !reflect.DeepEqual(got["muse_profiles"], []any{"glimmer"}) {
 		t.Errorf("GET /api/settings muse_profiles = %#v, want [glimmer]", got["muse_profiles"])
 	}
+	if !reflect.DeepEqual(got["open_profiles"], []any{"kept"}) {
+		t.Errorf("GET /api/settings open_profiles = %#v, want [kept]", got["open_profiles"])
+	}
 
 	// A malformed body changes nothing.
 	bad, err := http.Post(httpSrv.URL+"/api/settings/fold-thinking", "application/json", strings.NewReader(`{`))
@@ -103,8 +109,8 @@ func TestFoldThinkingSwitchSyncsSavesAndNamesTheMuseProfiles(t *testing.T) {
 	}
 }
 
-// muse_profiles and fold_profiles are lists, never null, so a client can
-// read their length without a guard when no profile runs a muse model.
+// muse_profiles and open_profiles are lists, never null, so a client can
+// read their length without a guard when no profile is on either.
 func TestMuseProfilesIsAnEmptyListWhenNoneRunOne(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer model.Close()
@@ -121,7 +127,7 @@ func TestMuseProfilesIsAnEmptyListWhenNoneRunOne(t *testing.T) {
 	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"muse_profiles", "fold_profiles"} {
+	for _, key := range []string{"muse_profiles", "open_profiles"} {
 		if list, ok := got[key].([]any); !ok || len(list) != 0 {
 			t.Errorf("%s = %#v, want []", key, got[key])
 		}

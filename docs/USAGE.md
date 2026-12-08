@@ -713,7 +713,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `memory_retire_days` | `90` | Days a project or reference note may go unused, alongside 30 conversations, before it moves to the memory archive. `0` turns retirement off. Negative stops startup. See [Auto memory](#auto-memory). |
 | `show_tps` | `true` | The tokens per second reading under the prompt. Daemon-wide. `/config show_tps` lasts this run only; no settings control saves it. |
 | `show_thinking` | `true` | Whether the clients paint the model's reasoning while it arrives. Display only. Daemon-wide. `/thinking` saves it. See [What the transcript shows](#what-the-transcript-shows). |
-| `fold_thinking` | `true` | A Muse model's reasoning drawn as a block labelled Thinking with its running time, folded when the answer starts, and logged so a reload draws it again. Model IDs containing `muse`, and profiles that set their own `fold_thinking` (see [Profile fields](#profile-fields)). Daemon-wide. `/fold-thinking`, Behavior tab (**Reasoning**). |
+| `fold_thinking` | `true` | Every model's reasoning drawn as a block labelled Thinking with its running time, folded when the answer starts, and logged so a reload draws it again. A profile that sets its own `fold_thinking` to `false` keeps its reasoning open (see [Profile fields](#profile-fields)). Daemon-wide. `/fold-thinking`, Behavior tab (**Reasoning**). |
 | `show_timestamps` | `false` | A time beside each turn boundary in the Web UI and the desktop window. The TUI shows none. Daemon-wide. `/timestamps` saves it. |
 | `mouse` | `false` | The TUI takes the mouse for a clickable scrollbar beside the transcript. Read from the config on the machine running the TUI, never from the daemon. See [Screen controls](#screen-controls). |
 | `trace_max_age_days` | `30` | Days a day of the Smart Agent turn log is kept. `0` or below means 30, not "keep forever". See [The turn log](#the-turn-log). |
@@ -731,7 +731,7 @@ One row per top-level key. Defaults apply when the key is absent.
 
 * `shell` unset on Windows: `sh` on PATH, else `Git\bin\bash.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%` or `%LocalAppData%\Programs`, else `%ComSpec%` (cmd.exe), which is not POSIX.
 * `shell` set: POSIX when the program's name is `sh`, `bash`, `dash`, `ash`, `ksh`, `mksh`, `zsh` or `busybox` (any case, `.exe` ignored, either path separator). It runs with `-c`, or `/c` for `cmd` and `command`. A blank value stops startup.
-* `show_thinking`: the Web UI and the desktop window paint every model's reasoning. The TUI paints only a folding reasoning block (see `fold_thinking`) and otherwise shows a `thinking` state on the busy line. Off hides reasoning and deletes nothing: folding blocks are logged while `fold_thinking` is on, whatever this says, and other reasoning is never logged. `show_thinking` off hides the `fold_thinking` block too.
+* `show_thinking`: the Web UI and the desktop window paint every model's reasoning. The TUI paints only a folding reasoning block (see `fold_thinking`) and otherwise shows a `thinking` state on the busy line. Off hides reasoning and deletes nothing: folding blocks are logged while `fold_thinking` is on, whatever this says, and reasoning kept open is never logged. `show_thinking` off hides the `fold_thinking` block too.
 * `show_tps`, `show_thinking`, `fold_thinking` and `show_timestamps` are daemon-wide: every client on the daemon shows the same.
 
 </details>
@@ -748,7 +748,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `top_k` | not sent | Sample only from the top K candidates. `0` is no limit on vLLM; negative stops startup. Native on Anthropic, in `additionalModelRequestFields` on Bedrock, a vLLM extension on OpenAI-compatible servers. Dropped while a Claude model reasons on Anthropic or Bedrock; sent as set to an OpenAI-compatible server. See [Sampling](#sampling-temperature-top_p-top_k). |
 | `effort` | not sent | How hard the model is asked to think: `off`, `low`, `medium`, `high`, `xhigh`. Any other value stops startup. See [Effort](#effort). |
 | `vision` | the model is asked | Whether the model is sent images: pasted ones, the ones already in the conversation, and `view_image`'s, offered only when this is true. Unset: an id containing `claude` is sent images; any other model is shown a test image once and decides by its answer. `true` or `false` overrules the test. A model not sent images gets a note where each image was. See [Which models are sent images](#which-models-are-sent-images). |
-| `fold_thinking` | the family rule | Whether this profile's reasoning is drawn as the folding block of the top-level `fold_thinking`. Unset: an id containing `muse` folds, and any other does not. `true` folds a model the id does not name, such as one behind a gateway alias. `false` keeps a Muse model's reasoning open. The top-level `fold_thinking` off folds nothing. A block that folds is logged, so a reload draws it again. See [What the transcript shows](#what-the-transcript-shows). |
+| `fold_thinking` | `true` | Whether this profile's reasoning is drawn as the folding block of the top-level `fold_thinking`. Unset or `true`: it folds, whatever the model. `false` keeps it open, drawn as it arrives. The top-level `fold_thinking` off folds nothing. A block that folds is logged, so a reload draws it again. See [What the transcript shows](#what-the-transcript-shows). |
 | `keep_going` | `0` (Muse: 3 carry-ons) | Maximum automatic carry-ons per turn for Muse models. `-1` disables it for this profile. Maximum 10. Outside `-1` to `10` stops startup. Ignored for other model families. Different from the daemon-wide top-level `keep_going`. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
 | `fallback` | none | Other profile names to try, in order, when a request fails for a reason another model could survive. Read only with [Smart Agent](#smart-agent) on. A name that is not a profile, or the profile itself, stops startup. See [Fallback chains](#fallback-chains-when-a-model-will-not-answer). |
 | `context_window` | discovered | Total input and output limit. Discovery: `GET /v1/models` or llama.cpp `/props`, then the model id, then 128k. A set value overrides discovery. Do not exceed the model's real limit. |
@@ -892,8 +892,8 @@ See [MODELS.md](MODELS.md#local-llms-over-an-openai-compatible-endpoint) for mor
 | A `<think>` block anywhere else, or a second block after the first | Content: shown and kept as content |
 | Both a field and a block at the start | The field's copy is shown; the block is dropped |
 
-* Reasoning split off this way is never sent back to the model, not logged, and left out of compaction summaries. A reload removes it, except folded blocks (a Muse model's, or a profile's that sets `fold_thinking`), which are logged and drawn again.
-* The TUI shows `thinking`. The Web UI shows the reasoning above the answer. A Muse model's reasoning is a labelled block in both clients that folds when the answer starts (`fold_thinking`). A profile's own `fold_thinking` folds another model's the same way.
+* Reasoning split off this way is never sent back to the model and left out of compaction summaries. It is logged, and drawn again after a reload, as a folded block while `fold_thinking` folds it. Reasoning kept open is not logged, and a reload removes it.
+* Both clients draw the reasoning as a labelled block above the answer that folds when the answer starts (`fold_thinking`). A profile that sets `"fold_thinking": false` gets the open drawing: the reasoning above the answer in the Web UI, `thinking` on the TUI's busy line.
 
 #### Agent fields
 
@@ -2004,7 +2004,7 @@ Every command, in one place. Type names in lower case: most also match in other 
 | [`/connect-app`](#apps-on-this-computer) | `[filter]` | Opens the window picker, filtered. The same as `/apps connect`. | TUI, Web UI | n/a |
 | [`/keep-going`](#a-model-that-stops-mid-task) | `[on\|off]` | Carry-on nudge for muse models | All | config.json |
 | [`/thinking`](#what-the-transcript-shows) | `[on\|off]` | Whether clients draw the model's reasoning | All | config.json |
-| [`/fold-thinking`](#what-the-transcript-shows) | `[on\|off]` | A muse model's reasoning as a block that folds | All | config.json |
+| [`/fold-thinking`](#what-the-transcript-shows) | `[on\|off]` | A model's reasoning as a block that folds | All | config.json |
 | [`/timestamps`](#what-the-transcript-shows) | `[on\|off]` | A time beside each turn boundary in the Web UI | All | config.json |
 | [`/repeat-limit`](#a-model-that-repeats-itself) | `[on\|off\|<steps>\|default]` | Ends a turn after that many steps that only repeat tool calls | All | config.json |
 | [`/auto-compact`](#context-window-management) | `[on\|off\|<percent>]` | Automatic compaction, and its threshold | All | config.json |
@@ -2665,7 +2665,7 @@ Writes this conversation to a Markdown file and reports the path and line count.
 * A new file is written `0600`, like the session logs. An existing file is overwritten and keeps its own mode.
 * Rendered from the conversation's log, so both clients produce the same file and an archived conversation exports too.
 * An undone turn is not in the file.
-* Tool output over 4000 bytes is cut, and the file says where. A muse reasoning block is a folded `<details>` section.
+* Tool output over 4000 bytes is cut, and the file says where. A folded reasoning block is a folded `<details>` section.
 * Written to a file rather than printed, so the next request does not carry a copy of the conversation.
 
 ### `/mcps`
@@ -2773,7 +2773,7 @@ On/off commands, answered by the daemon, so the TUI and the Web UI share them. N
 | `/orchestrate` | `orchestrate` | off | The specialist roster, `Task`, `TaskBackground`, `TaskCollect`, the delegation policy and `Orchestrate`. The reply names the agents it can delegate to, or says there are none. See [Orchestration](#orchestration). |
 | `/auto-delegate` | `auto_delegate` (`enabled`) | off | Sends matching prompts to a cheaper agent. The reply names the target, or says no `auto_delegate` block is configured. See [Auto delegation](#auto-delegation). |
 | `/keep-going` | `keep_going` | on | Carry-on nudge for models whose ID contains `muse`. The reply says what it means for this conversation's model. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
-| `/fold-thinking` | `fold_thinking` | on | A muse model's reasoning, and a profile's that sets `fold_thinking`, as a labelled block that folds. See [What the transcript shows](#what-the-transcript-shows). |
+| `/fold-thinking` | `fold_thinking` | on | Every model's reasoning, except a profile's that sets `"fold_thinking": false`, as a labelled block that folds. See [What the transcript shows](#what-the-transcript-shows). |
 | `/thinking` | `show_thinking` | on | Whether clients draw the model's reasoning |
 | `/timestamps` | `show_timestamps` | off | A time beside each turn boundary in the Web UI |
 | `/repeat-limit` | `repeat_limit` | off | Steps in a row that only repeat earlier tool calls before a turn ends. `on` is 3; `<steps>` is 1 to 50; `off` or `0` never ends one; `default` is off. Bare, it reports the value. See [A model that repeats itself](#a-model-that-repeats-itself). |
@@ -2857,13 +2857,13 @@ Three daemon-wide switches decide how reasoning and time are drawn, saved to con
 | Command | Effect | Default |
 |---|---|---|
 | `/thinking [on\|off]` | Whether clients draw the model's reasoning while it arrives | on |
-| `/fold-thinking [on\|off]` | Whether a muse model's reasoning, and a profile's that sets `fold_thinking`, is a labelled block that folds when the answer starts | on |
+| `/fold-thinking [on\|off]` | Whether a model's reasoning is a labelled block that folds when the answer starts. A profile that sets `"fold_thinking": false` keeps its own open. | on |
 | `/timestamps [on\|off]` | Whether a time is shown beside each turn boundary in the Web UI | off |
 
 | Model | Web UI and desktop window | TUI |
 |---|---|---|
-| Model ID contains `muse`, or the profile sets `"fold_thinking": true`; `/fold-thinking` on | A block headed THINKING with its running time, the text held to six lines while it streams and drawn as markdown (lists, headings, tables, code). Folds to one line, THOUGHT FOR 12s, when the answer starts. Click the line to open it. | A block headed "Thinking · 4s" with the last six lines, as plain text. Folds to "Thought for 12s". **Ctrl+O** opens every folded block, and folds them again. |
-| Every other model, a profile that sets `"fold_thinking": false`, or `/fold-thinking` off | The reasoning in a muted block, open above the answer, as plain text | `thinking` on the busy line, nothing in the transcript |
+| Any model whose profile does not set `"fold_thinking": false`; `/fold-thinking` on | A block headed THINKING with its running time, the text held to six lines while it streams and drawn as markdown (lists, headings, tables, code). Folds to one line, THOUGHT FOR 12s, when the answer starts. Click the line to open it. | A block headed "Thinking · 4s" with the last six lines, as plain text. Folds to "Thought for 12s". **Ctrl+O** opens every folded block, and folds them again. |
+| A profile that sets `"fold_thinking": false`, or `/fold-thinking` off | The reasoning in a muted block, open above the answer, as plain text | `thinking` on the busy line, nothing in the transcript |
 
 * `/thinking off` hides reasoning; it does not change what the model does or what is kept. [`/effort`](#effort) changes how much reasoning there is. Turned back on mid-turn, the rest of the reasoning shows.
 * The TUI shows no times on turn boundaries, so `/timestamps` does not affect it.
@@ -2883,13 +2883,13 @@ Three daemon-wide switches decide how reasoning and time are drawn, saved to con
 <details>
 <summary>Details: when a block folds, what is logged, control characters</summary>
 
-* A muse block folds when its end arrives, the answer's first text arrives, the message ends, a tool starts, the next prompt arrives, or the turn ends, whichever is first.
+* A reasoning block folds when its end arrives, the answer's first text arrives, the message ends, a tool starts, the next prompt arrives, or the turn ends, whichever is first.
 * The time is the daemon's, from the block's first reasoning token to its end. A block folded before its end arrives shows the client's own time since its first token.
 * TUI: **Ctrl+O**'s choice lasts until you switch conversation. A conversation opened in the TUI starts with its blocks folded.
-* A muse reasoning block is written to the log when it ends, whole, with its time, as one `thinking.block` event. A reload, a reconnect or a later visit draws each block folded where it was, and `/export` writes it as a folded `<details>` section.
+* A folding reasoning block is written to the log when it ends, whole, with its time, as one `thinking.block` event. A reload, a reconnect or a later visit draws each block folded where it was, and `/export` writes it as a folded `<details>` section.
 * A block cut off by an error or a stop is kept as far as it got.
 * The model is never sent a logged block. A history rebuilt from the log after a restart leaves it out.
-* Other models' reasoning, and a muse model's with `/fold-thinking` off, is broadcast only: a reload shows the answers without it.
+* Reasoning a profile keeps open, and any with `/fold-thinking` off, is broadcast only: a reload shows the answers without it.
 * A replaced file's old text is recorded beside the result for the diff. It goes to the clients and the log, never to the model.
 * The TUI draws a diff row's control characters as escapes (`\x1b`, `\u202e`), as a permission prompt does. A carriage return ending a line (a CRLF file) is not drawn.
 
@@ -2981,7 +2981,7 @@ A conversation's log is the whole conversation, readable only by your account, k
 | Held | Detail |
 |---|---|
 | Every prompt, reply and tool result | As sent and received |
-| A muse model's reasoning blocks, and those of a profile that sets `"fold_thinking": true` | While `fold_thinking` is on |
+| Every model's reasoning blocks, except a profile's that sets `"fold_thinking": false` | While `fold_thinking` is on |
 | A replaced file's old text | For the clients' diff, when it was text of at most 64 KiB. Never sent to the model. |
 | A compaction summary | In full, so a restart can rebuild the model's history from it: a condensed copy of everything above it in one event |
 
@@ -3679,7 +3679,7 @@ Each switch is one row: its name, one line saying what it reaches, and the switc
 |---|---|---|---|
 | Every model | **Smart Agent** (`smart_agent`) | off | A set order of work, plan and ask tools, model fallback, prompt caching and a turn log. The note gives the turn log's place while on. See [Smart Agent](#smart-agent). |
 | Every model | **Repeated tool calls** (`repeat_limit`) | off | Ends a turn after the number of steps given (1 to 50) that only repeat earlier tool calls. Ticking it with no number uses 3. |
-| Muse models only | **Reasoning** (`fold_thinking`) | on | Labels the reasoning with its running time and folds it when the answer starts. While `show_thinking` is off, a note says reasoning is not drawn at all. See [What the transcript shows](#what-the-transcript-shows). |
+| Every model | **Reasoning** (`fold_thinking`) | on | Labels the reasoning with its running time and folds it when the answer starts. A note names the profiles that set `"fold_thinking": false`. While `show_thinking` is off, the note says reasoning is not drawn at all. See [What the transcript shows](#what-the-transcript-shows). |
 | Muse models only | **Keep going** (`keep_going`) | on | Tells a model that stops mid-task to carry on. See [A model that stops mid-task](#a-model-that-stops-mid-task). |
 
 The Muse group applies to models whose id contains `muse`. A note under its heading names the profiles in this config that run one, or says that none do.
@@ -4893,7 +4893,7 @@ Only the levels a model tells apart are offered. Any other level is refused, fro
 * Unset and `off` send no reasoning fields.
 * A budget is cut to `max_tokens` less 1,024 tokens kept for the answer. Below 1,024 tokens, no budget is sent.
 * Temperature, `top_p` and `top_k` are left out while the model reasons on Anthropic and Bedrock, which fix them.
-* Reasoning shows as a separate muted block in the Web UI; the TUI status reads `thinking`. A Muse model's reasoning is a labelled block in both clients that folds when the answer starts: see [What the transcript shows](#what-the-transcript-shows). Reasoning text is not written to the session log or replayed after reload, except a Muse model's folded blocks.
+* Reasoning is a labelled block in both clients that folds when the answer starts: see [What the transcript shows](#what-the-transcript-shows). Folded blocks are written to the session log and drawn again after a reload. A profile that sets `"fold_thinking": false` gets a muted open block in the Web UI and `thinking` on the TUI's busy line, and its reasoning is not logged.
 
 <details>
 <summary>Details: per-model storage, clearing, the API</summary>

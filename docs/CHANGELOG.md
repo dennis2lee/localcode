@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.196.0
+
+Every model's reasoning folds by default, not only a Muse model's.
+
+**Changed**
+
+* `fold_thinking` on a profile defaults to `true`: every model's reasoning is drawn as the labelled block that folds when the answer starts, and logged so a reload draws it again. `false` keeps a profile's reasoning open, for any model. The rule by model name (`muse`) no longer decides it
+* Settings window: the Reasoning switch moves from the "Muse models only" group to "Every model". Its note names the profiles that set `"fold_thinking": false`
+* `GET /api/settings`: `open_profiles` (the profiles whose own `fold_thinking` is `false`) replaces `fold_profiles`
+
 ## v0.195.0
 
 A profile folds its model's reasoning whatever the model is called, and an opened block shows the reasoning formatted.

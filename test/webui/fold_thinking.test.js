@@ -317,29 +317,32 @@ test('switching conversations drops the block that was streaming', async () => {
   assert.equal(bodyText(blocks[0]), 'new', 'the new block wrote into the old one');
 });
 
-// The Muse group, on the Behavior tab.
+// The Behavior tab: the reasoning switch reaches every model, keep going
+// muse models only.
 
-test('the Muse group holds the reasoning switch and keep going', async () => {
+test('the reasoning switch is with every model\'s, and keep going alone in the Muse group', async () => {
   const app = await load();
   app.el('settings-btn').click();
   await app.settle();
   app.el('settings-tab-behavior').click();
   assert.equal(app.el('settings-panel-behavior').hidden, false);
   // Located in the shipped markup, the way settings_tabs.test.js locates
-  // every control: inside the Behavior panel's section, under the group
-  // heading that says they reach muse models only, and nowhere else.
+  // every control: inside the Behavior panel's section, keep going under
+  // the group heading that says it reaches muse models only, and the
+  // reasoning switch above that heading with the others every model
+  // gets.
   const html = fs.readFileSync(path.join(__dirname, '..', '..', 'internal', 'daemon', 'static', 'index.html'), 'utf8');
   const start = html.indexOf('<section role="tabpanel" id="settings-panel-behavior"');
   const end = html.indexOf('</section>', start);
   assert.ok(start >= 0 && end > start, 'index.html has no Behavior panel');
   const group = html.indexOf('<h4 class="settings-group">Muse models only</h4>', start);
   assert.ok(group > start && group < end, 'the Behavior tab has no Muse models only group');
-  for (const id of ['muse-note', 'fold-thinking-checkbox', 'keep-going-checkbox']) {
+  for (const id of ['muse-note', 'keep-going-checkbox']) {
     const at = html.indexOf(`id="${id}"`);
     assert.ok(at > group && at < end, `${id} is not in the Muse group`);
   }
   // And the switches every model gets are not under that heading.
-  for (const id of ['smart-agent-checkbox', 'repeat-limit-checkbox']) {
+  for (const id of ['smart-agent-checkbox', 'repeat-limit-checkbox', 'fold-thinking-checkbox']) {
     const at = html.indexOf(`id="${id}"`);
     assert.ok(at > start && at < group, `${id} is under the Muse heading`);
   }
@@ -451,23 +454,21 @@ test('a fold block draws its reasoning as markdown, live and from the log', asyn
   assert.equal((kept.querySelector('.body').innerHTML.match(/<li>/g) || []).length, 2);
 });
 
-// A profile's own "fold_thinking" moves it across the Muse group's line,
-// and the Reasoning switch's note names it: one on another model that
-// folds, a muse one that does not. A daemon that does not report
-// fold_profiles gets no such note.
-test('the reasoning note names the profiles their own fold_thinking moves', async () => {
+// A profile's own "fold_thinking": false keeps its reasoning open, and
+// the Reasoning switch's note names it, muse or not. A daemon that does
+// not report open_profiles gets no such note.
+test('the reasoning note names the profiles that keep their reasoning open', async () => {
   let app = await load({ routes: { 'GET /api/settings': {
-    muse_profiles: ['glimmer', 'spark'], fold_profiles: ['gateway', 'glimmer'], fold_thinking: true,
+    muse_profiles: ['glimmer', 'spark'], open_profiles: ['plain', 'spark'], fold_thinking: true,
   } } });
   await app.settle();
   app.el('settings-btn').click();
   await app.settle();
   assert.equal(app.el('fold-thinking-note').textContent,
-    'Also folds gateway, by "fold_thinking": true in the profile. ' +
-    'Does not fold spark, by "fold_thinking": false in the profile.');
+    'Does not fold plain, spark, by "fold_thinking": false in the profile.');
 
   app = await load({ routes: { 'GET /api/settings': {
-    muse_profiles: ['glimmer'], fold_profiles: ['glimmer'], fold_thinking: true,
+    muse_profiles: ['glimmer'], open_profiles: [], fold_thinking: true,
   } } });
   await app.settle();
   app.el('settings-btn').click();

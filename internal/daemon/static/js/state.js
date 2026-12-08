@@ -127,9 +127,9 @@ export const app = {
   // conversation starts with; see sessionPermissions for the open one.
   skipPermissions: false,
   keepGoing: true,       // the carry-on nudge for muse models
-  foldThinking: true,    // a muse model's reasoning drawn as a labelled block that folds
+  foldThinking: true,    // a model's reasoning drawn as a labelled block that folds
   museProfiles: [],      // the profiles in this config that run a muse model
-  foldProfiles: null,    // the profiles whose reasoning fold_thinking folds; null from a daemon that does not say
+  openProfiles: null,    // the profiles whose own fold_thinking false keeps reasoning open; null from a daemon that does not say
   repeatLimit: 0,        // nothing-new steps that end a turn; 0 (the default) is off
   zoom: 1,               // the page's own ctrl+wheel zoom, restored across reloads
   autoCompactPercent: 50,

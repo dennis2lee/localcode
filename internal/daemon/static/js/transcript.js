@@ -851,15 +851,14 @@ export function appendReview(d) {
 // page watched arrive. A fold block is the exception: the daemon logs it
 // whole when it ends (thinking.block), so a reload draws it again.
 //
-// Two drawings. The plain one is the text in a muted block, and is what
-// every model gets. A muse model's stream arrives marked "fold" (the
-// daemon's fold_thinking switch, applied to that family only), and gets
-// a block of its own instead: a header saying Thinking with its running
-// time, the text under it held to a few lines while it streams, and the
-// whole folded to the header once the answer starts. Muse reasons at
-// length before every answer, often by restating the question, and the
-// plain block of that sitting open above the reply read as its first
-// half.
+// Two drawings. The plain one is the text in a muted block. A stream
+// marked "fold" (the daemon's fold_thinking switch, which reaches every
+// model unless its profile sets fold_thinking false) gets a block of its
+// own instead: a header saying Thinking with its running time, the text
+// under it held to a few lines while it streams, and the whole folded to
+// the header once the answer starts. A reasoning model often starts by
+// restating the question, and the plain block of that sitting open above
+// the reply read as its first half.
 let thinkingEl = null;
 let thinkingBuffer = '';
 // The fold block streaming now, or null: { wrap, head, marker, label,

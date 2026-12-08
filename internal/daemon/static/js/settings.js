@@ -123,20 +123,21 @@ export function refreshSettingsIfOpen() {
 //
 // Its note answers the question somebody on another model reads it with:
 // whether any of it is theirs. The daemon reports which profiles run a
-// muse model, by the same rule the switches are applied with.
+// muse model, by the same rule the switch is applied with.
 function renderMuseNote() {
   const names = app.museProfiles || [];
   museNoteEl.textContent = names.length
-    ? `These switches apply only to models whose id contains "muse". Profiles on one: ${names.join(', ')}.`
-    : 'These switches apply only to models whose id contains "muse", and no profile in this config runs one, so they change nothing until one does.';
+    ? `This switch applies only to models whose id contains "muse". Profiles on one: ${names.join(', ')}.`
+    : 'This switch applies only to models whose id contains "muse", and no profile in this config runs one, so it changes nothing until one does.';
 }
 
 // The reasoning block.
 //
-// The note speaks only when show_thinking is hiding reasoning
-// altogether: the box can be on and still change nothing on screen, and
-// that should be read here rather than worked out from an absence.
-// Otherwise the switch says it all, and the note is empty.
+// The note speaks when show_thinking is hiding reasoning altogether: the
+// box can be on and still change nothing on screen, and that should be
+// read here rather than worked out from an absence. Otherwise it names
+// the profiles the switch does not reach, and is empty when there are
+// none.
 //
 // The warning line is keep going's (underSwitch): a save the daemon
 // applied and could not write stays told through the redraw its own
@@ -148,24 +149,17 @@ function renderFoldThinking(outcome, refused) {
   foldThinkingWarnEl.textContent = warning;
   foldThinkingWarnEl.hidden = !warning;
   foldThinkingNoteEl.textContent = app.showThinking
-    ? foldProfilesNote()
+    ? openProfilesNote()
     : 'Reasoning is not drawn at all while show_thinking is off. /thinking on draws it again.';
 }
 
-// foldProfilesNote names the profiles whose own "fold_thinking" moves
-// them across the group's line: one on another model that folds, and a
-// muse one that does not. Empty when none does, and from a daemon that
-// does not report fold_profiles.
-function foldProfilesNote() {
-  const folds = app.foldProfiles;
-  if (!Array.isArray(folds)) return '';
-  const muse = app.museProfiles || [];
-  const also = folds.filter((name) => !muse.includes(name));
-  const not = muse.filter((name) => !folds.includes(name));
-  const parts = [];
-  if (also.length) parts.push(`Also folds ${also.join(', ')}, by "fold_thinking": true in the profile.`);
-  if (not.length) parts.push(`Does not fold ${not.join(', ')}, by "fold_thinking": false in the profile.`);
-  return parts.join(' ');
+// openProfilesNote names the profiles whose own "fold_thinking": false
+// keeps their reasoning open. Empty when none does, and from a daemon
+// that does not report open_profiles.
+function openProfilesNote() {
+  const open = app.openProfiles;
+  if (!Array.isArray(open) || !open.length) return '';
+  return `Does not fold ${open.join(', ')}, by "fold_thinking": false in the profile.`;
 }
 
 export function refreshFoldThinkingIfOpen() {

@@ -54,7 +54,7 @@ const (
 	entryLocal                     // a client-only reply (/help, /version, a queued-prompt notice, ...)
 	entryPending                   // a prompt drawn on Enter, until the daemon confirms it
 	entrySent                      // a message handed to a turn already running
-	entryThinking                  // a muse model's reasoning, folded once the answer starts; see thinking.go
+	entryThinking                  // a model's reasoning, folded once the answer starts; see thinking.go
 )
 
 // transcriptEntry is one unit of transcript content. Plain data — no

@@ -117,8 +117,8 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
       ['Translate', []],
     ],
     'settings-panel-behavior': [
-      ['Every model', ['smart-agent-checkbox', 'repeat-limit-checkbox']],
-      ['Muse models only', ['fold-thinking-checkbox', 'keep-going-checkbox']],
+      ['Every model', ['smart-agent-checkbox', 'repeat-limit-checkbox', 'fold-thinking-checkbox']],
+      ['Muse models only', ['keep-going-checkbox']],
     ],
   };
   for (const [panelId, groups] of Object.entries(want)) {
@@ -141,7 +141,7 @@ test('the rows of a group sit in one box, under the group\'s heading, in the tab
   }
   // The rows of one group share one box.
   for (const [a, b] of [['browser-checkbox', 'ssh-checkbox'], ['browser-checkbox', 'browser-restore-checkbox'], ['ssh-checkbox', 'ssh-restore-checkbox'], ['ssh-checkbox', 'powershell-checkbox'], ['rdp-checkbox', 'apps-checkbox'], ['orchestrate-checkbox', 'model-invocable-checkbox'],
-    ['smart-agent-checkbox', 'repeat-limit-checkbox'], ['fold-thinking-checkbox', 'keep-going-checkbox']]) {
+    ['smart-agent-checkbox', 'repeat-limit-checkbox'], ['smart-agent-checkbox', 'fold-thinking-checkbox']]) {
     const listOf = (id) => byId(els, id).ancestors.find((x) => x.classes.includes('setting-list'));
     assert.equal(listOf(a), listOf(b), `${a} and ${b} are in one group and two boxes`);
   }

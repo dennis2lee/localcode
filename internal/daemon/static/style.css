@@ -611,7 +611,7 @@ mark.find-hit.current {
   border-left: 1px solid var(--border);
   padding-left: 10px;
 }
-/* A muse model's reasoning, as a block of its own (see appendThinking in
+/* A model's reasoning, as a block of its own (see appendThinking in
    js/transcript.js). The plain block above is one hairline down the left
    of muted text, and for a model that reasons at length before every
    answer that was too little: the reasoning read as the first half of the

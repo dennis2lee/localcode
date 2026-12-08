@@ -160,16 +160,16 @@ A session object in answers is `{"id", "agent", "title", "workspace",
 `GET /api/settings` answers the whole snapshot, so a client applies
 state instead of merging events: `auto_compact_enabled`,
 `auto_compact_percent`, `keep_going`, `fold_thinking`, `muse_profiles`,
-`fold_profiles`, `repeat_limit`, `smart_agent`, `browser`, `browser_available`,
+`open_profiles`, `repeat_limit`, `smart_agent`, `browser`, `browser_available`,
 `browser_import`, `ssh`, `ssh_available`, `orchestrate`, `model_invocable`,
 `model_commands`, `orchestrate_roster`, `show_tps`, `show_thinking`,
 `show_timestamps`, `auto_delegate`, `auto_delegate_agent`,
 `auto_delegate_match`, `skip_permissions`, `permission_rules`,
 `can_edit_permissions`, `translate_agent`, `translate_target`. `muse_profiles` lists the profiles whose model ID
-contains `muse`, sorted, and is `[]` when none does. `fold_profiles`
-lists, sorted, the profiles whose reasoning `fold_thinking` folds: the
-profile's own `fold_thinking` when it sets one, and otherwise a model ID
-that contains `muse`. It is `[]` when none does. `browser_available`
+contains `muse`, sorted, and is `[]` when none does. `open_profiles`
+lists, sorted, the profiles whose own `fold_thinking` is `false`, which
+keeps their reasoning open; every other profile's reasoning folds while
+`fold_thinking` is on. It is `[]` when none does. `browser_available`
 is whether a Chrome or Edge was found to run. `ssh_available` is whether
 the daemon has an SSH manager. `browser_import` is
 `{"from", "profile", "skipped"}` for the last copy of the person's
@@ -624,7 +624,7 @@ log events carry `seq`; transient broadcast events (`task.progress`,
 | `task.spawned`, `task.status` | the panel rows; a `deleted` status removes one |
 | `task.progress` | `{"task_id", "doing"}`; transient, mirrored into the parent |
 | `agent.switched` | `{"agent"}` |
-| `thinking.delta` | `{"text", "fold", "show_thinking"}` while reasoning streams; transient, never logged. `fold` is true when the block is drawn labelled and folded once the answer starts: `fold_thinking` is on and the model ID contains `muse`. `show_thinking` is the switch's current value; a delta is never replayed, so it is always current |
+| `thinking.delta` | `{"text", "fold", "show_thinking"}` while reasoning streams; transient, never logged. `fold` is true when the block is drawn labelled and folded once the answer starts: `fold_thinking` is on and the stream's profile does not set its own `fold_thinking` to `false`. `show_thinking` is the switch's current value; a delta is never replayed, so it is always current |
 | `thinking.end` | `{"fold", "elapsed_ms"?}` when a reasoning block ends; transient. `elapsed_ms` is the time from the block's first delta to its end. For a fold block it follows `thinking.block`, which has already folded it |
 | `thinking.block` | `{"text", "elapsed_ms"}`; logged. A fold block as the record keeps it: the whole reasoning and its time, written when the block ends, or when the stream stops with it open. A client folds the live block on it and takes its text as authoritative; with no live block (a replay) it draws the block folded. Only fold blocks are logged. Never rebuilt into the history the model is sent |
 | `error` | `{"error", "recovered"?, "history_replaced"?, "fallback"?}` a turn failure; distinct from `turn.cancelled`, which is a person stopping it on purpose. `recovered: true` is a notice from a turn that carries on. `fallback` names the model the turn moved to, on the notice that reports the switch. `history_replaced: true` marks the trim that dropped the oldest messages to fit the window: the context usage count went with them, as after a compaction. Also sent daemon-wide, with no `seq`, for update notices: a failed handoff, an MSI install staged from a terminal, or a failed MSI install |

@@ -8,22 +8,23 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// The muse reasoning block, the terminal's half.
+// The reasoning block, the terminal's half.
 //
 // The TUI used to draw no reasoning at all: "thinking" on the busy line,
-// then the answer. For a muse model that meant a long silence and no way
-// to tell afterwards that the reply had been preceded by anything. The
-// daemon now marks a muse stream's reasoning with "fold" (see
-// foldsThinking in internal/agent), and for those the transcript gets a
-// block of its own: while it streams, a header with its running time and
-// the last few lines of the reasoning; once the answer starts, one line
-// saying how long it took. Ctrl+O opens every folded block and folds
-// them again.
+// then the answer. For a model that reasons at length that meant a long
+// silence and no way to tell afterwards that the reply had been preceded
+// by anything. The daemon marks a stream's reasoning with "fold" (see
+// foldsThinking in internal/agent), every model's unless its profile
+// keeps it open, and for those the transcript gets a block of its own:
+// while it streams, a header with its running time and the last few
+// lines of the reasoning; once the answer starts, one line saying how
+// long it took. Ctrl+O opens every folded block and folds them again.
 //
-// Other models keep what they had, the busy line's word and nothing in
-// the transcript. The deltas are never replayed, but the daemon logs a
-// fold block whole when it ends (thinking.block), so a replay draws each
-// block folded again: see settleThinkingBlock.
+// Reasoning a profile keeps open, or any with the daemon-wide switch
+// off, gets what the TUI always gave it: the busy line's word and
+// nothing in the transcript. The deltas are never replayed, but the
+// daemon logs a fold block whole when it ends (thinking.block), so a
+// replay draws each block folded again: see settleThinkingBlock.
 
 // thinkingTailLines is how much of a live block is on screen: enough to
 // see that it moves and roughly what about, few enough that the answer
