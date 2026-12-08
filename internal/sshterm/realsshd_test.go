@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -129,6 +130,33 @@ func mustPort(s string) int {
 	return p
 }
 
+// bashSetpgid is a line the system's bash on macOS (3.2) prints now and
+// then when the machine is busy: a child it forked for a command could
+// not put itself in its own process group, as job control asks. The
+// command runs all the same. Seen once in three runs of the full gate, on
+// "(exit 7); echo $?", whose output was this line and then 7. It is the
+// shell's own line, not the terminal's, so it is left out of what these
+// tests compare.
+var bashSetpgid = regexp.MustCompile(`^bash: child setpgid \(\d+ to \d+\): Operation not permitted\r?$`)
+
+// shellRun is run for a real shell: what it answers, without bashSetpgid.
+func shellRun(t *testing.T, term *Terminal, cmd string) RunResult {
+	t.Helper()
+	res := run(t, term, cmd)
+	lines := strings.Split(res.Output, "\n")
+	kept := make([]string, 0, len(lines))
+	for _, l := range lines {
+		if !bashSetpgid.MatchString(l) {
+			kept = append(kept, l)
+		}
+	}
+	if len(kept) != len(lines) {
+		t.Logf("%q: left out bash's process group line from %q", cmd, res.Output)
+		res.Output = strings.Join(kept, "\n")
+	}
+	return res
+}
+
 func TestRealShells(t *testing.T) {
 	// The system's bash (3.2 on macOS, with no PS0), zsh, and a newer bash
 	// where there is one (PS0, and PROMPT_COMMAND that can be an array).
@@ -158,32 +186,32 @@ func TestRealShells(t *testing.T) {
 			}
 			settled(t, term)
 
-			if res := run(t, term, "echo hello"); res.Output != "hello" || res.Status != "0" {
+			if res := shellRun(t, term, "echo hello"); res.Output != "hello" || res.Status != "0" {
 				t.Fatalf("echo: %+v", res)
 			}
-			if res := run(t, term, "false"); res.Status != "1" {
+			if res := shellRun(t, term, "false"); res.Status != "1" {
 				t.Fatalf("false: %+v", res)
 			}
 			// The shell keeps its state between runs.
-			run(t, term, "cd /tmp && export LC_TEST_VAR=kept")
-			if res := run(t, term, `echo "$PWD $LC_TEST_VAR"`); !strings.HasSuffix(res.Output, "tmp kept") {
+			shellRun(t, term, "cd /tmp && export LC_TEST_VAR=kept")
+			if res := shellRun(t, term, `echo "$PWD $LC_TEST_VAR"`); !strings.HasSuffix(res.Output, "tmp kept") {
 				t.Fatalf("state: %+v", res)
 			}
 			// $? reaches a prompt command that reads it, after ours.
-			if res := run(t, term, "(exit 7); echo $?"); res.Output != "7" || res.Status != "0" {
+			if res := shellRun(t, term, "(exit 7); echo $?"); res.Output != "7" || res.Status != "0" {
 				t.Fatalf("status kept: %+v", res)
 			}
-			if res := run(t, term, "seq 1 300 | tail -2"); res.Output != "299\n300" {
+			if res := shellRun(t, term, "seq 1 300 | tail -2"); res.Output != "299\n300" {
 				t.Fatalf("pipe: %+v", res)
 			}
 			// Output that prints a mark without the nonce is not the end.
-			res := run(t, term, `printf '\033]133;D;0\007fake\n'; sleep 1; echo real`)
+			res := shellRun(t, term, `printf '\033]133;D;0\007fake\n'; sleep 1; echo real`)
 			if !strings.Contains(res.Output, "real") {
 				t.Fatalf("forged: %+v", res)
 			}
 			// Back to back, quickly.
 			for i := 0; i < 5; i++ {
-				if res := run(t, term, "echo n"); res.Output != "n" {
+				if res := shellRun(t, term, "echo n"); res.Output != "n" {
 					t.Fatalf("run %d: %q", i, res.Output)
 				}
 			}
@@ -437,7 +465,7 @@ func TestRealShellsReportAndRestoreTheDirectory(t *testing.T) {
 			// Typed as the restore types it, ASCII only: the server does
 			// not take the locale this test was started in, and readline
 			// in the C locale reads Hangul as meta keys.
-			run(t, term, "cd -- "+shellQuote(dir))
+			shellRun(t, term, "cd -- "+shellQuote(dir))
 			if term.Dir() != dir {
 				t.Fatalf("reported %q, want %q", term.Dir(), dir)
 			}
@@ -457,7 +485,7 @@ func TestRealShellsReportAndRestoreTheDirectory(t *testing.T) {
 				t.Fatalf("restore %+v", info)
 			}
 			settled(t, restored[0])
-			if res := run(t, restored[0], "pwd"); res.Output != dir {
+			if res := shellRun(t, restored[0], "pwd"); res.Output != dir {
 				t.Fatalf("pwd %q, want %q", res.Output, dir)
 			}
 		})
