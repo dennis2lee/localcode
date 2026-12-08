@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.194.1
+
+A conversation stopped after the model's reasoning and before its answer goes on working.
+
+**Fixed**
+
+* A stop pressed after "Thought for" and before the answer no longer leaves a conversation that every request refuses. The reply held reasoning alone, which is not sent back on a later turn, and Bedrock refused the message left without content: "The content field in the Message object at messages.1 is empty", on each retry and on `/compact`. That reply is now left out of what the model is sent, as a restart already left it out
+
 ## v0.194.0
 
 The desktop window no longer waits on its daemon before it changes a panel or a group fold.

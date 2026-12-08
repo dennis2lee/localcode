@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -193,4 +194,101 @@ func testLoop(t *testing.T, serverURL string) (*Loop, string) {
 		"local": provider.NewOpenAICompat(serverURL, ""),
 	}, cfg)
 	return loop, sessionID
+}
+
+// thinkThenStopProvider finishes a reasoning block on the first request and
+// then holds the stream open until the turn is cancelled, which is a stop
+// pressed after "Thought for 4s" and before the first word of the answer.
+// Every later request is answered with "ok" and recorded.
+type thinkThenStopProvider struct {
+	mu       sync.Mutex
+	requests []provider.ChatRequest
+}
+
+func (p *thinkThenStopProvider) Chat(ctx context.Context, req provider.ChatRequest) (<-chan provider.StreamEvent, error) {
+	p.mu.Lock()
+	p.requests = append(p.requests, req)
+	first := len(p.requests) == 1
+	p.mu.Unlock()
+
+	ch := make(chan provider.StreamEvent, 4)
+	if first {
+		ch <- provider.StreamEvent{Type: provider.EventThinkingDelta, ThinkingDelta: "The user wants a pull."}
+		ch <- provider.StreamEvent{Type: provider.EventThinkingEnd, ThinkingDelta: "The user wants a pull.", Signature: "sig"}
+		go func() {
+			<-ctx.Done()
+			close(ch)
+		}()
+		return ch, nil
+	}
+	ch <- provider.StreamEvent{Type: provider.EventTextDelta, TextDelta: "ok"}
+	ch <- provider.StreamEvent{Type: provider.EventMessageStop, StopReason: "end_turn"}
+	close(ch)
+	return ch, nil
+}
+
+// A turn stopped after its reasoning and before its answer must not leave
+// the session unable to run another one.
+//
+// The reply holds one reasoning block and nothing else. Anthropic and
+// Bedrock both leave the reasoning of an earlier turn out, and Bedrock then
+// refused every request after the stop, retries and /compact included:
+// "The content field in the Message object at messages.1 is empty".
+func TestTurnStoppedAfterItsReasoningLeavesAUsableSession(t *testing.T) {
+	store, err := session.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	t.Cleanup(store.Close)
+	const sessionID = "s1"
+	if _, err := store.CreateSession(sessionID, "", "general-purpose", true); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	p := &thinkThenStopProvider{}
+	loop := newTestLoop(store, p)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		loop.SendMessage(ctx, sessionID, "general-purpose", "git pull origin develop") // error or not, both are fine
+	}()
+	for {
+		p.mu.Lock()
+		started := len(p.requests) > 0
+		p.mu.Unlock()
+		if started {
+			break
+		}
+		runtime.Gosched()
+	}
+	cancel()
+	<-stopped
+
+	// The live history is what a restart rebuilds from the log, which
+	// makes no message of a reply with nothing but reasoning in it.
+	for i, m := range loop.history(sessionID) {
+		if !carriesContent(m.Content) {
+			t.Errorf("history message %d after the stop holds nothing but reasoning: %+v", i, m)
+		}
+	}
+
+	if err := loop.SendMessage(context.Background(), sessionID, "general-purpose", "git pull origin develop"); err != nil {
+		t.Fatalf("turn after the stop: %v", err)
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.requests) != 2 {
+		t.Fatalf("got %d requests, want 2", len(p.requests))
+	}
+	sent := p.requests[1].Messages
+	var roles []string
+	for i, m := range sent {
+		roles = append(roles, string(m.Role))
+		if len(withoutReasoning([]provider.Message{m})[0].Content) == 0 {
+			t.Errorf("message %d of the request after the stop holds only reasoning, which the API leaves out: %+v", i, m)
+		}
+	}
+	assertAlternating(t, "request after the stop", roles)
 }

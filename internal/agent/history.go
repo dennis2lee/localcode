@@ -22,6 +22,10 @@ import "localcode/internal/provider"
 //     retry appended a second one.
 //   - Cancelling before the first token (Esc during prefill) produced an
 //     assistant message with no content blocks at all.
+//   - Cancelling after the reasoning and before the answer produced an
+//     assistant message holding one reasoning block. The API leaves the
+//     reasoning of an earlier turn out, and Bedrock then refused the
+//     message as empty.
 //   - Compaction replaces history with a single user-role summary, and
 //     the next turn appends the user's prompt right after it — so every
 //     successful compaction was immediately followed by a broken turn.
@@ -33,8 +37,9 @@ func sendableHistory(msgs []provider.Message) []provider.Message {
 	out := make([]provider.Message, 0, len(msgs))
 	for _, m := range msgs {
 		// An empty message carries nothing and is rejected by name by
-		// Anthropic and Bedrock alike.
-		if len(m.Content) == 0 {
+		// Anthropic and Bedrock alike. A message of reasoning alone is
+		// empty once the API leaves that reasoning out.
+		if !carriesContent(m.Content) {
 			continue
 		}
 		if n := len(out); n > 0 && out[n-1].Role == m.Role {
@@ -50,4 +55,19 @@ func sendableHistory(msgs []provider.Message) []provider.Message {
 		out = append(out, m)
 	}
 	return out
+}
+
+// carriesContent reports whether blocks hold anything besides reasoning.
+//
+// Reasoning goes back to the API only inside a tool call still in
+// flight, and that message also holds the call. Anywhere else the
+// adapters and the API leave it out, so a message of reasoning alone
+// arrives with no content.
+func carriesContent(blocks []provider.Block) bool {
+	for _, b := range blocks {
+		if b.Type != provider.BlockThinking {
+			return true
+		}
+	}
+	return false
 }

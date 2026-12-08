@@ -697,6 +697,10 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 		// session's life. sendableHistory would drop it anyway; not
 		// recording it keeps the in-memory history honest, and matches
 		// what rehydrateHistory already reconstructs from the log.
+		// A reply stopped after its reasoning and before its answer is
+		// the same case: the reasoning is not sent back on a later turn,
+		// and the log rebuilds no message from it.
+		//
 		// Calls this reply makes that will not be run, for one of the two
 		// reasons below. Each is answered with a result saying so, the way
 		// a cancelled call is, because every provider refuses a history
@@ -713,7 +717,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 		if len(notRun) > 0 {
 			assistantBlocks = withSendableInputs(assistantBlocks, notRun)
 		}
-		if len(assistantBlocks) > 0 {
+		if carriesContent(assistantBlocks) {
 			l.appendHistory(sessionID, provider.Message{Role: provider.RoleAssistant, Content: assistantBlocks})
 			// A memory note the reply names is a note it used. See
 			// noteMemoryCitations.

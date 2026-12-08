@@ -58,6 +58,22 @@ func TestSendableHistory(t *testing.T) {
 		in:   []provider.Message{user("hi"), {Role: provider.RoleAssistant}, user("again")},
 		want: []provider.Message{user("hi", "again")},
 	}, {
+		// The shape a stop after the reasoning and before the answer
+		// produced. Bedrock refused it as empty.
+		name: "an assistant message of reasoning alone is dropped",
+		in: []provider.Message{user("hi"), {Role: provider.RoleAssistant, Content: []provider.Block{
+			{Type: provider.BlockThinking, Text: "thinking", Signature: "sig"},
+		}}, user("again")},
+		want: []provider.Message{user("hi", "again")},
+	}, {
+		name: "reasoning stays with a message that says something",
+		in: []provider.Message{user("hi"), {Role: provider.RoleAssistant, Content: []provider.Block{
+			{Type: provider.BlockThinking, Text: "thinking", Signature: "sig"}, provider.TextBlock("hello"),
+		}}, user("again")},
+		want: []provider.Message{user("hi"), {Role: provider.RoleAssistant, Content: []provider.Block{
+			{Type: provider.BlockThinking, Text: "thinking", Signature: "sig"}, provider.TextBlock("hello"),
+		}}, user("again")},
+	}, {
 		name: "three in a row all merge",
 		in:   []provider.Message{user("a"), user("b"), user("c")},
 		want: []provider.Message{user("a", "b", "c")},
@@ -130,11 +146,13 @@ func TestSendableHistoryAlwaysAlternatesAndIsNonEmpty(t *testing.T) {
 	messy := []provider.Message{
 		user("a"), user("b"), {Role: provider.RoleAssistant}, assistant("c"),
 		assistant("d"), user("e"), {Role: provider.RoleUser}, user("f"),
+		{Role: provider.RoleAssistant, Content: []provider.Block{{Type: provider.BlockThinking, Signature: "sig"}}},
+		user("g"),
 	}
 	out := sendableHistory(messy)
 	for i, m := range out {
-		if len(m.Content) == 0 {
-			t.Errorf("message %d is empty", i)
+		if !carriesContent(m.Content) {
+			t.Errorf("message %d is empty, or reasoning alone", i)
 		}
 		if i > 0 && out[i-1].Role == m.Role {
 			t.Errorf("messages %d and %d are both %v", i-1, i, m.Role)
