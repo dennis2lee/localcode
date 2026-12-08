@@ -945,7 +945,7 @@ function appendFoldedThinking(text) {
   const f = thinkingFold;
   changeQuietly(() => {
     f.buffer += text;
-    f.body.textContent = f.buffer;
+    drawThinkingBody(f);
     f.time.textContent = formatThinkingTime(Date.now() - f.since);
     // The body is held to a few lines while it streams, and follows its
     // own end the way the transcript follows the reply: unless the
@@ -966,7 +966,7 @@ export function settleThinkingBlock(text, elapsedMs) {
   if (f) {
     if (said.trim()) {
       f.buffer = said;
-      changeQuietly(() => { f.body.textContent = said; });
+      changeQuietly(() => drawThinkingBody(f));
     }
     foldThinking(elapsedMs);
     return;
@@ -975,7 +975,7 @@ export function settleThinkingBlock(text, elapsedMs) {
   skipFoldDeltas = true;
   const done = buildFoldedThinking(false);
   done.buffer = said;
-  done.body.textContent = said;
+  drawThinkingBody(done);
   done.label.textContent = 'Thought for';
   done.time.textContent = formatThinkingTime(elapsedMs > 0 ? elapsedMs : 0);
   setThinkingOpen(done, false);
@@ -1041,8 +1041,10 @@ function buildFoldedThinking(live) {
   head.appendChild(label);
   head.appendChild(time);
 
+  // msg-model, as a debate round's body is: the reasoning is the model's
+  // markdown too, and is styled as the answer's is.
   const body = document.createElement('div');
-  body.className = 'body';
+  body.className = 'body msg-model';
 
   const f = { wrap, head, marker, label, time, body, since: Date.now(), buffer: '', stick: true, timer: null };
   body.addEventListener('scroll', () => {
@@ -1061,6 +1063,14 @@ function buildFoldedThinking(live) {
   wrap.appendChild(head);
   wrap.appendChild(body);
   return f;
+}
+
+// drawThinkingBody draws a fold block's text as markdown, the whole
+// buffer each time, as the answer is drawn while it streams. Reasoning is
+// written in markdown as often as the answer is, and drawn as text its
+// lists and headings read as stray symbols once the block is opened.
+function drawThinkingBody(f) {
+  f.body.innerHTML = renderMarkdown(f.buffer);
 }
 
 // setThinkingOpen shows or hides a fold block's text. Read back from the

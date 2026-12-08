@@ -31,6 +31,7 @@ func (d *Daemon) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"keep_going":           d.Loop.KeepGoingEnabled(),
 		"fold_thinking":        d.Loop.FoldThinkingEnabled(),
 		"muse_profiles":        d.Loop.MuseProfiles(),
+		"fold_profiles":        d.Loop.FoldProfiles(),
 		"repeat_limit":         d.Loop.RepeatLimit(),
 		"smart_agent":          d.Loop.SmartAgentEnabled(),
 		"browser":              d.Loop.Config.BrowserLive(),

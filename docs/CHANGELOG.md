@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.195.0
+
+A profile folds its model's reasoning whatever the model is called, and an opened block shows the reasoning formatted.
+
+**Added**
+
+* `fold_thinking` on a profile: `true` folds that profile's reasoning as a Muse model's is folded, for a model whose id does not say its family, such as one a gateway serves under an alias. `false` keeps a Muse model's reasoning open. Unset keeps the rule by name. The daemon-wide `fold_thinking` stays the switch for all of them
+* `fold_profiles` in `GET /api/settings`: the profiles whose reasoning the switch folds. The settings window's Reasoning note names a profile whose own setting moves it in or out
+
+**Changed**
+
+* Web UI and desktop window: a folding reasoning block draws its text as markdown, as the answer is drawn. Lists, headings, tables and code in the reasoning showed as their symbols
+
 ## v0.194.1
 
 A conversation stopped after the model's reasoning and before its answer goes on working.

@@ -132,6 +132,7 @@ export async function loadSettings() {
     app.modelCommands = Array.isArray(s.model_commands) ? s.model_commands : [];
     app.orchestrateRoster = s.orchestrate_roster || [];
     app.museProfiles = Array.isArray(s.muse_profiles) ? s.muse_profiles : [];
+    app.foldProfiles = Array.isArray(s.fold_profiles) ? s.fold_profiles : null;
     app.permissionRules = s.permission_rules || {};
     app.canEditPermissions = !!s.can_edit_permissions;
   } catch (err) {

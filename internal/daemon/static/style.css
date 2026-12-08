@@ -660,14 +660,22 @@ mark.find-hit.current {
 }
 #transcript .msg-thinking.fold .time { font-variant-numeric: tabular-nums; }
 #transcript .msg-thinking.fold.live .marker { animation: toolpulse 1s ease-in-out infinite; }
+/* The text is markdown, drawn as the answer is (js/transcript.js,
+   drawThinkingBody), so its blocks carry the line breaks and pre-wrap
+   would add a second set. It keeps the plain block's size, which the
+   msg-model class would otherwise raise to the answer's, and emphasis
+   inside the italic reads upright. */
 #transcript .msg-thinking.fold > .body {
   border-top: 1px solid var(--border);
+  margin: 0;
   padding: 6px 10px 8px;
   color: var(--muted);
+  font-size: var(--t-read-s);
   font-style: italic;
-  white-space: pre-wrap;
+  white-space: normal;
   word-break: break-word;
 }
+#transcript .msg-thinking.fold > .body em { font-style: normal; }
 #transcript .msg-thinking.fold.live > .body {
   max-height: calc(6 * 1.62em + 14px);
   overflow-y: auto;

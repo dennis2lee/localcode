@@ -32,7 +32,10 @@ test('the logged block folds the live one with the whole text, and the end after
   assert.equal(blocks.length, 1, 'the end after the logged block drew a second one');
   const [block] = blocks;
   assert.equal(block.classList.contains('live'), false);
-  assert.equal(block.querySelector('.body').textContent, 'the first half, then the second half');
+  // The body is rendered markdown, which the test DOM keeps as one
+  // string of HTML; its tags are taken off as a browser's textContent
+  // leaves them out.
+  assert.equal(block.querySelector('.body').textContent.replace(/<[^>]*>/g, ''), 'the first half, then the second half');
   assert.equal(block.querySelector('.time').textContent, '4s');
   assert.ok(headerAgrees(block));
 });
@@ -82,6 +85,9 @@ test('a find lands inside a replayed block and its header follows', async () => 
   app.sse.emit({ seq: 1, type: 'thinking.block', data: { text: 'look at handoff.go', elapsed_ms: 1000 } });
   app.sse.emit({ seq: 2, type: 'message.part.end', data: { text: 'done' } });
   await app.settle();
+  // The body as a browser parses it: text the find can walk. The test DOM
+  // keeps rendered markdown as one opaque string (see find.test.js).
+  foldBlocks(app)[0].querySelector('.body').textContent = 'look at handoff.go';
   app.doc.fire('keydown', { key: 'f', ctrlKey: true, target: app.document.body });
   app.el('find-input').value = 'handoff';
   app.el('find-input').fire('input');

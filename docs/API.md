@@ -160,13 +160,16 @@ A session object in answers is `{"id", "agent", "title", "workspace",
 `GET /api/settings` answers the whole snapshot, so a client applies
 state instead of merging events: `auto_compact_enabled`,
 `auto_compact_percent`, `keep_going`, `fold_thinking`, `muse_profiles`,
-`repeat_limit`, `smart_agent`, `browser`, `browser_available`,
+`fold_profiles`, `repeat_limit`, `smart_agent`, `browser`, `browser_available`,
 `browser_import`, `ssh`, `ssh_available`, `orchestrate`, `model_invocable`,
 `model_commands`, `orchestrate_roster`, `show_tps`, `show_thinking`,
 `show_timestamps`, `auto_delegate`, `auto_delegate_agent`,
 `auto_delegate_match`, `skip_permissions`, `permission_rules`,
 `can_edit_permissions`, `translate_agent`, `translate_target`. `muse_profiles` lists the profiles whose model ID
-contains `muse`, sorted, and is `[]` when none does. `browser_available`
+contains `muse`, sorted, and is `[]` when none does. `fold_profiles`
+lists, sorted, the profiles whose reasoning `fold_thinking` folds: the
+profile's own `fold_thinking` when it sets one, and otherwise a model ID
+that contains `muse`. It is `[]` when none does. `browser_available`
 is whether a Chrome or Edge was found to run. `ssh_available` is whether
 the daemon has an SSH manager. `browser_import` is
 `{"from", "profile", "skipped"}` for the last copy of the person's

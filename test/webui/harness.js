@@ -549,6 +549,7 @@ async function load(opts = {}) {
       get repeatLimit() { return internals.app.repeatLimit; }, set repeatLimit(v) { internals.app.repeatLimit = v; },
       get foldThinking() { return internals.app.foldThinking; }, set foldThinking(v) { internals.app.foldThinking = v; },
       get museProfiles() { return internals.app.museProfiles; }, set museProfiles(v) { internals.app.museProfiles = v; },
+      get foldProfiles() { return internals.app.foldProfiles; }, set foldProfiles(v) { internals.app.foldProfiles = v; },
       get showThinking() { return internals.app.showThinking; }, set showThinking(v) { internals.app.showThinking = v; },
       get permissionRules() { return internals.app.permissionRules; }, set permissionRules(v) { internals.app.permissionRules = v; },
       get sessionPermissions() { return internals.app.sessionPermissions; }, set sessionPermissions(v) { internals.app.sessionPermissions = v; },

@@ -29,6 +29,13 @@ function headerAgrees(block) {
     block.querySelector('.marker').textContent === (open ? '▾' : '▸');
 }
 
+// bodyText is the text a block's body shows. The body is rendered
+// markdown, which the test DOM keeps as one opaque string of HTML, so the
+// tags are taken off here the way a browser's textContent leaves them out.
+function bodyText(block) {
+  return block.querySelector('.body').textContent.replace(/<[^>]*>/g, '');
+}
+
 function foldBlocks(app) {
   return Array.from(app.el('transcript').querySelectorAll('.msg-thinking'))
     .filter((el) => el.classList.contains('fold'));
@@ -48,7 +55,7 @@ test('a muse model\'s reasoning is a labelled block that folds when its end arri
   assert.equal(block.querySelector('.label').textContent, 'Thinking');
   assert.ok(block.classList.contains('live'));
   assert.equal(body.hidden, false, 'a streaming block hides what is arriving');
-  assert.equal(body.textContent, 'The user asks 17 times 23. That is 391.');
+  assert.equal(bodyText(block), 'The user asks 17 times 23. That is 391.');
   assert.equal(head.getAttribute('aria-expanded'), 'true');
 
   app.sse.emit({ type: 'thinking.end', data: { fold: true, elapsed_ms: 12400 } });
@@ -61,7 +68,10 @@ test('a muse model\'s reasoning is a labelled block that folds when its end arri
   assert.equal(head.getAttribute('aria-expanded'), 'false');
   assert.equal(block.querySelector('.marker').textContent, '▸');
   // The answer is its own element after the block, not inside it.
-  const answer = app.el('transcript').querySelectorAll('.msg-model');
+  // Counted among the transcript's own children: the block's body is a
+  // msg-model too, for its markdown's styling.
+  const answer = Array.from(app.el('transcript').querySelectorAll('.msg-model'))
+    .filter((el) => el.parentNode === app.el('transcript'));
   assert.equal(answer.length, 1);
   assert.match(answer[0].textContent, /17 times 23 is 391/);
 });
@@ -96,6 +106,10 @@ test('a find opens a folded block with its header, and a click folds it again', 
   await app.settle();
   const [block] = foldBlocks(app);
   assert.equal(block.querySelector('.body').hidden, true);
+  // The body as a browser parses it: text the find can walk. The test DOM
+  // keeps rendered markdown as one opaque string, which no find can mark
+  // (see find.test.js).
+  block.querySelector('.body').textContent = 'look at handoff.go first';
 
   openFind(app, 'handoff');
   await app.settle();
@@ -163,9 +177,9 @@ test('a new prompt closes a block its turn left open', async () => {
   app.sse.emit({ type: 'thinking.delta', data: { text: 'NEW TURN', fold: true } });
   const blocks = foldBlocks(app);
   assert.equal(blocks.length, 2);
-  assert.equal(blocks[0].querySelector('.body').textContent, 'OLD TURN');
+  assert.equal(bodyText(blocks[0]), 'OLD TURN');
   assert.equal(blocks[0].classList.contains('live'), false);
-  assert.equal(blocks[1].querySelector('.body').textContent, 'NEW TURN');
+  assert.equal(bodyText(blocks[1]), 'NEW TURN');
 });
 
 test('a reply that arrives as its end alone folds the block', async () => {
@@ -184,7 +198,7 @@ test('whitespace alone opens no block', async () => {
   app.sse.emit({ type: 'thinking.delta', data: { text: 'real text', fold: true } });
   const blocks = foldBlocks(app);
   assert.equal(blocks.length, 1);
-  assert.equal(blocks[0].querySelector('.body').textContent, 'real text');
+  assert.equal(bodyText(blocks[0]), 'real text');
 });
 
 test('a turn lost on reconnect folds its block, and the next turn gets its own', async () => {
@@ -212,7 +226,7 @@ test('a turn lost on reconnect folds its block, and the next turn gets its own',
   app.sse.emit({ type: 'thinking.delta', data: { text: 'NEW TURN reasoning.', fold: true } });
   const blocks = foldBlocks(app);
   assert.equal(blocks.length, 2, 'the new turn\'s reasoning was written into the old block');
-  assert.equal(old.querySelector('.body').textContent, 'OLD TURN reasoning. ');
+  assert.equal(bodyText(old), 'OLD TURN reasoning. ');
 });
 
 test('a block whose end never came folds when the answer, a tool or the turn\'s end arrives', async () => {
@@ -267,8 +281,8 @@ test('each request\'s reasoning is its own block', async () => {
   app.sse.emit({ type: 'thinking.delta', data: { text: 'second', fold: true } });
   const blocks = foldBlocks(app);
   assert.equal(blocks.length, 2);
-  assert.equal(blocks[0].querySelector('.body').textContent, 'first');
-  assert.equal(blocks[1].querySelector('.body').textContent, 'second');
+  assert.equal(bodyText(blocks[0]), 'first');
+  assert.equal(bodyText(blocks[1]), 'second');
   assert.ok(blocks[1].classList.contains('live'));
 });
 
@@ -300,7 +314,7 @@ test('switching conversations drops the block that was streaming', async () => {
   app.sse.emit({ type: 'thinking.delta', data: { text: 'new', fold: true } });
   const blocks = foldBlocks(app);
   assert.equal(blocks.length, 1);
-  assert.equal(blocks[0].querySelector('.body').textContent, 'new', 'the new block wrote into the old one');
+  assert.equal(bodyText(blocks[0]), 'new', 'the new block wrote into the old one');
 });
 
 // The Muse group, on the Behavior tab.
@@ -405,4 +419,64 @@ test('a refused change puts the box back and says why', async () => {
   assert.equal(box.checked, true);
   assert.equal(app.el('fold-thinking-warn').hidden, false);
   assert.match(app.el('fold-thinking-warn').textContent, /Not changed/);
+});
+
+// The block's text is the model's markdown, drawn the way the answer is:
+// a reader who opens it sees the list and the emphasis, not the symbols.
+// What the model wrote as HTML stays text.
+test('a fold block draws its reasoning as markdown, live and from the log', async () => {
+  const app = await load();
+  app.sse.emit({ type: 'thinking.delta', data: { text: '**Base PR list**\n\n- #274 released via #276\n', fold: true } });
+  app.sse.emit({ type: 'thinking.delta', data: { text: '- #285 released via #291\n\n<script>alert(1)</script>', fold: true } });
+  const [block] = foldBlocks(app);
+  const body = block.querySelector('.body');
+  assert.ok(body.classList.contains('msg-model'), 'the body is not styled as the answer is');
+  const live = body.innerHTML;
+  assert.match(live, /<strong>Base PR list<\/strong>/);
+  assert.equal((live.match(/<li>/g) || []).length, 2, `the list was not drawn as one: ${live}`);
+  assert.ok(!live.includes('<script>') && live.includes('&lt;script&gt;'), `the model's HTML was not escaped: ${live}`);
+
+  // Folded and opened again, the reader sees the same drawing.
+  app.sse.emit({ type: 'thinking.end', data: { fold: true, elapsed_ms: 4000 } });
+  block.querySelector('.head').click();
+  assert.equal(body.hidden, false);
+  assert.match(body.innerHTML, /<strong>Base PR list<\/strong>/);
+
+  // A block replayed from the log is drawn the same way.
+  const replay = await load();
+  replay.sse.emit({ seq: 1, type: 'thinking.block', data: { text: '## Plan\n\n1. read\n2. answer', elapsed_ms: 2000 } });
+  const [kept] = foldBlocks(replay);
+  assert.ok(kept, 'the logged block was not drawn');
+  assert.match(kept.querySelector('.body').innerHTML, /<h2>Plan<\/h2>/);
+  assert.equal((kept.querySelector('.body').innerHTML.match(/<li>/g) || []).length, 2);
+});
+
+// A profile's own "fold_thinking" moves it across the Muse group's line,
+// and the Reasoning switch's note names it: one on another model that
+// folds, a muse one that does not. A daemon that does not report
+// fold_profiles gets no such note.
+test('the reasoning note names the profiles their own fold_thinking moves', async () => {
+  let app = await load({ routes: { 'GET /api/settings': {
+    muse_profiles: ['glimmer', 'spark'], fold_profiles: ['gateway', 'glimmer'], fold_thinking: true,
+  } } });
+  await app.settle();
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('fold-thinking-note').textContent,
+    'Also folds gateway, by "fold_thinking": true in the profile. ' +
+    'Does not fold spark, by "fold_thinking": false in the profile.');
+
+  app = await load({ routes: { 'GET /api/settings': {
+    muse_profiles: ['glimmer'], fold_profiles: ['glimmer'], fold_thinking: true,
+  } } });
+  await app.settle();
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('fold-thinking-note').textContent, '', 'a note with nothing to say');
+
+  app = await load({ routes: { 'GET /api/settings': { muse_profiles: ['glimmer'], fold_thinking: true } } });
+  await app.settle();
+  app.el('settings-btn').click();
+  await app.settle();
+  assert.equal(app.el('fold-thinking-note').textContent, '', 'an older daemon\'s silence read as "does not fold"');
 });

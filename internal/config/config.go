@@ -967,6 +967,18 @@ type Profile struct {
 	// shown a test image once (see provider.ProbeVision), and this setting
 	// is how a person overrules what it answered.
 	Vision *bool `json:"vision,omitempty"`
+
+	// FoldThinking says whether this profile's reasoning is drawn as a
+	// block that folds when the answer starts, while the daemon-wide
+	// fold_thinking switch is on. Nil means the family rule: a model whose
+	// id contains "muse" folds, and any other does not.
+	//
+	// Per profile because a model behind a gateway is named whatever the
+	// gateway calls it, an alias such as "reasoning" among them, and a
+	// rule by name cannot reach it. False keeps a muse model's reasoning
+	// unfolded. The daemon-wide switch off folds nothing, whatever this
+	// says.
+	FoldThinking *bool `json:"fold_thinking,omitempty"`
 }
 
 // ViewsImages reports whether this profile's model is sent images, as far

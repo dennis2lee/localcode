@@ -148,8 +148,24 @@ function renderFoldThinking(outcome, refused) {
   foldThinkingWarnEl.textContent = warning;
   foldThinkingWarnEl.hidden = !warning;
   foldThinkingNoteEl.textContent = app.showThinking
-    ? ''
+    ? foldProfilesNote()
     : 'Reasoning is not drawn at all while show_thinking is off. /thinking on draws it again.';
+}
+
+// foldProfilesNote names the profiles whose own "fold_thinking" moves
+// them across the group's line: one on another model that folds, and a
+// muse one that does not. Empty when none does, and from a daemon that
+// does not report fold_profiles.
+function foldProfilesNote() {
+  const folds = app.foldProfiles;
+  if (!Array.isArray(folds)) return '';
+  const muse = app.museProfiles || [];
+  const also = folds.filter((name) => !muse.includes(name));
+  const not = muse.filter((name) => !folds.includes(name));
+  const parts = [];
+  if (also.length) parts.push(`Also folds ${also.join(', ')}, by "fold_thinking": true in the profile.`);
+  if (not.length) parts.push(`Does not fold ${not.join(', ')}, by "fold_thinking": false in the profile.`);
+  return parts.join(' ');
 }
 
 export function refreshFoldThinkingIfOpen() {

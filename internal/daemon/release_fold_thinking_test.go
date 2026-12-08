@@ -103,8 +103,8 @@ func TestFoldThinkingSwitchSyncsSavesAndNamesTheMuseProfiles(t *testing.T) {
 	}
 }
 
-// muse_profiles is a list, never null, so a client can read its length
-// without a guard when no profile runs a muse model.
+// muse_profiles and fold_profiles are lists, never null, so a client can
+// read their length without a guard when no profile runs a muse model.
 func TestMuseProfilesIsAnEmptyListWhenNoneRunOne(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer model.Close()
@@ -121,8 +121,10 @@ func TestMuseProfilesIsAnEmptyListWhenNoneRunOne(t *testing.T) {
 	if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	if list, ok := got["muse_profiles"].([]any); !ok || len(list) != 0 {
-		t.Errorf("muse_profiles = %#v, want []", got["muse_profiles"])
+	for _, key := range []string{"muse_profiles", "fold_profiles"} {
+		if list, ok := got[key].([]any); !ok || len(list) != 0 {
+			t.Errorf("%s = %#v, want []", key, got[key])
+		}
 	}
 }
 

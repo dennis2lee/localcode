@@ -576,7 +576,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 			return fmt.Errorf("chat request: %w", err)
 		}
 
-		assistantBlocks, toolUses, stopReason, usage, err := l.consumeStream(sessionID, stream, l.foldsThinking(run.profile.Model))
+		assistantBlocks, toolUses, stopReason, usage, err := l.consumeStream(sessionID, stream, l.foldsThinking(run.profile))
 		l.traceModel(ctx, traceID, sessionID, trRun, usage, stopReason, time.Since(callStarted), err)
 		if len(l.Config.Hooks) > 0 {
 			// Fire and forget: the reply is already here, so there is

@@ -168,6 +168,102 @@ func TestReasoningIsNotFoldedOffTheFamilyOrWithTheSwitchOff(t *testing.T) {
 	}
 }
 
+// A profile's own "fold_thinking" decides for that profile, whatever the
+// model id says: a gateway alias that names no family folds when its
+// profile asks, a muse model's profile can keep it open, and the
+// daemon-wide switch off folds nothing. A block that folds is logged, so
+// a reload draws it again.
+func TestAProfilesFoldThinkingDecidesForItsModel(t *testing.T) {
+	server := reasoningServer(t)
+	yes, no := true, false
+	cases := []struct {
+		name    string
+		model   string
+		profile *bool
+		sw      bool
+		want    bool
+	}{
+		{"an alias the profile folds", "reasoning", &yes, true, true},
+		{"an alias the profile leaves alone", "reasoning", nil, true, false},
+		{"a muse model the profile keeps open", "meta/muse-glimmer-30b", &no, true, false},
+		{"an alias the profile folds, switch off", "reasoning", &yes, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			loop := foldLoop(t, server.URL, c.model)
+			loop.Config.Profiles["main"] = config.Profile{Provider: "local", Model: c.model, FoldThinking: c.profile}
+			loop.SetFoldThinkingEnabled(c.sw)
+			saw := false
+			for _, ev := range streamedEvents(t, loop, "s1") {
+				if ev.Type != events.TypeThinkingDelta && ev.Type != events.TypeThinkingEnd {
+					continue
+				}
+				saw = true
+				if got, _ := ev.Data["fold"].(bool); got != c.want {
+					t.Errorf("%s fold = %v, want %v", ev.Type, got, c.want)
+				}
+			}
+			if !saw {
+				t.Fatal("no reasoning reached the client at all")
+			}
+			logged, err := loop.Store.Events("s1", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			blocks := 0
+			for _, ev := range logged {
+				if ev.Type == events.TypeThinkingBlock {
+					blocks++
+				}
+			}
+			if want := map[bool]int{true: 1, false: 0}[c.want]; blocks != want {
+				t.Errorf("logged %d thinking blocks, want %d", blocks, want)
+			}
+		})
+	}
+}
+
+// FoldProfiles names the profiles the switch folds: the muse ones a
+// profile does not keep open, and the others a profile asks for.
+func TestFoldProfilesFollowsEachProfilesSetting(t *testing.T) {
+	yes, no := true, false
+	loop := foldLoop(t, "http://127.0.0.1:1", "qwen3")
+	loop.Config.Profiles["gateway"] = config.Profile{Provider: "local", Model: "reasoning", FoldThinking: &yes}
+	loop.Config.Profiles["glimmer"] = config.Profile{Provider: "local", Model: "meta/muse-glimmer-30b"}
+	loop.Config.Profiles["spark"] = config.Profile{Provider: "local", Model: "Muse-Spark", FoldThinking: &no}
+	if got, want := loop.FoldProfiles(), []string{"gateway", "glimmer"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("FoldProfiles = %v, want %v", got, want)
+	}
+	if got, want := loop.MuseProfiles(), []string{"glimmer", "spark"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("MuseProfiles = %v, want %v", got, want)
+	}
+}
+
+// The reply tells a conversation on an alias how to fold it, and one
+// whose profile keeps it open why nothing changes.
+func TestFoldThinkingReplyNamesTheProfileSetting(t *testing.T) {
+	server := reasoningServer(t)
+	no := false
+	for _, c := range []struct {
+		model   string
+		profile *bool
+		want    string
+	}{
+		{"reasoning", nil, `reasoning, which is not a muse model, so nothing changes here. "fold_thinking": true on its profile folds it.`},
+		{"meta/muse-glimmer-30b", &no, `meta/muse-glimmer-30b, whose profile sets "fold_thinking": false, so nothing changes here.`},
+	} {
+		loop := foldLoop(t, server.URL, c.model)
+		loop.Config.Profiles["main"] = config.Profile{Provider: "local", Model: c.model, FoldThinking: c.profile}
+		const sid = "s1"
+		if _, err := loop.Store.CreateSession(sid, "", "general-purpose", true); err != nil {
+			t.Fatalf("create session: %v", err)
+		}
+		if out := replyTo(t, loop, sid, "/fold-thinking on"); !strings.Contains(out, c.want) {
+			t.Errorf("reply lacks %q:\n%s", c.want, out)
+		}
+	}
+}
+
 // show_thinking rides on each delta, so a client that keeps no copy of
 // the settings (the TUI) still knows not to draw.
 func TestReasoningCarriesTheDisplaySwitch(t *testing.T) {
@@ -450,7 +546,7 @@ func TestFoldThinkingCommandSaysWhenItReachesNothing(t *testing.T) {
 	out := replyTo(t, loop, sid, "/fold-thinking on")
 	for _, want := range []string{
 		"qwen3-30b-a3b, which is not a muse model",
-		"no configured profile currently runs a muse model",
+		`no configured profile runs a muse model or sets "fold_thinking": true`,
 		"show_thinking is off",
 	} {
 		if !strings.Contains(out, want) {
