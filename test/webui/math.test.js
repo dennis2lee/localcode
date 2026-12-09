@@ -16,6 +16,19 @@ test.before(async () => {
 });
 
 const md = (s) => app.renderMarkdown(s);
+
+// A time check passes on the first of five attempts that meets it. Under
+// the gate's load one attempt can lose its time slice to another process,
+// and did, twice in a row; a cost that grows faster than it should misses
+// every attempt.
+const eventually = (check) => {
+  let last;
+  for (let k = 0; k < 5; k++) {
+    last = check();
+    if (last === true) return;
+  }
+  assert.fail(last);
+};
 const mathCount = (html) => (html.match(/<math /g) || []).length;
 
 test('the reported reply is drawn, every formula of it', () => {
@@ -203,10 +216,12 @@ test('a formula in a link text is read as the address it shows', () => {
 // characters of them took seconds when each searched the rest.
 test('openers without closers cost one search between them', () => {
   for (const s of ['\\('.repeat(50000), '$$x'.repeat(33000), '\\begin{align}\n'.repeat(7000), `x${'\\b'.repeat(150000)}`]) {
-    const t0 = performance.now();
-    md(s);
-    const ms = performance.now() - t0;
-    assert.ok(ms < 2000, `${JSON.stringify(s.slice(0, 20))}: ${ms} ms`);
+    eventually(() => {
+      const t0 = performance.now();
+      md(s);
+      const ms = performance.now() - t0;
+      return ms < 2000 || `${JSON.stringify(s.slice(0, 20))}: ${ms} ms`;
+    });
   }
 });
 
@@ -279,32 +294,36 @@ test('a line of many code spans is read once', () => {
   // lines of ten spans: looking for the line's end from each span would
   // read 20 gigabytes. Each is timed at its best of two, in turn.
   const tail = 'y'.repeat(500000);
-  let one = Infinity;
-  let many = Infinity;
-  for (let k = 0; k < 2; k++) {
-    let t0 = performance.now();
-    const html = md('`a` '.repeat(40000) + tail);
-    one = Math.min(one, performance.now() - t0);
-    assert.equal((html.match(/<code>a<\/code>/g) || []).length, 40000);
-    t0 = performance.now();
-    md(`${'`a` '.repeat(10)}\n`.repeat(4000) + tail);
-    many = Math.min(many, performance.now() - t0);
-  }
-  assert.ok(one < 2.5 * many + 5, `${one} ms against ${many} ms`);
+  eventually(() => {
+    let one = Infinity;
+    let many = Infinity;
+    for (let k = 0; k < 2; k++) {
+      let t0 = performance.now();
+      const html = md('`a` '.repeat(40000) + tail);
+      one = Math.min(one, performance.now() - t0);
+      assert.equal((html.match(/<code>a<\/code>/g) || []).length, 40000);
+      t0 = performance.now();
+      md(`${'`a` '.repeat(10)}\n`.repeat(4000) + tail);
+      many = Math.min(many, performance.now() - t0);
+    }
+    return one < 2.5 * many + 5 || `${one} ms against ${many} ms`;
+  });
 });
 
 test('a line of many formulas is not read back to its start for each', () => {
   // The same formulas on one line and on lines of their own take about as
   // long. Each is timed at its best of three, the two in turn.
-  let one = Infinity;
-  let many = Infinity;
-  for (let k = 0; k < 3; k++) {
-    let t0 = performance.now();
-    md('\\(x\\) '.repeat(8000));
-    one = Math.min(one, performance.now() - t0);
-    t0 = performance.now();
-    md('\\(x\\)\n'.repeat(8000));
-    many = Math.min(many, performance.now() - t0);
-  }
-  assert.ok(one < 2.5 * many + 5, `${one} ms against ${many} ms`);
+  eventually(() => {
+    let one = Infinity;
+    let many = Infinity;
+    for (let k = 0; k < 3; k++) {
+      let t0 = performance.now();
+      md('\\(x\\) '.repeat(8000));
+      one = Math.min(one, performance.now() - t0);
+      t0 = performance.now();
+      md('\\(x\\)\n'.repeat(8000));
+      many = Math.min(many, performance.now() - t0);
+    }
+    return one < 2.5 * many + 5 || `${one} ms against ${many} ms`;
+  });
 });

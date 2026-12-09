@@ -18,6 +18,19 @@ test.before(async () => {
 });
 
 const tex = (s, display = false, doc) => app.texToMathML(s, display, doc);
+
+// A time check passes on the first of five attempts that meets it. Under
+// the gate's load one attempt can lose its time slice to another process,
+// and did, twice in a row; a cost that grows faster than it should misses
+// every attempt.
+const eventually = (check) => {
+  let last;
+  for (let k = 0; k < 5; k++) {
+    last = check();
+    if (last === true) return;
+  }
+  assert.fail(last);
+};
 const body = (s, display = false, doc) => {
   const out = tex(s, display, doc);
   assert.ok(out !== null, `no MathML for ${s}`);
@@ -264,9 +277,12 @@ test('a table is bounded in cells, and a column specification in length', () => 
   assert.ok(tex(square, true));
   // Nested repeats multiply: this is 12,500,000 characters of columns,
   // refused before any of it is made.
-  const t0 = performance.now();
-  assert.equal(tex('\\begin{array}{*{50}{*{50}{*{50}{*{50}{cc}}}}}x\\end{array}'), null);
-  assert.ok(performance.now() - t0 < 150, `took ${performance.now() - t0} ms`);
+  eventually(() => {
+    const t0 = performance.now();
+    assert.equal(tex('\\begin{array}{*{50}{*{50}{*{50}{*{50}{cc}}}}}x\\end{array}'), null);
+    const ms = performance.now() - t0;
+    return ms < 150 || `took ${ms} ms`;
+  });
   assert.match(body('\\begin{array}{*{2}{*{2}{c}}|} a & b & c & d \\end{array}'), /(<mtd class="tex-center[^"]*" columnalign="center">.*){4}/);
 });
 
@@ -480,9 +496,12 @@ test('mhchem: labels read whole when they hold braces, maths or a command; \\pu 
 test('the cells of one formula are bounded together, and what \\ce writes is charged', () => {
   // Eighty tables of 10,000 cells each from 415 characters.
   const t = `\\def\\t{\\begin{array}{*{50}{|c|c}|}\\hline ${'\\\\'.repeat(99)} \\end{array}}`;
-  let t0 = performance.now();
-  assert.equal(tex(t + '\\t'.repeat(80), true), null);
-  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+  eventually(() => {
+    const t0 = performance.now();
+    assert.equal(tex(t + '\\t'.repeat(80), true), null);
+    const ms = performance.now() - t0;
+    return ms < 1000 || `took ${ms} ms`;
+  });
   // Two tables of 6,000 cells are past the bound that one is within.
   const six = `\\def\\t{\\begin{array}{*{50}{|c|c}|}\\hline ${'\\\\'.repeat(59)} \\end{array}}`;
   assert.ok(tex(`${six}\\t`, true));
@@ -490,17 +509,19 @@ test('the cells of one formula are bounded together, and what \\ce writes is cha
   // \ce is linear in its length: one of 2,000 atoms takes about as long
   // as four of 500. Each is timed at its best of five, the two in turn, so
   // a load on the machine falls on both.
-  let long = Infinity;
-  let short = Infinity;
-  for (let k = 0; k < 5; k++) {
-    t0 = performance.now();
-    app.ceToTex('H'.repeat(2000));
-    long = Math.min(long, performance.now() - t0);
-    t0 = performance.now();
-    for (let j = 0; j < 4; j++) app.ceToTex('H'.repeat(500));
-    short = Math.min(short, performance.now() - t0);
-  }
-  assert.ok(long < 2.5 * short + 1, `${long} ms against ${short} ms`);
+  eventually(() => {
+    let long = Infinity;
+    let short = Infinity;
+    for (let k = 0; k < 5; k++) {
+      let t0 = performance.now();
+      app.ceToTex('H'.repeat(2000));
+      long = Math.min(long, performance.now() - t0);
+      t0 = performance.now();
+      for (let j = 0; j < 4; j++) app.ceToTex('H'.repeat(500));
+      short = Math.min(short, performance.now() - t0);
+    }
+    return long < 2.5 * short + 1 || `${long} ms against ${short} ms`;
+  });
   // What it writes is read again, and charged as a macro's text is.
   const doc = app.newTexDocument();
   assert.ok(tex('\\ce{H2O}', false, doc));
@@ -514,11 +535,14 @@ test('\\providecommand asks about a name without copying the reply', () => {
   assert.ok(tex('\\gdef\\Q{}', false, doc));
   const def = doc.macros.get('Q');
   for (let i = 0; i < 100000; i++) doc.macros.set(`Q${i}`, def);
-  const t0 = performance.now();
-  for (let k = 0; k < 10; k++) {
-    assert.ok(tex('\\def\\p{\\providecommand\\alpha{}}\\def\\q{\\p\\p\\p\\p\\p\\p\\p\\p\\p\\p}\\q\\q\\q\\q\\q\\q\\q\\q\\q\\q x', false, doc));
-  }
-  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+  eventually(() => {
+    const t0 = performance.now();
+    for (let k = 0; k < 10; k++) {
+      assert.ok(tex('\\def\\p{\\providecommand\\alpha{}}\\def\\q{\\p\\p\\p\\p\\p\\p\\p\\p\\p\\p}\\q\\q\\q\\q\\q\\q\\q\\q\\q\\q x', false, doc));
+    }
+    const ms = performance.now() - t0;
+    return ms < 1000 || `took ${ms} ms`;
+  });
 });
 
 test('copying a reply\'s definitions for every formula is charged, and a spent reply draws nothing more', () => {
@@ -665,9 +689,11 @@ test('a run of digits after \\\\[ is read once', () => {
     return t;
   };
   for (const make of [digits, spaces]) {
-    const same = best(make(''));
-    const next = best(make('\n'));
-    assert.ok(same < 5 * next + 50, `same line ${same} ms, next line ${next} ms`);
+    eventually(() => {
+      const same = best(make(''));
+      const next = best(make('\n'));
+      return same < 5 * next + 50 || `same line ${same} ms, next line ${next} ms`;
+    });
   }
 });
 
@@ -699,17 +725,19 @@ test('\\pu is linear in its length, in a run of spaces or of digits', () => {
   // at its best of five, the two in turn.
   const forms = [(n) => `a${' '.repeat(n - 2)}b`, (n) => '1'.repeat(n), (n) => `${'1'.repeat(n - 2)}e5`];
   for (const form of forms) {
-    let long = Infinity;
-    let short = Infinity;
-    for (let k = 0; k < 5; k++) {
-      let t0 = performance.now();
-      for (let j = 0; j < 10; j++) app.puToTex(form(2000));
-      long = Math.min(long, performance.now() - t0);
-      t0 = performance.now();
-      for (let j = 0; j < 40; j++) app.puToTex(form(500));
-      short = Math.min(short, performance.now() - t0);
-    }
-    assert.ok(long < 2.5 * short + 1, `${form(4)}: ${long} ms against ${short} ms`);
+    eventually(() => {
+      let long = Infinity;
+      let short = Infinity;
+      for (let k = 0; k < 5; k++) {
+        let t0 = performance.now();
+        for (let j = 0; j < 10; j++) app.puToTex(form(2000));
+        long = Math.min(long, performance.now() - t0);
+        t0 = performance.now();
+        for (let j = 0; j < 40; j++) app.puToTex(form(500));
+        short = Math.min(short, performance.now() - t0);
+      }
+      return long < 2.5 * short + 1 || `${form(4)}: ${long} ms against ${short} ms`;
+    });
   }
   assert.equal(app.puToTex(' 1.5e-3  kg m s^-2 '), '1.5\\times 10^{-3}\\,\\mathrm{kg}\\,\\mathrm{m}\\,\\mathrm{s}^{-2}');
 });
@@ -741,9 +769,11 @@ test('gluing to a long run of letters, and \\providecommand on a built-in, cost 
     [`\\(\\gdef\\p{${'\\providecommand\\frac{}'.repeat(200)}}\\) ${'\\(\\p\\p\\p\\p{\\) '.repeat(200)}`, `\\(\\gdef\\p{${'\\providecommand\\zzzz{}'.repeat(200)}}\\) ${'\\(\\p\\p\\p\\p{\\) '.repeat(200)}`],
   ];
   for (const [slow, plain] of pairs) {
-    const a = best(slow);
-    const b = best(plain);
-    assert.ok(a < 3 * b + 30, `${a} ms against ${b} ms`);
+    eventually(() => {
+      const a = best(slow);
+      const b = best(plain);
+      return a < 3 * b + 30 || `${a} ms against ${b} ms`;
+    });
   }
 });
 

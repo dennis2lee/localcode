@@ -47,6 +47,8 @@ Every coding agent runs one model in one loop and asks it to review its own work
 
 **Translate what you select.** Select text in the desktop window on Windows or macOS, or in a terminal panel anywhere, right-click and choose [Translate](docs/USAGE.md#translate): the translation, into the one language the settings name, appears in a balloon beside the selection, written by the model of the agent the settings name; drag the balloon by its title to move it.
 
+**Formulas drawn, not shown as TeX.** The Web UI and the desktop window [draw the TeX formulas in a reply](docs/USAGE.md#model-output-renders-as-markdown) as MathML: what Temml documents as supported, the `mhchem` and `physics` commands included. The formulas of one reply share their macros, equation numbers and labels. Nothing is downloaded to draw them.
+
 **You can see what the model will see.** [`/context`](https://dennis2lee.github.io/localcode/where-localcode-differs.html#prompt-inventory) reports the next request piece by piece (source, trust class, token estimate) without a model call. Another conversation reaches this one only through [`#name`](https://dennis2lee.github.io/localcode/where-localcode-differs.html#reference), as a tool result the model asked for, never spliced into your prompt.
 
 ## On the same model
