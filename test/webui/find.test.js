@@ -84,6 +84,41 @@ test('markRange wraps a match that crosses several text nodes, and unmark puts i
   );
 });
 
+// A formula is one MathML element whose text sits in <mn>, <mi> and <mo>
+// leaves. Splitting one of those for a match takes the formula apart, so
+// a match in a formula marks the formula, and unmarking gives it back.
+test('markRange marks a formula whole, and unmark gives it back', async () => {
+  const app = await load({});
+  const { markRange, unmark } = app.internals;
+  const doc = app.document;
+
+  const block = doc.createElement('div');
+  block.appendChild(doc.createTextNode('n = '));
+  const math = doc.createElement('math');
+  const mn = doc.createElement('mn');
+  mn.appendChild(doc.createTextNode('100'));
+  math.appendChild(mn);
+  block.appendChild(math);
+  block.appendChild(doc.createTextNode(' pairs'));
+  assert.equal(block.textContent, 'n = 100 pairs');
+
+  // "0 pa": the last digit of the formula and the start of the text after.
+  const marks = markRange(block, 6, 10, 'find-hit');
+  assert.equal(marks.length, 2, 'one mark for the formula, one for the text');
+  assert.equal(marks[0].childNodes[0], math, 'the formula itself is inside the first mark');
+  assert.equal(mn.textContent, '100', 'and its number is not split');
+  assert.equal(block.textContent, 'n = 100 pairs');
+
+  // A second match in the same formula marks it again, around the first.
+  const again = markRange(block, 4, 5, 'find-hit');
+  assert.equal(again.length, 1);
+
+  for (const m of [...marks, ...again]) unmark(m);
+  assert.equal(block.childNodes[1], math, 'the formula is back where it was');
+  assert.equal(block.textContent, 'n = 100 pairs');
+  assert.equal(block.innerHTML.includes('mark'), false, 'and no mark is left behind');
+});
+
 test('markRange builds elements rather than HTML, so a match inside markup-looking text stays text', async () => {
   const app = await load({});
   const { markRange } = app.internals;

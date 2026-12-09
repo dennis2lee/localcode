@@ -25,6 +25,13 @@ function isTextNode(node) {
   return node != null && typeof node.data === 'string' && node.nodeName !== '#comment';
 }
 
+// A formula, drawn as MathML by js/tex.js. It is marked whole: splitting a
+// text node inside it would take a digit out of its <mn>, and the browser
+// would lay the formula out again around a <mark> MathML has no place for.
+function isMath(node) {
+  return node != null && String(node.tagName || '').toLowerCase() === 'math';
+}
+
 // The transcript's own furniture: blocks it draws to talk to the reader
 // rather than to carry a message. Searching them matches text nobody
 // wrote — "you" on every turn of every conversation, "conversation" on
@@ -112,6 +119,15 @@ export function markRange(el, start, end, className) {
         if (tail !== '') parent.insertBefore(document.createTextNode(tail), node);
         parent.removeChild(node);
         marks.push(mark);
+      } else if (isMath(node)) {
+        const nodeStart = at;
+        at = nodeStart + node.textContent.length;
+        if (Math.min(end, at) <= Math.max(start, nodeStart)) continue;
+        const mark = document.createElement('mark');
+        mark.className = className;
+        parent.insertBefore(mark, node);
+        mark.appendChild(node);
+        marks.push(mark);
       } else if (node.childNodes) {
         walk(node);
       } else {
@@ -138,6 +154,13 @@ export function markRange(el, start, end, className) {
 export function unmark(mark) {
   const parent = mark.parentNode;
   if (!parent) return;
+  // A mark around a formula gives the formula back as it was.
+  const kids0 = Array.from(mark.childNodes || []);
+  if (kids0.some((n) => !isTextNode(n))) {
+    for (const n of kids0) parent.insertBefore(n, mark);
+    parent.removeChild(mark);
+    return;
+  }
   const text = mark.textContent;
   // The siblings are read out of the child list by position rather than
   // through previousSibling: a NodeList has no indexOf and the test DOM

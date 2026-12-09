@@ -122,7 +122,7 @@ figcaption{font-size:.85rem;color:var(--muted);margin-top:.6em;
 <p class="lede">localcode supports multi-model approval, scheduled execution, and validated multi-agent plans. This page describes capabilities that are not standard in coding agents and states the use case for each capability.</p>
 
 <p class="lang"><span>English</span> &nbsp;&middot;&nbsp; <a href="where-localcode-differs.ko.html">한국어</a></p>
-<div class="meta">version &nbsp;&nbsp;&nbsp;0.197.0<br>date &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-12-07<br>source &nbsp;&nbsp;&nbsp;<a href="https://github.com/dennis2lee/localcode">github.com/dennis2lee/localcode</a><br>related &nbsp;&nbsp;<a href="coding-agent-benchmark.html">Coding agents on one model</a> (SWE-bench Verified)</div>
+<div class="meta">version &nbsp;&nbsp;&nbsp;0.198.0<br>date &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-12-07<br>source &nbsp;&nbsp;&nbsp;<a href="https://github.com/dennis2lee/localcode">github.com/dennis2lee/localcode</a><br>related &nbsp;&nbsp;<a href="coding-agent-benchmark.html">Coding agents on one model</a> (SWE-bench Verified)</div>
 
 <nav class="toc" aria-label="Contents">
 <h2>Contents</h2>
@@ -585,7 +585,7 @@ ssh -L 4096:127.0.0.1:4096 you@your-machine
 <tr><td class="nw">Effort</td><td><code>off</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>, per profile, or per conversation and per model within it. Only the levels a model tells apart are offered. Unset sends nothing, so an unchanged setup produces byte-identical requests.</td></tr>
 <tr><td class="nw">Steering</td><td>A message typed during a turn reaches that turn at the model's next tool call, in the order typed.</td></tr>
 <tr><td class="nw">Nearly-right tool names</td><td>A decorated name that unambiguously means one tool the agent has runs it and says which spelling worked. Resolution searches only the tools that agent was offered, so a misspelling cannot reach past a <code>tools</code> restriction.</td></tr>
-<tr><td class="nw">Model-specific handling</td><td>Selected by model ID: continuation instructions for muse models that stop during a task, a note asking Gemma for the character itself rather than LaTeX. The Web UI unwraps the LaTeX that arrives anyway, whoever wrote it.</td></tr>
+<tr><td class="nw">Model-specific handling</td><td>Selected by model ID: continuation instructions for muse models that stop during a task, a note asking Gemma for the character itself rather than LaTeX. The Web UI draws the LaTeX formulas that arrive anyway, whoever wrote them.</td></tr>
 <tr><td class="nw">Config from the environment</td><td>Any string may be <code>{env:NAME}</code> or <code>{env:NAME:-fallback}</code>. A missing variable is an error naming it and the field that asked for it, not an empty string that fails later as a 401.</td></tr>
 <tr><td class="nw">Event delivery</td><td>A client that falls behind is told rather than silently skipped: the stream ends, it reconnects, and it replays what it missed from the session log with no gap and no duplicate.</td></tr>
 <tr><td class="nw">Linux install</td><td>No root: a static binary in <code>~/.local/bin</code>, nothing written outside <code>$HOME</code>. A <code>.deb</code> and a portable tarball where root is available.</td></tr>

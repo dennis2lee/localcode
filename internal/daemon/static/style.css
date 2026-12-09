@@ -329,6 +329,9 @@ mark.find-hit {
   color: var(--on-accent);
   border-radius: 2px;
 }
+/* A match in a display formula marks the formula's whole line: the mark
+   holds the <math> element, which is a block of its own. */
+mark.find-hit:has(> math[display="block"]) { display: block; }
 mark.find-hit.current {
   background: var(--interactive);
   color: var(--on-accent);
@@ -845,6 +848,107 @@ mark.find-hit.current {
 #task-modal-body .msg-model a { color: var(--interactive); }
 #transcript .msg-model hr,
 #task-modal-body .msg-model hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+/* Formulas a model wrote in TeX, drawn as MathML by js/tex.js. Not
+   scoped to the transcript: a schedule's prompt and a translation are
+   rendered by the same function. The font has to be a maths font: one
+   without an OpenType MATH table draws a sum at text size and does not
+   stretch a bracket around a fraction. Windows has Cambria Math, macOS
+   STIX Two Math. */
+math.tex { font-family: math, "STIX Two Math", "Cambria Math", "Latin Modern Math", serif; font-size: 1.1em; }
+/* A display formula wider than the column scrolls inside itself, like a
+   table, rather than pushing the panels aside. */
+.math-display { overflow-x: auto; overflow-y: hidden; margin: 0 0 10px; padding: 2px 0; }
+math.tex .tex-boxed { border: 1px solid currentColor; padding: 0.15em 0.3em; }
+math.tex .tex-overline { border-top: max(1px, 0.06em) solid currentColor; padding-top: 0.1em; }
+math.tex .tex-underline { border-bottom: max(1px, 0.06em) solid currentColor; padding-bottom: 0.1em; }
+math.tex .tex-xlabel { padding: 0 0.3em; }
+math.tex .tex-unknown { color: var(--err); }
+math.tex .tex-bf { font-weight: bold; }
+math.tex .tex-it { font-style: italic; }
+math.tex .tex-sf { font-family: var(--f-ui); }
+math.tex .tex-tt { font-family: var(--f-mono); }
+/* Chromium reads neither columnalign nor text-align: right in a table
+   cell of a formula. It reads -webkit-right, and so does WebKit. */
+math.tex mtd.tex-right { text-align: right; text-align: -webkit-right; }
+math.tex mtd.tex-left { text-align: left; text-align: -webkit-left; }
+math.tex mtd.tex-center { text-align: center; text-align: -webkit-center; }
+math.tex mtable.tex-align > mtr > mtd,
+math.tex mtable.tex-gather > mtr > mtd { padding: 0.15em 0; }
+math.tex mtable.tex-align > mtr > mtd.tex-left { padding-right: 1em; }
+math.tex mtable.tex-cases > mtr > mtd { padding: 0.1em 1em 0.1em 0; }
+/* \arraystretch and \arraycolsep, when a formula sets them, arrive as
+   these two on the table itself. */
+math.tex mtable { --tex-stretch: 1; --tex-colsep: 0.5em; }
+math.tex mtable.tex-matrix > mtr > mtd { padding: calc(0.5ex + (var(--tex-stretch) - 1) * 1.5ex) var(--tex-colsep); }
+math.tex mtable.tex-small > mtr > mtd { padding: 0 0.25em; }
+/* A matrix's brackets sit close to it: no space outside the first and
+   the last column, unless a rule is drawn there. */
+math.tex mtable.tex-matrix > mtr > mtd:first-child:not(.tex-bl):not(.tex-bld) { padding-left: 0; }
+math.tex mtable.tex-matrix > mtr > mtd:last-child:not(.tex-br):not(.tex-brd) { padding-right: 0; }
+math.tex mtable.tex-cases > mtr > mtd:last-child { padding-right: 0; }
+math.tex mtable.tex-vcenter > mtr > mtd { padding: 0; }
+/* The rules of an array: | and : in its columns, \hline and \hdashline
+   between its rows, drawn as the borders of the cells beside them. */
+math.tex mtd.tex-bl { border-left: max(1px, 0.06em) solid currentColor; }
+math.tex mtd.tex-bld { border-left: max(1px, 0.06em) dashed currentColor; }
+math.tex mtd.tex-br { border-right: max(1px, 0.06em) solid currentColor; }
+math.tex mtd.tex-brd { border-right: max(1px, 0.06em) dashed currentColor; }
+math.tex mtd.tex-bt { border-top: max(1px, 0.06em) solid currentColor; }
+math.tex mtd.tex-btd { border-top: max(1px, 0.06em) dashed currentColor; }
+math.tex mtd.tex-bb { border-bottom: max(1px, 0.06em) solid currentColor; }
+math.tex mtd.tex-bbd { border-bottom: max(1px, 0.06em) dashed currentColor; }
+/* \bordermatrix: the brackets are the borders of the matrix inside the
+   labels, round unless it asked for square ones. */
+math.tex mtd.tex-bm-l { border-left: max(1px, 0.06em) solid currentColor; }
+math.tex mtd.tex-bm-r { border-right: max(1px, 0.06em) solid currentColor; }
+math.tex mtd.tex-bm-l.tex-bm-top { border-top-left-radius: 0.5em; }
+math.tex mtd.tex-bm-l.tex-bm-bottom { border-bottom-left-radius: 0.5em; }
+math.tex mtd.tex-bm-r.tex-bm-top { border-top-right-radius: 0.5em; }
+math.tex mtd.tex-bm-r.tex-bm-bottom { border-bottom-right-radius: 0.5em; }
+math.tex mtd.tex-bm-square.tex-bm-top { border-top: max(1px, 0.06em) solid currentColor; border-radius: 0; }
+math.tex mtd.tex-bm-square.tex-bm-bottom { border-bottom: max(1px, 0.06em) solid currentColor; border-radius: 0; }
+/* A numbered equation spans the column: its number at the right, and an
+   empty cell as wide at the left, so the formula stays centred. */
+math.tex mtable.tex-numbered { width: 100%; }
+math.tex mtable.tex-numbered > mtr > mtd.tex-eqpad,
+math.tex mtable.tex-numbered > mtr > mtd.tex-eqno { width: 50%; padding: 0; }
+math.tex mtd.tex-eqno { text-align: right; text-align: -webkit-right; }
+/* A commutative diagram: objects in the cells, arrows between them, and
+   the labels of a vertical arrow at its sides, at script size. */
+math.tex mtable.tex-cd > mtr > mtd { padding: 0.1em 0.2em; }
+math.tex .tex-cd-side { font-size: 0.75em; }
+math.tex .tex-cd-eq { border-top: max(1px, 0.06em) solid currentColor; border-bottom: max(1px, 0.06em) solid currentColor; }
+/* \cancel, \bcancel and \xcancel: a stroke across the box, drawn as a
+   gradient so it runs corner to corner at any size. */
+math.tex .tex-cancel, math.tex .tex-cancelto {
+  background: linear-gradient(to bottom right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em), transparent calc(50% + 0.04em));
+}
+math.tex .tex-bcancel {
+  background: linear-gradient(to top right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em), transparent calc(50% + 0.04em));
+}
+math.tex .tex-xcancel {
+  background:
+    linear-gradient(to bottom right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em), transparent calc(50% + 0.04em)),
+    linear-gradient(to top right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em), transparent calc(50% + 0.04em));
+}
+math.tex .tex-sout { text-decoration: line-through; }
+/* \phase: the angle of a phasor, a stroke up from the line at the left. */
+math.tex .tex-phase {
+  border-bottom: max(1px, 0.06em) solid currentColor; padding-left: 0.5em;
+  background: linear-gradient(to bottom right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.04em), currentColor calc(50% + 0.04em), transparent calc(50% + 0.04em)) no-repeat left bottom / 0.5em 100%;
+}
+math.tex .tex-angl { border-top: max(1px, 0.06em) solid currentColor; border-right: max(1px, 0.06em) solid currentColor; padding: 0.1em 0.15em 0 0.1em; }
+math.tex .tex-longdiv { border-top: max(1px, 0.06em) solid currentColor; border-left: max(1px, 0.06em) solid currentColor; border-bottom-left-radius: 0.4em 100%; padding: 0.1em 0.1em 0 0.3em; }
+math.tex .tex-colorbox { padding: 0.15em 0.3em; }
+math.tex .tex-circled { border: max(1px, 0.06em) solid currentColor; border-radius: 50%; padding: 0 0.25em; }
+math.tex .tex-rule { background: currentColor; }
+math.tex .tex-bold { font-weight: bold; }
+math.tex .tex-pmb { text-shadow: 0.03em 0 0 currentColor; }
+math.tex .tex-reflect { transform: scaleX(-1); }
+/* \llap and \clap: the content of a box with no width, moved to end at
+   it or to be centred on it. */
+math.tex .tex-llap { transform: translateX(-100%); }
+math.tex .tex-clap { transform: translateX(-50%); }
 aside {
   width: 280px;
   /* Stated rather than inherited from body, so the panel/centre contrast

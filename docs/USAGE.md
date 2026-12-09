@@ -1854,8 +1854,9 @@ Notes added to the system prompt for model families with known output habits, ma
 <summary>Details: where the table lives, LaTeX in replies</summary>
 
 * The table is `modelQuirks` in `internal/agent/quirks.go`. An entry may also set a default `keep_going` budget.
-* The Web UI and the TUI convert supported LaTeX symbols and text-format commands in replies to readable text: `\rightarrow`, `\sim`, Greek letters, relations, `\text`, `\mathbf`, `\mathrm`, `\boldsymbol`, nested commands included.
-* Only a dollar span containing a LaTeX command is converted. `$PATH`, `$5` and ordinary formulas stay as written.
+* The Web UI draws the formulas in replies. See [Model output renders as markdown](#model-output-renders-as-markdown).
+* The Web UI and the TUI convert a dollar span of LaTeX symbols and text-format commands to readable text: `\rightarrow`, `\sim`, Greek letters, relations, `\text`, `\mathbf`, `\mathrm`, `\boldsymbol`, nested commands included.
+* Only a dollar span containing a LaTeX command is converted. `$PATH` and `$5` stay as written. In the TUI, a formula stays as written.
 
 </details>
 
@@ -3806,6 +3807,7 @@ A switch the daemon applied and could not write to config.json shows a warning u
 * Newest first because a find in a conversation usually looks for where a path or error last came up.
 * The search goes round: past the oldest match it starts again at the newest.
 * The turn separator is not searched.
+* A match inside a drawn formula marks the whole formula. The text searched is the formula's characters as drawn, not its TeX source.
 * While a turn runs, a reply redrawn as it arrives loses its marks. The count is corrected when the turn ends or on the next step.
 * Switching conversation closes the bar.
 * **Esc** in the prompt box stops a running turn and leaves the bar open. **Esc** in the find field closes it.
@@ -3865,8 +3867,28 @@ A built-in offline renderer draws the model's replies. Model output cannot injec
 | Headings, emphasis, inline code, lists, blockquotes, links, horizontal rules | Raw HTML: shown as text |
 | Fenced code, highlighted for Go, JavaScript and TypeScript, Python, shell (`sh`, `bash`, `zsh`), JSON, YAML and Markdown. Other languages are shown untinted. | Other Markdown: shown as text |
 | GFM tables. A wide table scrolls sideways inside the transcript. | A copy button on code blocks: there is none. Select the text. |
-| LaTeX symbols a model writes for a math renderer: `$\rightarrow$` shows as →, `$\text{word}$` as its words, Greek letters and common operators as their characters | A `$` span with no backslash command, such as `$PATH` or a price: left as written. A span that is real maths after the symbols are replaced is left as written too. |
+| Formulas in TeX, drawn as MathML: `\(...\)` and `$...$` inline; `\[...\]`, `$$...$$`, and an environment such as `align` or `equation` at the start of a line as a block. What [Temml documents as supported](https://temml.org/docs/en/supported.html), with Temml's default options. See the details below. | A `$` that does not open or close a formula, or a span with no backslash command, such as `$PATH` or a price: left as written. A `$` opens with no space after it and closes with no space before it and no digit after it, on the same line. |
+| A `$` span of symbols and words only: `$\rightarrow$` shows as →, `$\text{word}$` as its words, Greek letters and common operators as their characters | A formula that does not parse, such as unbalanced braces: shown as written. A command the renderer does not know: its name in red inside the drawn formula. In a `$` span, the span is left as written. |
+| | `\href`, `\url`, `\includegraphics`, `\class`, `\id`, `\style` and `\data`: the command's name in red and its arguments as maths, as Temml shows them without `trust`. No link, image or attribute is made. |
 | Every `http://` or `https://` address as a link, in prose, inline code and code blocks | |
+
+<details>
+<summary>Details: what a formula may contain</summary>
+
+* Symbols: Greek and Hebrew letters, the AMS and `stmaryrd` relations, operators, arrows and delimiters, `\not` before any of them, and the colon forms of `mathtools` (`\coloneqq` and the rest).
+* Layout: fractions (`\frac`, `\dfrac`, `\cfrac`, `\genfrac`, `\sfrac`, and `\over`, `\atop`, `\choose`, `\above` inside a group), roots, binomials, scripts and primes, limits (`\limits`, `\nolimits`), `\sideset`, `\prescript`, `\substack`, `\overset`, `\underset`, braces with labels, extensible arrows (`\xrightarrow[below]{above}` and the rest), `\smash`, phantoms, `\llap`, `\rlap`, `\clap`, `\raisebox`, `\vcenter`, and every spacing command, negative ones included.
+* Fonts and sizes: `\mathbb`, `\mathcal`, `\mathfrak`, `\mathscr`, `\boldsymbol` and the other alphabets; `\rm`, `\bf` and the other switches; `\tiny` to `\Huge`; `\displaystyle` and its kin; `\text` with accents (`\'e`), `\textsc` and `$...$` inside it; `\verb`; `\char`.
+* Colour: `\color`, `\textcolor`, `\colorbox`, `\fcolorbox`, `\definecolor`, the `dvips` and `xcolor` names, CSS names, `#rrggbb`, and the `RGB`, `rgb`, `HTML`, `gray` and `cmyk` models.
+* Annotation: `\boxed`, `\fbox`, `\cancel`, `\bcancel`, `\xcancel`, `\cancelto`, `\sout`, `\phase`, `\angl`, `\longdiv`, `\textcircled`, `\rule`.
+* Environments: `matrix` and its bracketed and starred forms, `smallmatrix`, `array`, `darray` and `subarray` with `|`, `:`, `\hline` and `\hdashline`, `cases`, `dcases`, `rcases`, `drcases`, `aligned`, `alignedat`, `gathered`, `split`, `align`, `alignat`, `flalign`, `gather`, `equation`, `multline`, `eqnarray` and their starred forms, `CD`. Also `\matrix`, `\pmatrix` and `\bordermatrix` in plain TeX form, and `\arraystretch` and `\arraycolsep`.
+* Macros: `\def`, `\gdef`, `\edef`, `\xdef`, `\global`, `\let`, `\futurelet`, `\newcommand`, `\renewcommand` and `\providecommand`, with parameters, delimited parameters and an optional first argument.
+* Packages: `braket` (`\bra`, `\ket`, `\braket`, `\set` and their capitalised forms), `physics` (`\qty`, `\abs`, `\norm`, `\dv`, `\pdv`, `\expval`, `\comm`, `\vb`, `\grad` and the rest), `derivative` (`\odv`), and `mhchem` (`\ce` and `\pu`: formulas, charges, states, coefficients, isotopes, bonds, adducts and arrows with labels).
+* The formulas of one reply form one document, as on a LaTeX page. A macro made with `\gdef` or `\global` is there for the formulas after it; one made with `\def` or `\newcommand` ends with its formula. Equations are numbered through the reply. `\tag`, `\notag`, `\label`, `\ref` and `\eqref` work across its formulas, a reference to a later one included. An unresolved reference shows `??`. Each reply starts again.
+* Limits: a formula of up to 8,000 characters, nested up to 50 deep, with up to 1,000 macro expansions that grow it to at most 20,000 characters. A formula past a limit is shown as written. A reply whose macros copy more than 4,000,000 characters between its formulas shows the rest as written.
+* The browser draws the formula with the system's maths font: Cambria Math on Windows, STIX Two Math on macOS. A horizontal arrow stretches under a long label only where that font has the variants: in STIX Two Math, `←` and `⇒` stretch and `→` keeps its own width.
+* The TUI does not draw formulas. A formula stays as written there.
+
+</details>
 
 A link opens in your own browser: a new tab in a browser, and the system's default browser from the desktop window. A link always opens the address it shows.
 

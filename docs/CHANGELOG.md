@@ -1,9 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.198.0
+
+The Web UI draws the formulas in a model's reply, everything Temml documents as supported, instead of showing their LaTeX.
+
+**Added**
+
+* Web UI and desktop window: a formula written in TeX is drawn as MathML. `\(...\)` and `$...$` are inline; `\[...\]`, `$$...$$`, and an environment such as `align` or `equation` at the start of a line are display blocks. A reply showed `\[ \sum_{i=1}^{n} i = \frac{n(n+1)}{2} \]` as typed
+* What a formula may contain is what Temml documents as supported, with Temml's default options: its symbols, alphabets, accents, sizes, colours, spacing, annotations such as `\cancel` and `\colorbox`, the matrix, `array`, `cases`, alignment and `CD` environments with rules between rows and columns, macros (`\def`, `\newcommand`, `\let` and the rest), and the `braket`, `physics` and `mhchem` commands
+* The formulas of one reply are one document: a `\gdef` macro reaches the formulas after it, equations are numbered through the reply, and `\ref` and `\eqref` find a `\label` in any of them
+* A formula the renderer cannot read, such as one with unbalanced braces or a macro that expands without end, is shown as written, with no markdown applied inside it. A command it does not know is shown by name in red inside the drawn formula. So are `\href`, `\url`, `\includegraphics`, `\class`, `\id`, `\style` and `\data`, as Temml shows them without `trust`
 
 **Changed**
 
+* A `$` span is a formula under Pandoc's rules: it opens on a `$` with no space after it, closes on the next `$` on the line with no space before it and no digit after it, and holds a LaTeX command. `$5 and $10` and `$PATH:$HOME` stay text. A span of symbols only, such as `$\rightarrow$`, still shows as the character
+* Find in the conversation: a match inside a formula marks the whole formula. Marking one character of it split the formula's layout
 * The gate splits its five slowest Go test packages into several `go test` processes on a machine with 8 or more cores, and runs the Web UI suite once instead of three times. The whole gate went from 215s to 144s and 154s on an Apple M5. `CHECK_SHARDS=off` runs it as before
 
 ## v0.197.0

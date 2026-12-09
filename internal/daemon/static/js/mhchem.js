@@ -1,0 +1,320 @@
+// mhchem's \ce and \pu, turned into the TeX js/tex.js draws.
+//
+// \ce{2H2 + O2 -> 2H2O} is how a model writes a reaction: element
+// symbols upright, the digits after them as subscripts, a charge at the
+// end of a formula as a superscript, arrows with what goes over them in
+// brackets. This reads that notation and writes the TeX for it, which
+// tex.js then parses like any other formula. It reads the forms mhchem
+// documents for formulas, charges, states, coefficients, isotopes,
+// bonds, adducts and arrows; it does not read mhchem's text mode or its
+// oxidation-state and electron-dot forms. \pu{75.3 J // mol K} is a
+// number with its units: the units upright, // as a fraction, a space
+// as a thin space and an exponent as a superscript.
+//
+// Both throw on what they cannot read; tex.js turns that into a formula
+// it cannot draw, so the source is shown as written.
+
+const MAX = 2000;
+
+// Arrows, longest first so <=>> is not read as <=> and >.
+const ARROWS = [
+  ['<=>>', '\\xrightleftharpoons'],
+  ['<<=>', '\\xrightleftharpoons'],
+  ['<-->', '\\xrightleftarrows'],
+  ['<=>', '\\xrightleftharpoons'],
+  ['<->', '\\xleftrightarrow'],
+  ['->', '\\xrightarrow'],
+  ['<-', '\\xleftarrow'],
+];
+
+// The end of the braced group or $...$ that starts at i, or -1.
+function closeOf(s, i) {
+  if (s[i] === '$') return s.indexOf('$', i + 1);
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    if (s[j] === '\\') {
+      j++;
+      continue;
+    }
+    if (s[j] === '{') depth++;
+    else if (s[j] === '}' && --depth === 0) return j;
+  }
+  return -1;
+}
+
+// The text of a [bracket] at i, and the index after it, or null.
+function bracket(s, i) {
+  if (s[i] !== '[') return null;
+  let depth = 0;
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] === '\\') {
+      j++;
+      continue;
+    }
+    if (s[j] === '{') depth++;
+    else if (s[j] === '}') depth--;
+    else if (s[j] === ']' && depth === 0) return { text: s.slice(i + 1, j), end: j + 1 };
+  }
+  throw new Error('an unclosed [ in \\ce');
+}
+
+const isUpper = (c) => c >= 'A' && c <= 'Z';
+const isLower = (c) => c >= 'a' && c <= 'z';
+const isDigit = (c) => c >= '0' && c <= '9';
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\n';
+
+// The text of a script after ^ or _ at i: {...}, or a run such as 2+ or
+// II, and the index after it.
+function script(s, i, charge) {
+  if (s[i] === '{') {
+    const close = closeOf(s, i);
+    if (close < 0) throw new Error('an unclosed { in \\ce');
+    return { text: s.slice(i + 1, close), end: close + 1 };
+  }
+  if (s[i] === '$') {
+    const close = closeOf(s, i);
+    if (close < 0) throw new Error('an unclosed $ in \\ce');
+    return { text: s.slice(i + 1, close), end: close + 1, math: true };
+  }
+  const run = charge ? /[0-9]*[+-]|[0-9]+|[A-Za-z]+/y : /[0-9]+|[A-Za-z]/y;
+  run.lastIndex = i;
+  const m = run.exec(s);
+  if (!m) throw new Error('a script without its text in \\ce');
+  return { text: m[0], end: i + m[0].length };
+}
+
+// sup writes a superscript: a charge, an oxidation state, a mass number.
+function sup(text, math) {
+  if (math) return `^{${text}}`;
+  const m = /^([0-9]*)([+-])$/.exec(text);
+  if (m) return `^{${m[1]}${m[2] === '-' ? '-' : '+'}}`;
+  if (/^[A-Za-z]+$/.test(text)) return `^{\\mathrm{${text}}}`;
+  return `^{${text}}`;
+}
+
+export function ceToTex(src) {
+  if (typeof src !== 'string' || src.length > MAX) throw new Error('\\ce too long');
+  const s = src;
+  let out = '';
+  let i = 0;
+  // start: at the start of a word, where digits are a coefficient and a
+  // script is an isotope's. formula: after an element or a bracket,
+  // where digits are a subscript.
+  let start = true;
+  let formula = false;
+  let prescript = false;
+  const emit = (tex) => {
+    out += out && /\\[A-Za-z]+$/.test(out) && /^[A-Za-z]/.test(tex) ? ` ${tex}` : tex;
+  };
+  while (i < s.length) {
+    const c = s[i];
+    if (isSpace(c)) {
+      while (i < s.length && isSpace(s[i])) i++;
+      if (!out.endsWith(' ')) out += ' ';
+      start = true;
+      formula = false;
+      continue;
+    }
+    // A word on its own: + between species, v and ^ for a precipitate and
+    // a gas.
+    const word = /[^\s]+/y;
+    word.lastIndex = i;
+    const w = start ? word.exec(s)[0] : '';
+    if (start && (w === '+' || w === 'v' || w === '^' || w === '=' || w === '-')) {
+      emit({ '+': '+', v: '\\downarrow', '^': '\\uparrow', '=': '=', '-': '-' }[w]);
+      i += w.length;
+      continue;
+    }
+    const arrow = ARROWS.find(([a]) => s.startsWith(a, i));
+    if (arrow) {
+      i += arrow[0].length;
+      const above = bracket(s, i);
+      if (above) i = above.end;
+      const below = above ? bracket(s, i) : null;
+      if (below) i = below.end;
+      const label = (b) => (b && b.text.trim() ? ceLabel(b.text) : '');
+      const under = label(below);
+      emit(`${arrow[1]}${under ? `[${under}]` : ''}{${label(above)}}`);
+      start = true;
+      formula = false;
+      continue;
+    }
+    if (c === '$') {
+      const close = closeOf(s, i);
+      if (close < 0) throw new Error('an unclosed $ in \\ce');
+      emit(`{${s.slice(i + 1, close)}}`);
+      i = close + 1;
+      start = false;
+      formula = true;
+      continue;
+    }
+    if (c === '\\') {
+      const m = /\\([A-Za-z]+|.)/y;
+      m.lastIndex = i;
+      const got = m.exec(s);
+      if (!got) throw new Error('a backslash at the end of \\ce');
+      emit(got[0]);
+      i += got[0].length;
+      start = false;
+      formula = true;
+      continue;
+    }
+    if (c === '{') {
+      const close = closeOf(s, i);
+      if (close < 0) throw new Error('an unclosed { in \\ce');
+      emit(`{${s.slice(i + 1, close)}}`);
+      i = close + 1;
+      start = false;
+      formula = true;
+      continue;
+    }
+    if (c === '^' || c === '_') {
+      const sc = script(s, i + 1, c === '^');
+      const tex = c === '^' ? sup(sc.text, sc.math) : `_{${sc.text}}`;
+      // An isotope's numbers come before its symbol, on an empty base:
+      // ^{227}_{90}Th.
+      emit((start || !formula) && !prescript ? `{}${tex}` : tex);
+      i = sc.end;
+      prescript = (start || prescript) && i < s.length && (s[i] === '^' || s[i] === '_');
+      start = false;
+      formula = !prescript;
+      continue;
+    }
+    if (isDigit(c)) {
+      const m = /[0-9]+(?:[.,][0-9]+)?(?:\/[0-9]+)?/y;
+      m.lastIndex = i;
+      const num = m.exec(s)[0];
+      if (start || !formula) {
+        // A coefficient: 2H2O, 1/2O2.
+        const frac = /^([0-9]+)\/([0-9]+)$/.exec(num);
+        emit(frac ? `\\tfrac{${frac[1]}}{${frac[2]}}` : num);
+        i += num.length;
+        start = false;
+        formula = false;
+        continue;
+      }
+      // After a formula: a charge if a sign ends the word, Ca2+; else a
+      // subscript, H2O.
+      const digits = /^[0-9]+/.exec(num)[0];
+      const signAfter = s[i + digits.length];
+      const endAfter = s[i + digits.length + 1];
+      if ((signAfter === '+' || signAfter === '-') && (endAfter === undefined || isSpace(endAfter) || endAfter === ')' || endAfter === ']')) {
+        emit(sup(`${digits}${signAfter}`));
+        i += digits.length + 1;
+      } else {
+        emit(`_{${digits}}`);
+        i += digits.length;
+      }
+      continue;
+    }
+    if (isUpper(c) || isLower(c)) {
+      const m = /[A-Za-z]+/y;
+      m.lastIndex = i;
+      let letters = m.exec(s)[0];
+      // An element is a capital and up to two small letters; a run of
+      // capitals is several elements: NaCl, CO, HCl.
+      if (isUpper(c)) letters = /^[A-Z][a-z]*/.exec(letters)[0];
+      emit(`\\mathrm{${letters}}`);
+      i += letters.length;
+      start = false;
+      formula = true;
+      continue;
+    }
+    if (c === '(' || c === '[') {
+      emit(c === '[' ? '\\lbrack ' : '(');
+      i++;
+      start = false;
+      formula = false;
+      continue;
+    }
+    if (c === ')' || c === ']') {
+      emit(c === ']' ? '\\rbrack ' : ')');
+      i++;
+      start = false;
+      formula = true;
+      continue;
+    }
+    if (c === '+' || c === '-') {
+      // At the end of a formula, a charge: Na+, OH-. Between two parts of
+      // one, a bond: CH3-CH3.
+      const next = s[i + 1];
+      const ends = next === undefined || isSpace(next) || next === ')' || next === ']' || next === '$';
+      if (formula && ends) emit(sup(c));
+      else if (c === '-' && formula) emit('\\mathord{-}');
+      else emit(c);
+      i++;
+      start = false;
+      continue;
+    }
+    if (c === '=' || c === '#') {
+      emit(c === '=' ? '\\mathord{=}' : '\\mathord{\\equiv}');
+      i++;
+      start = false;
+      formula = false;
+      continue;
+    }
+    if (c === '*' || c === '.' || c === '·') {
+      // An adduct: CuSO4*5H2O. What follows starts a new formula.
+      emit('\\,\\cdot\\,');
+      i++;
+      start = true;
+      formula = false;
+      continue;
+    }
+    if (c === '&' || c === ',' || c === ';' || c === ':' || c === '~' || c === '<' || c === '>' || c === '|' || c === '/' || c === '!' || c === '?' || c === "'") {
+      emit(c === '~' ? '\\sim ' : c);
+      i++;
+      start = c === '&';
+      formula = false;
+      continue;
+    }
+    throw new Error(`a character \\ce cannot read: ${c}`);
+  }
+  return out.trim();
+}
+
+// ceLabel reads what goes over or under an arrow: a formula, unless it
+// is maths ($...$) or a command (\Delta).
+function ceLabel(text) {
+  const t = text.trim();
+  if (/^\$[^$]*\$$/.test(t)) return t.slice(1, -1);
+  if (/^[a-z ]+$/.test(t) && t.length > 2) return `\\text{${t}}`;
+  return ceToTex(t);
+}
+
+// puToTex reads a physical unit: a number, then units, with // or / for
+// division and ^ or a digit after a unit for its power.
+export function puToTex(src) {
+  if (typeof src !== 'string' || src.length > MAX) throw new Error('\\pu too long');
+  const m = /^\s*([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?)\s*[-+]?[0-9]+|\s*\\pm\s*[0-9.,]+)*)?\s*(.*?)\s*$/s.exec(src);
+  let num = m[1] || '';
+  num = num.replace(/([0-9.,]+)\s*[eE]\s*([-+]?[0-9]+)/, '$1\\times 10^{$2}').replace(/\\times\s*10\^?\s*([-+]?[0-9]+)(?!\})/, '\\times 10^{$1}');
+  const units = m[2];
+  if (!units) return num;
+  const half = (part) => {
+    const words = part.trim().split(/\s+|(?<=[A-Za-z0-9}])\.(?=[A-Za-z\\])|\*/).filter(Boolean);
+    // A prefix written as a command goes with the unit after it: \mu m.
+    for (let k = words.length - 2; k >= 0; k--) {
+      if (/^\\[A-Za-z]+$/.test(words[k])) words.splice(k, 2, `${words[k]} ${words[k + 1]}`);
+    }
+    return words.map(unit).join('\\,');
+  };
+  let tex;
+  const slashes = units.split('//');
+  if (slashes.length === 2) tex = `\\frac{${half(slashes[0])}}{${half(slashes[1])}}`;
+  else if (slashes.length === 1) {
+    const parts = units.split('/');
+    tex = parts.map(half).join('/');
+  } else throw new Error('\\pu with more than one //');
+  return num ? `${num}\\,${tex}` : tex;
+}
+
+// unit draws one unit with its power: m, s^-1, m2, \mu m, °C.
+function unit(u) {
+  const m = /^(\\[A-Za-z]+\s*)?([A-Za-z°Ωµμ%]+)?(?:\^?\{?([-+]?[0-9]+)\}?)?$/.exec(u);
+  if (!m || (!m[1] && !m[2])) throw new Error(`a unit \\pu cannot read: ${u}`);
+  const prefix = m[1] ? m[1].trim() : '';
+  const name = m[2] ? `\\mathrm{${m[2]}}` : '';
+  const power = m[3] ? `^{${m[3]}}` : '';
+  return `${prefix}${prefix && name ? ' ' : ''}${name}${power}`;
+}

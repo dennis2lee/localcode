@@ -915,9 +915,10 @@ func unwrapMathOutsideSpans(ln string) string {
 }
 
 // The LaTeX a model writes for a client that renders it, unwrapped for
-// one that does not. Ported from the browser's unwrapMath with the same
-// deliberate narrowness: a $ span is touched only when it holds a
-// backslash command (a price and $PATH are left alone), and only
+// one that does not. Ported from the browser's unwrapSymbols (the Web UI
+// keeps it for symbol-only spans and draws every other formula), with
+// the same deliberate narrowness: a $ span is touched only when it holds
+// a backslash command (a price and $PATH are left alone), and only
 // commands with an obvious plain-text equivalent translate, so nothing
 // is invented for real formulae — those keep their delimiters.
 var mdMathSymbols = map[string]string{

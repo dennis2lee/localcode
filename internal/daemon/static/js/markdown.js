@@ -1,5 +1,6 @@
 import { escapeHtml } from './format.js';
 import { highlightCode } from './highlight.js';
+import { newTexDocument, texToMathML } from './tex.js';
 
 // renderMarkdown turns model output into safe HTML for display. It is
 // deliberately small (no dependency, this is a fully offline app) and
@@ -70,6 +71,15 @@ export function renderMarkdown(src) {
     return spanToken(spans.length - 1);
   });
 
+  // 3b. Formulas: \( \), \[ \], $$ $$, a display environment and a $ span
+  // with a LaTeX command in it. Held aside like code, and for the same
+  // reason: an underscore, an asterisk or a pipe inside one is the
+  // formula's, not markdown's. After the code, so a formula written as
+  // code stays code; before the lines are split, so a display formula
+  // written over several lines is one.
+  const maths = [];
+  text = holdMath(text, maths);
+
   // 4. Block-level constructs, line by line: headers, quotes, rules,
   // and list runs (consecutive - / * / N. lines become one <ul>/<ol>).
   const lines = text.split('\n');
@@ -101,11 +111,23 @@ export function renderMarkdown(src) {
     const numbered = line.match(/^\d+\.\s+(.*)$/);
     const quote = line.match(/^&gt;\s?(.*)$/);
     const isPlaceholder = /^\u0000\d+\u0000$/.test(line);
+    const mathLine = line.match(/^\s*\u0004(\d+)\u0004\s*$/);
+    const displayMath = mathLine && maths[+mathLine[1]].block;
     if (isPlaceholder) {
       // A spliced-in code block: pass the line through untouched rather
       // than wrapping it in <p>, which would nest <pre> inside <p>.
       endBlock();
       out.push(line);
+    } else if (displayMath) {
+      // A display formula on its own line is a block. Straight after a
+      // list item, with no blank line between, it belongs to that item:
+      // ending the list there restarted a numbered list at 1.
+      if (listTag && para.length === 0 && out[out.length - 1].endsWith('</li>')) {
+        out[out.length - 1] = out[out.length - 1].slice(0, -'</li>'.length) + displayMath + '</li>';
+      } else {
+        endBlock();
+        out.push(displayMath);
+      }
     } else if (h) {
       endBlock();
       out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
@@ -135,7 +157,9 @@ export function renderMarkdown(src) {
   endBlock();
   text = out.join('\n');
 
-  // 5. Splice the code back in, inline spans and fenced blocks alike.
+  // 5. Splice the code back in, inline spans and fenced blocks alike,
+  // and the formulas.
+  text = text.replace(/\u0004(\d+)\u0004/g, (_, i) => maths[+i].inline);
   text = text.replace(/\u0001(p?)(\d+)\u0001/g, (_, plain, i) => (plain ? spans[+i].plain : spans[+i].html));
   text = text.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
   return text;
@@ -228,20 +252,18 @@ function tableAt(lines, i, out, endBlock) {
   return n - i;
 }
 
-// The LaTeX a model writes for a client that renders it, unwrapped for
-// one that does not.
+// A symbol the model wrote as LaTeX, unwrapped to the character.
 //
 // Some models — Gemma is the one this was reported for — write arrows and
-// symbols as `$\rightarrow$` and names as `$\text{Bla}$`, which is right
-// in a chat client with MathJax in it and literal noise here: the dollars
-// and the backslashes are shown exactly as typed. The models are asked not
-// to (see internal/agent/quirks.go), and this is the other half, for the
-// replies that already exist and the times the model does it anyway.
+// symbols as `$\rightarrow$` and names as `$\text{Bla}$`, in running
+// text. Those read better as the character in the paragraph's own type
+// than as a formula, so a $ span that is nothing but such symbols becomes
+// its text (unwrapSymbols), and any other formula is drawn (js/tex.js).
+// The models are also asked not to (see internal/agent/quirks.go): the
+// terminal cannot draw a formula at all.
 //
-// Deliberately narrow. A `$` span is only touched when it contains a
-// backslash command, so a shell variable, a price, and `$PATH` are all
-// left alone; and only commands with an obvious plain-text equivalent are
-// translated, so nothing is invented for the ones that do not have one.
+// Only commands with an obvious plain-text equivalent are translated, so
+// nothing is invented for the ones that do not have one.
 const mathSymbols = {
   // Arrows.
   rightarrow: '→', to: '→', longrightarrow: '→', Rightarrow: '⇒', implies: '⇒',
@@ -286,25 +308,172 @@ function stripFontCommands(s) {
   return s;
 }
 
-export function unwrapMath(s) {
-  return s.replace(/\$\$?([^$\n]+?)\$?\$/g, (whole, body) => {
-    if (!body.includes('\\')) return whole; // no LaTeX in it; not ours to touch
-    let out = stripFontCommands(body)
-      .replace(/\\([a-zA-Z]+)/g, (cmd, name) => (Object.prototype.hasOwnProperty.call(mathSymbols, name) ? mathSymbols[name] : cmd))
-      // Escaped punctuation, which is only escaped because it was inside
-      // maths. Deliberately not & or #: this text has already been through
-      // escapeHtml, and putting a bare & back would undo that.
-      .replace(/\\([%_])/g, '$1')
-      // Thin spaces: \, \; \! and a backslash-space are all spacing
-      // inside a formula and nothing outside one.
-      .replace(/\\[,;!:> ]/g, ' ')
-      .replace(/ +/g, ' ');
-    out = out.trim();
-    // If it still carries backslashes, this is real maths rather than a
-    // symbol in disguise. Leaving it as it was at least keeps the
-    // delimiters, which say "this was meant to be a formula".
-    return /\\/.test(out) ? whole : out;
-  });
+// unwrapSymbols returns the text of a $ span's escaped body when it is
+// only symbols and words, or null when it is a formula.
+function unwrapSymbols(body) {
+  let out = stripFontCommands(body)
+    .replace(/\\([a-zA-Z]+)/g, (cmd, name) => (Object.prototype.hasOwnProperty.call(mathSymbols, name) ? mathSymbols[name] : cmd))
+    // Escaped punctuation, which is only escaped because it was inside
+    // maths. Deliberately not & or #: this text has already been through
+    // escapeHtml, and putting a bare & back would undo that.
+    .replace(/\\([%_])/g, '$1')
+    // Thin spaces: \, \; \! and a backslash-space are all spacing
+    // inside a formula and nothing outside one.
+    .replace(/\\[,;!:> ]/g, ' ')
+    .replace(/ +/g, ' ');
+  out = out.trim();
+  // A backslash left over is a command with no plain form, or a ^ or _
+  // is a script: this is a formula.
+  return /[\\^_]/.test(out) ? null : out;
+}
+
+const mathToken = (i) => `\u0004${i}\u0004`;
+// bareURL, anchored where the scan stands. Made on first use: bareURL is
+// declared further down this module.
+let urlAt = null;
+// The environments a model writes as a display of their own, without
+// \[ \] around them. Only at the start of a line: in a sentence,
+// "\begin{align}" is more likely to be about the environment.
+const displayEnv = /\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray)\*?)\}/y;
+
+// closeAt finds where a formula that opened before i closes: the index
+// of closer, or -1. It does not cross a code placeholder or a blank line
+// (a formula does not run on past its paragraph), nor, unless lines is
+// set, a line end. A backslash and the character after it are one: \\
+// and \$ close nothing.
+function closeAt(t, i, closer, lines) {
+  for (let j = i; j < t.length; j++) {
+    if (t.startsWith(closer, j)) return j;
+    const c = t[j];
+    if (c === '\\') { j++; continue; }
+    if (c < '\u0005') return -1;
+    if (c === '\n') {
+      if (!lines) return -1;
+      let k = j + 1;
+      while (t[k] === ' ' || t[k] === '\t') k++;
+      if (t[k] === '\n') return -1;
+    }
+  }
+  return -1;
+}
+
+// holdMath replaces each formula in escaped text with a placeholder and
+// puts what it is drawn as in maths: the <math> element, inline and as a
+// block. A formula js/tex.js cannot read is held as the text it was, so
+// markdown does not take its underscores for emphasis either.
+//
+// The $ rules are Pandoc's, so a dollar is a dollar unless it plainly
+// opens a formula: a $ span opens on a $ with no space after it, closes
+// on the next $ on the line with no space before it and no digit after
+// it, and holds a LaTeX command. "$5 and $10" and "$PATH:$HOME" are not
+// formulas. A $ span the converter shows a command in by name is not
+// drawn either: a dollar is ambiguous, and \( \) is not.
+//
+// The formulas of one reply are one document, as on a LaTeX page: a
+// macro one of them defines with \gdef is there for the ones after it,
+// equations are numbered through the reply, and \ref finds a \label in
+// any of them, the ones after it included.
+function holdMath(t, maths) {
+  let out = '';
+  let last = 0;
+  const doc = newTexDocument();
+  // The formulas with a \ref to a label not yet seen, and the document as
+  // it stood before each: drawn again at the end, with every label.
+  const later = [];
+  const hold = (start, end, src, display, dollar) => {
+    let block = null;
+    let html = dollar ? unwrapSymbols(src) : null;
+    if (html === null) {
+      const before = { macros: new Map(doc.macros), labels: new Map(doc.labels), eqn: doc.eqn };
+      const ml = texToMathML(unescapeHtml(src), display, doc);
+      if (ml !== null && !(dollar && ml.includes('tex-unknown'))) {
+        html = ml;
+        if (display) block = `<div class="math-display">${ml}</div>`;
+        if (doc.unresolved) later.push({ index: maths.length, src, display, before });
+      } else {
+        // A $ span that turns out not to be drawn leaves the document as
+        // it found it.
+        Object.assign(doc, before);
+      }
+    }
+    if (html === null) {
+      html = t.slice(start, end);
+      if (display) block = `<p>${html}</p>`;
+    }
+    maths.push({ inline: html, block });
+    out += t.slice(last, start) + mathToken(maths.length - 1);
+    last = end;
+  };
+  for (let i = 0; i < t.length;) {
+    const c = t[i];
+    if (c === 'h' && (t.startsWith('http://', i) || t.startsWith('https://', i))) {
+      // An address is not a formula, whatever it has in it.
+      if (!urlAt) urlAt = new RegExp(bareURL.source, 'uy');
+      urlAt.lastIndex = i;
+      const m = urlAt.exec(t);
+      i += m ? m[0].length : 1;
+      continue;
+    }
+    if (c === '\\') {
+      const n = t[i + 1];
+      if (n === '(' || n === '[') {
+        const end = closeAt(t, i + 2, n === '(' ? '\\)' : '\\]', true);
+        if (end > i + 2) {
+          hold(i, end + 2, t.slice(i + 2, end), n === '[', false);
+          i = end + 2;
+          continue;
+        }
+      }
+      if (n === 'b' && /^[ \t]*$/.test(t.slice(t.lastIndexOf('\n', i - 1) + 1, i))) {
+        displayEnv.lastIndex = i;
+        const m = displayEnv.exec(t);
+        if (m) {
+          const endTag = `\\end{${m[1]}}`;
+          const end = closeAt(t, i + m[0].length, endTag, true);
+          if (end >= 0) {
+            hold(i, end + endTag.length, t.slice(i, end + endTag.length), true, false);
+            i = end + endTag.length;
+            continue;
+          }
+        }
+      }
+      i += 2;
+      continue;
+    }
+    if (c === '$' && t[i + 1] === '$') {
+      const end = closeAt(t, i + 2, '$$', true);
+      if (end > i + 2) {
+        hold(i, end + 2, t.slice(i + 2, end), true, false);
+        i = end + 2;
+      } else {
+        i += 2;
+      }
+      continue;
+    }
+    if (c === '$') {
+      const end = /\s/.test(t[i + 1] || ' ') ? -1 : closeAt(t, i + 1, '$', false);
+      if (end < 0 || /\s/.test(t[end - 1]) || /[0-9]/.test(t[end + 1] || '')) {
+        // No closer, or one that is not: this $ is a dollar, and the next
+        // one may still open a formula.
+        i++;
+        continue;
+      }
+      const body = t.slice(i + 1, end);
+      if (/\\[A-Za-z]/.test(body)) hold(i, end + 1, body, false, true);
+      // A pair that holds no command is two dollars: neither opens one.
+      i = end + 1;
+      continue;
+    }
+    i++;
+  }
+  for (const { index, src, display, before } of later) {
+    const again = { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work };
+    const ml = texToMathML(unescapeHtml(src), display, again);
+    if (ml === null) continue;
+    doc.work = again.work;
+    maths[index] = { inline: ml, block: display ? `<div class="math-display">${ml}</div>` : null };
+  }
+  return out + t.slice(last);
 }
 
 // Underscores inside a word are part of the word, not emphasis.
@@ -487,8 +656,7 @@ let codeSpans = [];
 // address is full of underscores and asterisks that are not emphasis
 // ("/_next/static/", "?q=*"), and the emphasis rules would cut it up. The
 // text of a [text](address) link still gets its emphasis, except an
-// address written in it, which is held aside the same way. Math is
-// unwrapped after the links are held aside, so it cannot edit one either.
+// address written in it, which is held aside the same way.
 //
 // The address of [text](address) is held to what a bare one is: the
 // same characters, so a placeholder for a code span or a code block
@@ -548,5 +716,5 @@ export function inline(s) {
     })
     .replace(bareURL, bare);
   const restore = (str) => str.replace(/\u0002(\d+)\u0002/g, (_, i) => restore(links[+i]));
-  return restore(emphasis(unwrapMath(out)));
+  return restore(emphasis(out));
 }

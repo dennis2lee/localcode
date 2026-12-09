@@ -116,7 +116,7 @@ figcaption{font-size:.85rem;color:var(--muted);margin-top:.6em}
 
 <p class="lang"><a href="where-localcode-differs.html">English</a> &nbsp;&middot;&nbsp; <span>한국어</span></p>
 
-<div class="meta">version &nbsp;&nbsp;&nbsp;0.197.0<br>date &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-12-07<br>source &nbsp;&nbsp;&nbsp;<a href="https://github.com/dennis2lee/localcode">github.com/dennis2lee/localcode</a><br>related &nbsp;&nbsp;<a href="coding-agent-benchmark.html">Coding agents on one model</a> (SWE-bench Verified)</div>
+<div class="meta">version &nbsp;&nbsp;&nbsp;0.198.0<br>date &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2026-12-07<br>source &nbsp;&nbsp;&nbsp;<a href="https://github.com/dennis2lee/localcode">github.com/dennis2lee/localcode</a><br>related &nbsp;&nbsp;<a href="coding-agent-benchmark.html">Coding agents on one model</a> (SWE-bench Verified)</div>
 
 <nav class="toc" aria-label="목차">
 <h2>목차</h2>
@@ -579,7 +579,7 @@ ssh -L 4096:127.0.0.1:4096 you@your-machine
 <tr><td class="nw">Effort</td><td><code>off</code>, <code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code>를 프로파일별로, 또는 대화별로 그리고 그 안에서 모델별로. 해당 모델이 구분하는 레벨만 제시합니다. 설정하지 않으면 아무것도 보내지 않으므로, 손대지 않은 환경의 요청은 바이트까지 그대로입니다.</td></tr>
 <tr><td class="nw">진행 중 지시</td><td>턴이 도는 동안 입력한 메시지가 모델의 다음 도구 호출 지점에서 그 턴에 전달됩니다. 입력한 순서대로입니다.</td></tr>
 <tr><td class="nw">거의 맞는 도구 이름</td><td>장식이 붙었지만 그 에이전트가 실제로 가진 도구 하나를 명확히 가리키는 이름은 실행하고 어느 철자가 맞았는지 알려줍니다. 해석은 그 에이전트에게 제공된 도구 안에서만 이루어지므로, 오타가 <code>tools</code> 제한을 넘어설 수 없습니다.</td></tr>
-<tr><td class="nw">모델별 습성</td><td>모델 id를 기준으로 적용합니다. 작업 중간에 멈추는 muse 계열에는 계속하라는 신호를, Gemma에는 LaTeX 대신 문자를 그대로 쓰라는 안내를. 그래도 들어온 LaTeX는 웹 UI가 모델과 무관하게 벗겨냅니다.</td></tr>
+<tr><td class="nw">모델별 습성</td><td>모델 id를 기준으로 적용합니다. 작업 중간에 멈추는 muse 계열에는 계속하라는 신호를, Gemma에는 LaTeX 대신 문자를 그대로 쓰라는 안내를. 그래도 들어온 LaTeX 수식은 웹 UI가 모델과 무관하게 수식으로 그립니다.</td></tr>
 <tr><td class="nw">환경변수 설정</td><td>config.json의 모든 문자열이 <code>{env:NAME}</code> 또는 <code>{env:NAME:-fallback}</code>일 수 있습니다. 없는 변수는 그 변수와 요구한 필드를 지목하는 오류이지, 나중에 401로 실패하는 빈 문자열이 아닙니다.</td></tr>
 <tr><td class="nw">이벤트 전달</td><td>뒤처진 클라이언트를 조용히 건너뛰지 않고 그 사실을 알려줍니다. 스트림이 끝나고, 다시 연결해, 놓친 부분을 세션 로그에서 재생합니다. 빠짐도 중복도 없습니다.</td></tr>
 <tr><td class="nw">Linux 설치</td><td>root 없이. 정적 바이너리를 <code>~/.local/bin</code>에 두고 <code>$HOME</code> 밖에는 아무것도 쓰지 않습니다. root를 쓸 수 있으면 <code>.deb</code>와 이식 가능한 tarball도 있습니다.</td></tr>

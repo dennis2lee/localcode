@@ -1,0 +1,190 @@
+'use strict';
+
+// Formulas in a reply: which text renderMarkdown takes for one, and what
+// it does with it. What a formula is drawn as is test/webui/tex.test.js;
+// this is where one starts and ends, what is never one (code, an address,
+// a price, a shell variable), and that markdown leaves its inside alone.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { load } = require('./harness');
+
+let app;
+test.before(async () => {
+  app = await load();
+});
+
+const md = (s) => app.renderMarkdown(s);
+const mathCount = (html) => (html.match(/<math /g) || []).length;
+
+test('the reported reply is drawn, every formula of it', () => {
+  const reply = [
+    'Use the arithmetic series formula:',
+    '',
+    '\\[ \\sum_{i=1}^{n} i = \\frac{n(n+1)}{2} \\]',
+    '',
+    'For \\(n = 100\\):',
+    '',
+    '\\[ 1 + 2 + \\cdots + 100 = \\frac{100 \\times 101}{2} = \\boxed{5050} \\]',
+    '',
+    'In Python: `sum(range(1, 101))` also gives `5050`.',
+  ].join('\n');
+  const html = md(reply);
+  assert.equal(mathCount(html), 3, html);
+  assert.ok(!html.includes('\\['), html);
+  assert.ok(!html.includes('\\('), html);
+  assert.ok(!html.includes('\\frac'), html);
+  assert.match(html, /^<p>Use the arithmetic series formula:<\/p>\n<div class="math-display"><math class="tex" display="block">/);
+  assert.match(html, /<p>For <math class="tex"><mi>n<\/mi><mo>=<\/mo><mn>100<\/mn><\/math>:<\/p>/);
+  assert.match(html, /<code>sum\(range\(1, 101\)\)<\/code>/);
+});
+
+test('a display formula over several lines is one block', () => {
+  for (const src of [
+    '\\[\n\\sum_{i=1}^{n} i\n= 5050\n\\]',
+    '$$\n\\sum_{i=1}^{n} i\n= 5050\n$$',
+    '\\begin{align*}\na &= b \\\\\nc &= d\n\\end{align*}',
+  ]) {
+    const html = md(`before\n${src}\nafter`);
+    assert.equal(html.split('\n').length, 3, html);
+    assert.match(html, /^<p>before<\/p>\n<div class="math-display"><math class="tex" display="block">.*<\/math><\/div>\n<p>after<\/p>$/, src);
+  }
+});
+
+// A display environment is only one at the start of a line: in a
+// sentence it is more likely to be about the environment.
+test('a display environment opens only at the start of a line', () => {
+  assert.equal(mathCount(md('  \\begin{equation} E = mc^2 \\end{equation}')), 1);
+  assert.equal(mathCount(md('use \\begin{equation} x \\end{equation} for that')), 0);
+});
+
+test('a display formula inside a sentence is drawn there', () => {
+  const html = md('so \\[ x = 1 \\] and on');
+  assert.match(html, /^<p>so <math class="tex" display="block">.*<\/math> and on<\/p>$/);
+});
+
+// The Pandoc rules: a $ opens with no space after it and closes with no
+// space before it and no digit after it, on the same line, and the span
+// holds a LaTeX command.
+test('a $ span is a formula only when it plainly is one', () => {
+  for (const s of [
+    'it costs $5 and $10', 'echo $PATH:$HOME', '$PATH:$HOME\\bin$', 'between $1,000 and $2,000',
+    'a $ \\alpha $ b', 'price \\$5 and \\$\\alpha$', '$x$ and $y$', '$x^2$', 'cost $\\alpha$5',
+    'line $\\alpha\nbeta$', 'C:\\Users\\$x\\y$',
+  ]) {
+    assert.equal(mathCount(md(s)), 0, s);
+  }
+  for (const s of ['$x^2 \\le y$', 'it is $\\frac{1}{2}$.', 'costs $5 and $\\alpha^2$', '($\\sqrt{2}$)']) {
+    assert.equal(mathCount(md(s)), 1, s);
+  }
+});
+
+// A dollar is ambiguous and \( \) is not: a $ span the converter does not
+// fully know stays text, while \( \) shows the unknown command by name.
+test('a $ span with a command the converter does not know stays text', () => {
+  assert.equal(md('see $\\foo{x}^2$ here'), '<p>see $\\foo{x}^2$ here</p>');
+  assert.match(md('see \\(\\foo{x}^2\\) here'), /<mtext class="tex-unknown">\\foo<\/mtext>/);
+});
+
+test('code and addresses are never formulas', () => {
+  assert.equal(md('`\\(x\\)` and ``$$y$$``'), '<p><code>\\(x\\)</code> and <code>$$y$$</code></p>');
+  assert.equal(mathCount(md('```tex\n\\[ x \\]\n$$ y $$\n```')), 0);
+  assert.equal(mathCount(md('see https://example.com/a\\(b\\)c and [x](https://example.com/$\\alpha$)')), 0);
+  // A formula does not run into code: the code stays code.
+  assert.equal(mathCount(md('\\( a `b` \\)')), 0);
+  assert.match(md('\\( a `b` \\)'), /<code>b<\/code>/);
+});
+
+test('markdown does not reach inside a formula', () => {
+  // The second is not TeX (a double subscript) and is shown as written:
+  // still without the emphasis markdown would read in it.
+  const html = md('\\(a_1 * b_2 * c_{x_y}\\) and \\(__init__\\)');
+  assert.ok(!/<em>|<strong>/.test(html), html);
+  assert.equal(mathCount(html), 1);
+  assert.ok(html.includes('\\(__init__\\)'), html);
+  // A pipe in a formula is not a table cell boundary.
+  const table = md('| n | value |\n|---|---|\n| \\(|x|\\) | 5 |');
+  assert.equal((table.match(/<td>/g) || []).length, 2, table);
+  assert.match(table, /<td><math class="tex"><mo stretchy="false">\|<\/mo><mi>x<\/mi><mo stretchy="false">\|<\/mo><\/math><\/td>/);
+});
+
+test('a formula that is not finished yet is shown as written', () => {
+  // A reply is rendered again on every streamed delta.
+  assert.equal(md('so \\[ \\sum_{i=1}^{n}'), '<p>so \\[ \\sum_{i=1}^{n}</p>');
+  assert.equal(md('$$ x'), '<p>$$ x</p>');
+  // Nor does one run on past its paragraph.
+  assert.equal(mathCount(md('\\[ a\n\nb \\]')), 0);
+});
+
+test('a formula the converter cannot read is shown as written, without markdown in it', () => {
+  assert.equal(md('so \\(\\frac{a_1}{b_2\\) here'), '<p>so \\(\\frac{a_1}{b_2\\) here</p>');
+  assert.equal(md('\\[ \\frac{*a*}{b \\]'), '<p>\\[ \\frac{*a*}{b \\]</p>');
+});
+
+// A list item's display formula belongs to the item: ending the list
+// there would start a numbered list again at 1.
+test('a display formula right after a list item stays in the item', () => {
+  const html = md('1. Quadratic formula:\n   \\[ x = \\frac{-b}{2a} \\]\n2. Next');
+  assert.match(html, /^<ol>\n<li>Quadratic formula:<div class="math-display"><math class="tex" display="block">.*<\/math><\/div><\/li>\n<li>Next<\/li>\n<\/ol>$/);
+  // After a blank line the list has ended.
+  assert.match(md('- a\n\n\\[ x \\]'), /^<ul>\n<li>a<\/li>\n<\/ul>\n<div class="math-display">/);
+});
+
+test('a formula in a heading, a quote or a link text is drawn in place', () => {
+  assert.match(md('## Sum \\(\\sum i\\)'), /^<h2>Sum <math class="tex">/);
+  assert.match(md('> \\[ x \\]'), /^<blockquote><math class="tex" display="block">/);
+  assert.match(md('[\\(x\\)](https://example.com)'), /^<p><a href="https:\/\/example.com"[^>]*><math class="tex"><mi>x<\/mi><\/math><\/a><\/p>$/);
+});
+
+test('what the model wrote inside a formula cannot become markup', () => {
+  for (const s of [
+    '\\( a < b > c \\)', '\\(\\text{<img src=x onerror=alert(1)>}\\)', '$$\\text{"></math><script>x</script>}$$',
+    '\\(\\color{red" onclick="x} y\\)', '\\(x\\)\u00040\u0004', '\\[ \u0001 \\]',
+  ]) {
+    const html = md(s);
+    assert.ok(!/<(img|script)/i.test(html), html);
+    assert.ok(!/onclick|onerror="/.test(html.replace(/&quot;|&lt;|&gt;/g, '')), html);
+    assert.ok(!html.includes('undefined'), html);
+  }
+});
+
+test('an escaped backslash opens nothing', () => {
+  assert.equal(mathCount(md('a \\\\[ b \\\\] c')), 0);
+  assert.equal(mathCount(md('a \\\\( b \\\\) c')), 0);
+});
+
+// A reply is one document: \gdef reaches the formulas after it, equations
+// are numbered through the reply, and \ref finds a \label in any formula
+// of it, one further down included.
+test('the formulas of one reply are one document', () => {
+  const html = md([
+    'Define \\(\\gdef\\Rset{\\mathbb{R}} f\\colon \\Rset \\to \\Rset\\), then \\(x \\in \\Rset\\).',
+    '',
+    'By \\(\\eqref{late}\\):',
+    '',
+    '\\begin{equation} a = b \\label{early} \\end{equation}',
+    '',
+    '\\begin{equation} c = d \\label{late} \\end{equation}',
+    '',
+    'and \\(\\eqref{early}\\).',
+  ].join('\n'));
+  assert.ok(!html.includes('tex-unknown'), html);
+  assert.equal((html.match(/<mi>ℝ<\/mi>/g) || []).length, 3, html);
+  assert.match(html, /<p>By <math class="tex"><mtext>\(2\)<\/mtext><\/math>:<\/p>/);
+  assert.match(html, /<mtd class="tex-eqno"><mtext>\(1\)<\/mtext><\/mtd>.*<mtd class="tex-eqno"><mtext>\(2\)<\/mtext><\/mtd>/s);
+  assert.match(html, /<p>and <math class="tex"><mtext>\(1\)<\/mtext><\/math>\.<\/p>/);
+  // Each reply starts again: the macro and the numbers are not carried
+  // into the next one.
+  const next = md('\\(\\Rset\\)\n\n\\begin{equation} e \\end{equation}');
+  assert.match(next, /tex-unknown/);
+  assert.match(next, /<mtext>\(1\)<\/mtext>/);
+});
+
+// A $ span with a command the converter does not know is left as text,
+// and what it defined goes with it.
+test('a $ span left as text defines nothing for the formulas after it', () => {
+  const html = md('Price $\\gdef\\Q{q}\\foo$ then \\(\\Q\\)');
+  assert.match(html, /\$\\gdef\\Q\{q\}\\foo\$/);
+  assert.match(html, /<mtext class="tex-unknown">\\Q<\/mtext>/);
+});

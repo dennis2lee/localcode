@@ -424,7 +424,9 @@ export const ready = init();
 // module>), so this surface exists purely for the test harness.
 export { session, app } from './state.js';
 export { escapeHtml, formatTime, shortenPath } from './format.js';
-export { renderMarkdown, inline, unwrapMath } from './markdown.js';
+export { renderMarkdown, inline } from './markdown.js';
+export { texToMathML, newTexDocument } from './tex.js';
+export { ceToTex, puToTex } from './mhchem.js';
 export { highlightCode } from './highlight.js';
 export { diffLines, diffFileLines, diffMaxInputLines, editDiffForTool } from './diff.js';
 export { jumpToTurn } from './transcript.js';

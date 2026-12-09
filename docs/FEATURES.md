@@ -87,7 +87,7 @@ The full reference: every capability localcode ships, one line each, grouped by 
 
 | Area | What you get |
 |---|---|
-| Web UI | Session panel with drag ordering, status colors, file drag and drop, Markdown, and task and MCP panels. See [USAGE.md](USAGE.md#part-6-web-ui). |
+| Web UI | Session panel with drag ordering, status colors, file drag and drop, Markdown with TeX formulas drawn, and task and MCP panels. See [USAGE.md](USAGE.md#part-6-web-ui). |
 | TUI | Shared daemon and commands. `/session` switches conversations, `/agent` switches agents, `/model` changes the model, and `/show-scheduled-task` lists scheduled work. |
 | Readouts | `/status` names every MCP server with its connection state and last error, then skills, commands, agents, and workspace. `/debug` prints one unstyled block for bug reports. `/workspace` shows the conversation directory and moves it. |
 | Desktop window | Experimental native Web UI without a separate browser or visible server. Optional `-tags gui` build. `localcode-gui.exe` in the Windows MSI; on macOS a source build (`make dist-mac-gui`), since the release `LocalCode.app` opens the TUI in Terminal. Links open in the system's default browser. See [USAGE.md](USAGE.md#desktop-window-experimental). |

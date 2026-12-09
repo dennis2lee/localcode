@@ -268,10 +268,10 @@ test('cell contents are escaped, not interpreted as HTML', () => {
   assert.match(html, /&lt;img/);
 });
 
-// Some models write arrows and names as LaTeX — right for a client with
-// MathJax in it, literal noise here. The model is asked not to (see
-// internal/agent/quirks.go); this is the other half, for the replies that
-// already exist and the times it does it anyway.
+// Some models write arrows and names as LaTeX in running text. A $ span
+// that is nothing but such symbols reads better as the characters, in the
+// paragraph's own type, than as a formula. (Formulas are test/webui/
+// math.test.js.)
 test('inline LaTeX a model meant as a symbol is unwrapped', async () => {
   const app = await load();
   const cases = [
@@ -281,32 +281,16 @@ test('inline LaTeX a model meant as a symbol is unwrapped', async () => {
     ['$\\mathrm{max}$ tokens', 'max tokens'],
   ];
   for (const [input, want] of cases) {
-    assert.equal(app.unwrapMath(input), want, input);
+    assert.equal(app.renderMarkdown(input), `<p>${want}</p>`, input);
   }
 });
 
 // Narrow on purpose: a dollar sign is usually a dollar sign.
 test('ordinary dollars are left alone', async () => {
   const app = await load();
-  for (const s of ['it costs $5 and $10', 'echo $PATH is $HOME', 'no math here']) {
-    assert.equal(app.unwrapMath(s), s, s);
+  for (const s of ['it costs $5 and $10', 'echo $PATH is $HOME', 'no math here', '$PATH:$HOME', 'between $1,000 and $2,000']) {
+    assert.equal(app.renderMarkdown(s), `<p>${s}</p>`, s);
   }
-});
-
-// Real maths is not something this can render, and half-translating it
-// would be worse than leaving the delimiters that say what it was.
-test('actual formulas keep their delimiters', async () => {
-  const app = await load();
-  const s = 'the bound is $\\sum_{i=1}^{n} x_i^2$ here';
-  assert.equal(app.unwrapMath(s), s);
-});
-
-// And it runs as part of rendering a reply, not just on its own.
-test('a rendered reply shows the symbol, not the LaTeX', async () => {
-  const app = await load();
-  const html = app.renderMarkdown('plan: read $\\rightarrow$ edit');
-  assert.match(html, /read → edit/);
-  assert.ok(!html.includes('rightarrow'), html);
 });
 
 // The one that got through: a model writing a range as `$S1 \sim S6$`.
@@ -322,7 +306,7 @@ test('symbols outside the first table are unwrapped too', async () => {
     ['$\\text{peak} \\approx 3$', 'peak ≈ 3'],
   ];
   for (const [input, want] of cases) {
-    assert.equal(app.unwrapMath(input), want, input);
+    assert.equal(app.renderMarkdown(input), `<p>${want}</p>`, input);
   }
 });
 
@@ -338,7 +322,7 @@ test('font commands nested in each other are all unwrapped', async () => {
     ['$\\mathbf{\\text{S1}} \\sim \\mathbf{\\text{S6}}$', 'S1 ∼ S6'],
   ];
   for (const [input, want] of cases) {
-    assert.equal(app.unwrapMath(input), want, input);
+    assert.equal(app.renderMarkdown(input), `<p>${want}</p>`, input);
   }
 });
 

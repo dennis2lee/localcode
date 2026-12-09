@@ -15,11 +15,11 @@ import (
 // one that does not. This window renders Markdown and nothing else, so
 // the text arrives with the dollars and the backslashes in it.
 //
-// The alternative to a note like this is a renderer that understands a
-// subset of LaTeX, which is a larger thing to own and still leaves the
-// model spending tokens on markup nobody wanted. Asking the model not to
-// is cheaper, and it costs nothing on the models that never do it —
-// which is why it is keyed on the model rather than sent to everyone.
+// The Web UI now draws formulas (internal/daemon/static/js/tex.js), but
+// the terminal cannot, and an arrow in running text reads better as the
+// character than as a formula in either. Asking the model not to is
+// cheap, and it costs nothing on the models that never do it — which is
+// why it is keyed on the model rather than sent to everyone.
 //
 // Matched on the model id, lowercased, as a substring: ids are vendor
 // strings with sizes and quantisations in them ("gemma-3-27b-it-q4"), and
