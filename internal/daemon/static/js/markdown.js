@@ -364,12 +364,18 @@ const displayEnv = /\\begin\{((?:equation|align|alignat|gather|multline|flalign|
 
 // A $$ pair is a display formula unless it holds words and nothing of
 // maths: in "echo $$; echo $$" it is a shell's process id twice. Anything
-// but letters, spaces and , . ; : ' " ? ! is maths, and so is one word.
-// A word is three Latin letters or two of a script that is not Greek:
-// x y is a product, "는 현재" is Korean.
-const looksLikeMaths = (body) => !/^[\p{L}\p{M}\s,.;:'"?!]*$/u.test(body)
-  || !/[A-Za-z]{3}|[^\p{Script=Latin}\p{Script=Greek}\P{L}]{2}/u.test(body)
-  || body.trim().split(/\s+/).length < 2;
+// but letters, spaces and punctuation of prose (, . ; : ' " ? ! and the
+// CJK marks) is maths. Two letters of a script that is not Latin or
+// Greek are a word: Korean, Japanese and Chinese prose stays text. Latin
+// words need two, one of three letters: x y is a product. The text
+// arrives escaped, so it is read back first: the shell's is prose.
+const PROSE = /^[\p{L}\p{M}\s,.;:'"?!\u3000-\u303f\uff01\uff08\uff09\uff0c\uff1a\uff1b\uff1f]*$/u;
+const looksLikeMaths = (written) => {
+  const body = unescapeHtml(written);
+  if (!PROSE.test(body)) return true;
+  if (/[^\p{Script=Latin}\p{Script=Greek}\P{L}]{2}/u.test(body)) return false;
+  return !/[A-Za-z]{3}/.test(body) || body.trim().split(/\s+/).length < 2;
+};
 // A citation marker: \[1\], \[2, 3\], \[4–6\], \[citation needed\].
 // A range has no spaces, as \[10 - 3\] is a subtraction, and a note has a
 // word of four letters, as \[x y\] is a product.
@@ -450,7 +456,7 @@ function holdMath(t, maths) {
     // formulas is not read back to its start for each.
     if (src.includes('\n')) {
       const depth = (/^(?:[ \t]*&gt;)*/.exec(t.slice(t.lastIndexOf('\n', start - 1) + 1, start))[0].match(/&gt;/g) || []).length;
-      if (depth > 0) src = src.replace(new RegExp(`\\n[ \\t]*(?:&gt;[ \\t]?){0,${depth}}`, 'g'), '\n');
+      if (depth > 0) src = src.replace(new RegExp(`\\n(?:[ \\t]*&gt;[ \\t]?){0,${depth}}`, 'g'), '\n');
     }
     let block = null;
     let html = dollar ? unwrapSymbols(src) : null;
@@ -529,8 +535,14 @@ function holdMath(t, maths) {
       continue;
     }
     if (c === '$' && t[i + 1] === '$') {
+      // Three dollars or more are text, a price tier, and so is a $$ that
+      // runs into them: $$ to $$$.
+      if (t[i + 2] === '$') {
+        while (t[i] === '$') i++;
+        continue;
+      }
       const end = close(i + 2, '$$', true);
-      if (end > i + 2 && looksLikeMaths(t.slice(i + 2, end))) {
+      if (end > i + 2 && t[end + 2] !== '$' && looksLikeMaths(t.slice(i + 2, end))) {
         hold(i, end + 2, t.slice(i + 2, end), true, false);
         i = end + 2;
       } else {

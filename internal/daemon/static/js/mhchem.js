@@ -278,17 +278,42 @@ export function ceToTex(src) {
 
 // ceLabel reads what goes over or under an arrow: maths ($...$), text
 // ({text above}, as mhchem writes it), or words, each a formula unless
-// it is a word of small letters: UV light, conc. H2SO4, \Delta.
+// it is a word of small letters: UV light, conc. H2SO4, \Delta. A word
+// runs to a space outside braces and $...$: \pu{200 °C} and $T > 0$ are
+// one word each.
 function ceLabel(text) {
   const t = text.trim();
   if (/^\$[^$]*\$$/.test(t)) return t.slice(1, -1);
   if (/^\{[^{}]*\}$/.test(t)) return `\\text{${t.slice(1, -1)}}`;
-  // A label with braces, maths or a command in it is read whole:
-  // \pu{200 °C}, $T > 0$.
-  if (/[{}$\\]/.test(t)) return ceToTex(t);
-  return t.split(/\s+/).filter(Boolean)
+  return labelWords(t)
     .map((w) => (/^[a-z]{2,}\.?$/.test(w) ? `\\text{${w}}` : ceToTex(w)))
     .join('\\ ');
+}
+
+function labelWords(t) {
+  const words = [];
+  let word = '';
+  let depth = 0;
+  let maths = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === '\\') {
+      word += t.slice(i, i + 2);
+      i++;
+      continue;
+    }
+    if (c === '$') maths = !maths;
+    else if (!maths && c === '{') depth++;
+    else if (!maths && c === '}' && depth > 0) depth--;
+    if (isSpace(c) && depth === 0 && !maths) {
+      if (word) words.push(word);
+      word = '';
+    } else {
+      word += c;
+    }
+  }
+  if (word) words.push(word);
+  return words;
 }
 
 // puToTex reads a physical unit: a number, then units, with // or / for

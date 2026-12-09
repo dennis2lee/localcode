@@ -217,7 +217,7 @@ test('a backtick after a backslash opens no code span', () => {
 });
 
 test('a $$ pair of words, and a citation marker, are not formulas', () => {
-  // Anything but words is maths, and so is one word.
+  // Anything but words is maths, and so is one Latin word.
   for (const src of ['$$a / b$$', '$$|x|$$', '$$[a, b]$$', '$$a \\\\ b$$', '$$α ≤ β$$', '$$x$$', '$$x y$$',
     '$$Total Cost = Fixed Cost + Variable Cost$$', '$$\nax = by\ncx = dy\n$$']) {
     assert.equal(mathCount(md(src)), 1, src);
@@ -226,6 +226,19 @@ test('a $$ pair of words, and a citation marker, are not formulas', () => {
   assert.equal(mathCount(md('쉘에서 $$는 현재 프로세스 ID이고, $$는 바뀌지 않는다')), 0);
   assert.equal(mathCount(md('$$ПИД процесса$$')), 0);
   assert.equal(mathCount(md('$$α β$$')), 1);
+  // Japanese and Chinese write no spaces, and have marks of their own.
+  assert.equal(mathCount(md('シェルで$$は現在のプロセスであり$$は変わらない')), 0);
+  assert.equal(mathCount(md('在 bash 中，$$ 是当前进程号，$$ 不会改变')), 0);
+  // The text arrives escaped: an apostrophe and quotes are prose, and a
+  // prime is maths.
+  assert.equal(mathCount(md("In bash, $$ is the shell's PID, and $$ stays the same.")), 0);
+  assert.equal(mathCount(md('In bash, echo "$$" prints the PID, and "$$" is the same.')), 0);
+  assert.equal(mathCount(md("$$f'$$")), 1);
+  // Three dollars are a price tier, and a $$ that runs into them is too.
+  for (const src of ['Price range: $$–$$$', 'Price range: $$ to $$$', 'Mid-range ($$ or $$$) places', '$$$x$$$']) {
+    assert.equal(mathCount(md(src)), 0, src);
+  }
+  assert.equal(md('Tiers: $$$ and $$ x^2 $$'), '<p>Tiers: $$$ and <math class="tex" display="block"><msup><mi>x</mi><mn>2</mn></msup></math></p>');
   // A subtraction and a product are not citations.
   assert.equal(mathCount(md('\\[10 - 3\\]')), 1);
   assert.equal(mathCount(md('\\[x y\\]')), 1);
@@ -244,6 +257,8 @@ test('a formula over the lines of a block quote is one formula', () => {
   assert.match(html, /^<blockquote><math class="tex" display="block"><mi>x<\/mi><mo>=<\/mo><mn>1<\/mn><\/math><\/blockquote>$/);
   // Only the quote's own markers go: the second > here is the formula's.
   assert.match(md('> \\[\n> x\n> > 0\n> \\]'), /<mi>x<\/mi><mo>&gt;<\/mo><mn>0<\/mn>/);
+  // A nested quote may space its markers.
+  assert.match(md('>  > \\[\n>  > x\n>  > > 0\n>  > \\]'), /<math class="tex" display="block"><mi>x<\/mi><mo>&gt;<\/mo><mn>0<\/mn><\/math>/);
 });
 
 test('a $ pair that holds no command is two dollars, and neither opens a formula', () => {

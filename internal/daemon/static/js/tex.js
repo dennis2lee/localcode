@@ -276,6 +276,11 @@ export function newTexDocument() {
   return { macros: new Map(), eqn: 0, labels: new Map(), work: 0, output: 0, unresolved: false };
 }
 
+// One operator alone, in rows of nothing else.
+const LONE_MO = /^((?:<mrow>)*)<mo((?: [a-z]+="[^"]*")*)>([^<]*)<\/mo>((?:<\/mrow>)*)$/;
+// The [spacing] after \\: a length, on the same line.
+const ROW_SPACING = /[ \t]*\[[ \t]*-?(?:\d+\.?\d*|\.\d+)?[ \t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|\\[A-Za-z]+)[ \t]*\]/y;
+
 class Parser {
   constructor(src, ctx) {
     this.s = src;
@@ -817,13 +822,12 @@ class Parser {
           if (t.v === '\\') {
             // \\* only forbids a page break there; \\[2pt] is spacing.
             // Neither is drawn.
-            if (this.nextIs('*')) {
-              this.skipSpace();
-              this.i++;
-            }
-            // Its [spacing] follows at once, as amsmath reads it: a row
-            // may start with a bracket on the next line, [L_x, L_y] = 0.
-            if (this.s[this.i] === '[') this.optional();
+            if (this.s[this.i] === '*') this.i++;
+            // Its [spacing] is a length on the same line, \\[2pt] or
+            // \\ [6pt]. A bracket that holds no length, or is on the next
+            // line, starts the next row: [L_x, L_y] = 0.
+            ROW_SPACING.lastIndex = this.i;
+            if (ROW_SPACING.test(this.s)) this.i = ROW_SPACING.lastIndex;
           }
           end();
           begin();
@@ -1206,7 +1210,10 @@ class Parser {
         const base = this.arg();
         const tag = name === 'underset' ? 'munder' : 'mover';
         const rel = base.kind === 'op' || base.inner === 'op';
-        return { kind: rel ? 'op' : 'ord', ml: `<${tag}>${base.ml}${label.ml}</${tag}>` };
+        // amsmath sets the label with \limits: under an operator such as
+        // \sum or \operatorname*{argmax} it stays under, in a line too.
+        const ml = rel ? base.ml : base.ml.replace(LONE_MO, (_, open, attrs, ch, close) => `${open}<mo${attrs.replace(/ movablelimits="[^"]*"/, '')} movablelimits="false">${ch}</mo>${close}`);
+        return { kind: rel ? 'op' : 'ord', ml: `<${tag}>${ml}${label.ml}</${tag}>` };
       }
       case 'textcolor': {
         const color = this.color();
@@ -1293,6 +1300,12 @@ class Parser {
         const seen = this.ctx.refs.has(key);
         const text = got === undefined || seen ? '??' : got;
         const shown = name === 'eqref' ? `(${text})` : text;
+        // Drawn again as a macro's text is: it counts as an expansion, and
+        // the text references draw again in one formula is bounded as a
+        // macro's is, so tags that refer to others twice over stop there.
+        if (++this.ctx.expansions > MAX_EXPANSIONS) this.fail('too many macro expansions');
+        this.ctx.refText += shown.length;
+        if (this.ctx.refText > MAX_EXPANDED) this.fail('references that draw too much');
         this.charge(shown.length + REF_WORK);
         if (seen) return ord(this.text(shown, ''));
         this.ctx.refs.add(key);
@@ -2135,27 +2148,38 @@ function derivative(p, d) {
   return `\\frac{${d}^{2} ${args[0]}}{${d} ${args[1]}\\,${d} ${args[2]}}`;
 }
 
-// plainWord is the text of a word drawn as letters, thin spaces and
-// operator characters only, or null: \operatorname*{arg\,max} is
-// "arg max".
+// plainWord is the text of a word drawn as upright letters, thin spaces
+// and operator characters only, or null: \operatorname*{arg\,max} is
+// "arg max". A single <mi> letter is italic, and a wider space would be
+// drawn thin: \mathop{\alpha} and arg\quad max stay as drawn.
 function plainWord(ml) {
   const inner = /^<mrow>(.*)<\/mrow>$/.exec(ml);
   const body = inner ? inner[1] : ml;
-  if (!/^(?:<mi(?: mathvariant="normal")?>[^<&]+<\/mi>|<mo>[^<&]+<\/mo>|<mspace width="[0-9.]+em"><\/mspace>)+$/.test(body)) return null;
+  if (!/^(?:<mi mathvariant="normal">[^<&]+<\/mi>|<mi>[^<&]{2,}<\/mi>|<mo>[^<&]+<\/mo>|<mspace width="0\.1667em"><\/mspace>)+$/.test(body)) return null;
   return body.replace(/<mspace[^>]*><\/mspace>/g, '\u2009').replace(/<[^>]+>/g, '');
 }
 
 // splitCommas cuts x,y at the commas outside braces, brackets and sets:
-// (u,v) and \{x,y\} are one variable each.
+// (u,v), \{x,y\} and \langle x,y \rangle are one variable each.
+const OPENS = new Set(['langle', 'lbrace', 'lbrack', 'lparen', 'lvert', 'lVert', 'lceil', 'lfloor', 'lgroup']);
+const CLOSES = new Set(['rangle', 'rbrace', 'rbrack', 'rparen', 'rvert', 'rVert', 'rceil', 'rfloor', 'rgroup']);
 function splitCommas(s) {
   const out = [];
   let depth = 0;
   let from = 0;
+  const word = /[A-Za-z]+/y;
   for (let i = 0; i < s.length; i++) {
     let c = s[i];
     if (c === '\\') {
-      i++;
-      c = s[i] === '{' || s[i] === '}' ? s[i] : '';
+      word.lastIndex = i + 1;
+      const w = word.exec(s);
+      if (w) {
+        i += w[0].length;
+        c = OPENS.has(w[0]) ? '(' : CLOSES.has(w[0]) ? ')' : '';
+      } else {
+        i++;
+        c = s[i] === '{' || s[i] === '}' ? s[i] : '';
+      }
     }
     if (c === '{' || c === '(' || c === '[') depth++;
     else if (c === '}' || c === ')' || c === ']') depth--;
@@ -2248,12 +2272,13 @@ function build(node) {
 // the start of a list, or after an operator, a relation, an opening
 // bracket or a function name. Without this MathML gives it a binary
 // operator's spaces wherever it is not first in its row: x = − 1, f( − x).
-// A space between is not an atom, and passes over: x = \; -1.
+// A space between is not an atom, and passes over: x = \; -1, \! and
+// \hspace{0em} too. A \rule is an atom.
 // afterEmpty is a cell an alignment starts with {}, as amsmath starts its
 // right-hand columns: a sign first in it is binary, &+ c.
 const SIGNS = new Set(['<mo>+</mo>', '<mo>−</mo>', '<mo>±</mo>', '<mo>∓</mo>']);
 const BEFORE_SIGN = new Set(['op', 'open', 'bigop', 'int', 'limop', 'fn']);
-const ONLY_SPACE = /^(?:<mspace[^>]*><\/mspace>)+$/;
+const ONLY_SPACE = /^(?:<mspace width="[^"]*"><\/mspace>|<mrow style="margin-left:[^"]*"><\/mrow>)*$/;
 
 function join(items, afterEmpty = false) {
   let out = '';
@@ -2423,7 +2448,7 @@ function stripComments(src) {
 function newContext(doc, display, labels = new Map()) {
   return {
     doc, display, local: new Map(), saves: [], pending: new Map(), colors: new Map(), labels,
-    eqn: doc.eqn, expansions: 0, work: 0, cells: 0, refs: new Set(), rowTag: undefined, rowLabels: [], unresolved: false,
+    eqn: doc.eqn, expansions: 0, work: 0, cells: 0, refs: new Set(), refText: 0, rowTag: undefined, rowLabels: [], unresolved: false,
   };
 }
 

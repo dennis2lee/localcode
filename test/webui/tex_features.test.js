@@ -571,3 +571,76 @@ test('a dense formula of macros is drawn: a sum of 200 \\ket, a 14 by 14 matrix 
   const mel = `\\begin{pmatrix}${Array.from({ length: 14 }, (_, i) => Array.from({ length: 14 }, (_, j) => `\\mel{${i}}{H}{${j}}`).join('&')).join('\\\\')}\\end{pmatrix}`;
   assert.ok(tex(mel, true), '14 by 14 \\mel');
 });
+
+test('references drawn again count as expansions, and what they draw in one formula is bounded', () => {
+  // Each tag refers twice to the one before, over a leaf of 4000
+  // characters: two levels draw four leaves, three draw eight.
+  const doc = app.newTexDocument();
+  assert.ok(tex(`x\\tag{$${'a+'.repeat(1999)}a$}\\label{c0}`, true, doc));
+  for (let k = 1; k <= 2; k++) assert.ok(tex(`x\\tag{$\\ref{c${k - 1}}\\ref{c${k - 1}}$}\\label{c${k}}`, true, doc), `level ${k}`);
+  assert.equal(tex('x\\tag{$\\ref{c2}\\ref{c2}$}\\label{c3}', true, doc), null);
+  // A reference is an expansion: a formula holds a thousand.
+  const many = app.newTexDocument();
+  tex('x\\tag{1}\\label{a}', true, many);
+  assert.ok(tex(Array(1000).fill('\\ref{a}').join(''), false, many));
+  assert.equal(tex(Array(1001).fill('\\ref{a}').join(''), false, many), null);
+  // The tags of a reply that refer to each other twice over, twelve
+  // deep, draw a bounded reply.
+  const tags = [];
+  for (let i = 0; i < 12; i++) tags.push(`\\[\\begin{equation}x\\tag{$\\ref{a${i + 1}}\\ref{a${i + 1}}$}\\label{a${i}}\\end{equation}\\]`);
+  tags.push(`\\[\\begin{equation}x\\tag{$${'a+'.repeat(500)}a$}\\label{a12}\\end{equation}\\]`);
+  const html = app.renderMarkdown(tags.join('\n\n'));
+  assert.ok(html.length < 2000000, `${html.length} bytes`);
+});
+
+test('a negative or empty space passes over too, and a \\rule is an atom', () => {
+  const unary = /<mo form="prefix" lspace="0em" rspace="0em">−<\/mo>/;
+  assert.match(body('x = \\! -1'), unary);
+  assert.match(body('x = \\hspace{0em} -1'), unary);
+  assert.match(body('x = \\kern-1pt -1'), unary);
+  assert.doesNotMatch(body('\\rule{1em}{1em} - 1'), /form="prefix"/);
+  assert.doesNotMatch(body('x = {} -1'), /form="prefix"/);
+});
+
+test('\\\\ takes a length on its own line as spacing, and * only right after it', () => {
+  const rows = (ml) => ml.split('<mtr>').length - 1;
+  for (const src of ['a &= b \\\\ [6pt] c &= d', 'a \\\\[-3pt] c', 'a \\\\[\\jot] c', 'a \\\\[2\\jot] c', 'a \\\\*[2pt] c', 'a \\\\[.5em] c']) {
+    const ml = body(`\\begin{aligned}${src}\\end{aligned}`);
+    assert.equal(rows(ml), 2, src);
+    assert.doesNotMatch(ml, /\[|pt|em|jot|∗/, src);
+  }
+  // A bracket that holds no length, or that is on the next line, starts
+  // the row; so does a * on the next line.
+  assert.match(body('\\begin{aligned}a \\\\[x, y] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mi>x<\/mi>/);
+  assert.match(body('\\begin{aligned}a \\\\\n[6pt] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mn>6<\/mn>/);
+  assert.match(body('\\begin{aligned}a \\\\\n* c\\end{aligned}'), /<mtd[^>]*><mo>∗<\/mo><mi>c<\/mi>/);
+});
+
+test('an operator drawn as a word keeps a wide space and an italic letter', () => {
+  assert.match(body('\\operatorname*{arg\\quad max}_x', true), /<mspace width="1em"><\/mspace>/);
+  assert.match(body('\\mathop{\\alpha}_x', true), /<mi>α<\/mi>/);
+  assert.match(body('\\operatorname*{arg\\,max}_x', true), /<mo[^>]*>arg max<\/mo>/);
+});
+
+test('\\underset keeps its label under an operator, in a line too', () => {
+  assert.match(tex('\\underset{x}{\\operatorname*{argmax}} f(x)'), /<munder><mrow><mo[^>]* movablelimits="false">argmax<\/mo>/);
+  assert.match(tex('\\underset{i}{\\sum}'), /<munder><mrow><mo movablelimits="false">∑<\/mo>/);
+  assert.match(tex('\\overset{n}{\\mathop{\\sum}}'), /<mover><mrow><mo[^>]* movablelimits="false">∑<\/mo>/);
+  // A relation, and anything more than one operator, is left alone.
+  assert.match(tex('\\overset{!}{=}'), /<mover><mrow><mo>=<\/mo><\/mrow>/);
+  assert.match(tex('\\underset{a}{x+y}'), /<munder><mrow><mi>x<\/mi><mo>\+<\/mo>/);
+});
+
+test('\\pdv does not split at a comma inside named brackets', () => {
+  assert.equal(body('\\pdv{f}{\\langle x, y \\rangle}'), body('\\frac{\\partial f}{\\partial \\langle x, y \\rangle}'));
+  assert.equal(body('\\pdv{f}{\\lbrace x, y \\rbrace}'), body('\\frac{\\partial f}{\\partial \\lbrace x, y \\rbrace}'));
+  assert.equal(body('\\pdv{f}{x,y}'), body('\\frac{\\partial^{2} f}{\\partial x\\,\\partial y}'));
+});
+
+test('mhchem: a label is words split at spaces outside braces and maths', () => {
+  assert.equal(app.ceToTex('A ->[cat. \\Delta] B'), '\\mathrm{A} \\xrightarrow{\\text{cat.}\\ \\Delta} \\mathrm{B}');
+  assert.equal(app.ceToTex('A ->[in \\ce{THF}] B'), '\\mathrm{A} \\xrightarrow{\\text{in}\\ \\ce{THF}} \\mathrm{B}');
+  assert.equal(app.ceToTex('A ->[high $T$] B'), '\\mathrm{A} \\xrightarrow{\\text{high}\\ {T}} \\mathrm{B}');
+  assert.equal(app.ceToTex('A ->[at \\pu{200 °C}] B'), '\\mathrm{A} \\xrightarrow{\\text{at}\\ \\pu{200 °C}} \\mathrm{B}');
+  assert.equal(app.ceToTex('A ->[$T > 0$, heat] B'), '\\mathrm{A} \\xrightarrow{{T > 0},\\ \\text{heat}} \\mathrm{B}');
+});
