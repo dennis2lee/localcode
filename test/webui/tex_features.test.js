@@ -160,7 +160,7 @@ test('the braket and physics commands', () => {
   assert.match(body('\\ket{\\psi}'), /⟩/);
   assert.match(body('\\braket{a|b}'), /⟨.*\|.*⟩/);
   assert.match(body('\\expval{A}{\\psi}'), /⟨.*<mi>ψ<\/mi>.*<mi>A<\/mi>.*<mi>ψ<\/mi>.*⟩/);
-  assert.match(body('\\Set{x | x > 0}'), /\{.*<mo fence="true" form="infix" stretchy="true">\|<\/mo>.*\}/);
+  assert.match(body('\\Set{x | x > 0}'), /\{.*<mo fence="true" form="infix" stretchy="true" lspace="0.05em" rspace="0.05em">\|<\/mo>.*\}/);
   assert.match(body('\\vb{F} = q\\vb{v}\\cross\\vb{B}'), /<mo class="tex-bold"[^>]*>×<\/mo>/);
   assert.match(body('\\grad f'), /<mi>𝛁<\/mi>/);
   assert.match(body('\\comm{A}{B}'), /\[.*,.*\]/);
@@ -171,7 +171,11 @@ test('mhchem: formulas, charges, states, arrows, isotopes and units', () => {
   assert.equal(ce('H2O'), '\\mathrm{H}_{2}\\mathrm{O}');
   assert.equal(ce('2H2 + O2 -> 2H2O'), '2\\mathrm{H}_{2} + \\mathrm{O}_{2} \\xrightarrow{} 2\\mathrm{H}_{2}\\mathrm{O}');
   assert.equal(ce('SO4^2-'), '\\mathrm{S}\\mathrm{O}_{4}^{2-}');
-  assert.equal(ce('Ca2+'), '\\mathrm{Ca}^{2+}');
+  assert.equal(ce('Ca^2+'), '\\mathrm{Ca}^{2+}');
+  // Digits after a formula are a subscript, a sign after them its charge.
+  assert.equal(ce('NO3-'), '\\mathrm{N}\\mathrm{O}_{3}^{-}');
+  assert.equal(ce('NH4+'), '\\mathrm{N}\\mathrm{H}_{4}^{+}');
+  assert.equal(ce('Ca2+'), '\\mathrm{Ca}_{2}^{+}');
   assert.equal(ce('OH-'), '\\mathrm{O}\\mathrm{H}^{-}');
   assert.equal(ce('BaSO4 v'), '\\mathrm{Ba}\\mathrm{S}\\mathrm{O}_{4} \\downarrow');
   assert.equal(ce('CO2 ^'), '\\mathrm{C}\\mathrm{O}_{2} \\uparrow');
@@ -218,4 +222,180 @@ test('\\mathchoice picks by where it is', () => {
   assert.match(body(mc), /<mi>T<\/mi>/);
   assert.match(body(`x^{${mc}}`), /<mi>S<\/mi>/);
   assert.match(body(`x^{y^{${mc}}}`), /<mi>SS<\/mi>|<mi>S<\/mi><mi>S<\/mi>/);
+});
+
+test('a font command on an operator draws the operator', () => {
+  assert.equal(body('\\mathrm\\int_0^1 x'), '<msubsup><mo>∫</mo><mn>0</mn><mn>1</mn></msubsup><mi>x</mi>');
+  assert.match(body('\\mathrm\\lim_{x\\to 0}'), /^<munder><mo form="prefix"[^>]*>lim<\/mo>/);
+  assert.match(body('\\mathrm\\max_i'), /^<munder><mo[^>]*>max<\/mo><mi>i<\/mi><\/munder>$/);
+  assert.match(body('\\boldsymbol\\int_a^b'), /^<msubsup><mo>∫<\/mo>/);
+  assert.match(body('\\mathbf\\operatorname*{argmax}_x'), /^<munder>.*argmax.*<mi>x<\/mi><\/munder>$/);
+});
+
+test('a macro in text reads its arguments once', () => {
+  assert.equal(body('\\def\\hello#1{Hi #1}\\text{\\hello{Bob}}'), '<mtext>Hi Bob</mtext>');
+  assert.equal(body('\\newcommand{\\two}[2]{#1 and #2}\\text{\\two{a}{b}.}'), '<mtext>a and b.</mtext>');
+});
+
+test('a local definition ends with its group; a global one does not', () => {
+  assert.equal(body('\\def\\a{x}{\\def\\a{y}\\a}\\a'), '<mrow><mi>y</mi></mrow><mi>x</mi>');
+  assert.equal(body('{\\def\\a{z}{\\def\\a{y}\\a}\\a}'), '<mrow><mrow><mi>y</mi></mrow><mi>z</mi></mrow>');
+  assert.match(body('{\\def\\a{y}}\\a'), /<mtext class="tex-unknown">\\a<\/mtext>$/);
+  assert.match(body('\\def\\a{x}\\begin{matrix}\\def\\a{y}\\a\\end{matrix}\\a'), /<mi>y<\/mi>.*<\/mtable><mi>x<\/mi>$/);
+  assert.equal(body('\\def\\a{x}{\\gdef\\a{y}}\\a'), '<mrow></mrow><mi>y</mi>');
+  assert.equal(body('\\def\\a{x}{\\def\\a{z}\\global\\def\\a{y}}\\a'), '<mrow></mrow><mi>y</mi>');
+  assert.equal(body('\\def\\a{x}\\gdef\\a{y}\\a'), '<mi>y</mi>');
+});
+
+test('a table is bounded in cells, and a column specification in length', () => {
+  // One wide row and many short ones: a ruled table fills each short row
+  // out to the widest, 3,240,000 cells from 7,233 characters.
+  const ragged = `\\begin{matrix}\\hline ${'&'.repeat(1799)}${'\\\\x'.repeat(1799)}\\end{matrix}`;
+  assert.equal(tex(ragged, true), null);
+  const square = `\\begin{pmatrix}${Array(60).fill(Array(60).fill('x').join('&')).join('\\\\')}\\end{pmatrix}`;
+  assert.ok(tex(square, true));
+  // Nested repeats multiply: this is 12,500,000 characters of columns,
+  // refused before any of it is made.
+  const t0 = performance.now();
+  assert.equal(tex('\\begin{array}{*{50}{*{50}{*{50}{*{50}{cc}}}}}x\\end{array}'), null);
+  assert.ok(performance.now() - t0 < 150, `took ${performance.now() - t0} ms`);
+  assert.match(body('\\begin{array}{*{2}{*{2}{c}}|} a & b & c & d \\end{array}'), /(<mtd class="tex-center[^"]*" columnalign="center">.*){4}/);
+});
+
+test('\\providecommand leaves a built-in command alone, and defines a new one', () => {
+  assert.equal(body('\\providecommand{\\frac}{X}\\frac{a}{b}'), body('\\frac{a}{b}'));
+  assert.equal(body('\\providecommand{\\alpha}{z}\\alpha'), body('\\alpha'));
+  assert.equal(body('\\providecommand{\\Rset}{R}\\Rset'), body('R'));
+});
+
+test('an argument that draws nothing is still one child, and \\pmod is one', () => {
+  assert.equal(body('\\frac\\hspace{0em}b'), '<mfrac><mrow></mrow><mi>b</mi></mfrac>');
+  assert.match(body('x^\\pmod{n}'), /^<msup><mi>x<\/mi><mrow><mspace width="1em"><\/mspace>.*<\/mrow><\/msup>$/);
+});
+
+test('a % comment runs to the end of its line in a formula over several lines', () => {
+  assert.equal(body('a % one\n+ b % two\n- c'), body('a + b - c'));
+  assert.match(body('\\begin{align} a &= b % note\n\\\\ c &= d \\end{align}', true), /<mi>d<\/mi>/);
+  assert.doesNotMatch(body('\\begin{align} a &= b % note\n\\\\ c &= d \\end{align}', true), /note/);
+  // On one line, % is a percentage.
+  assert.equal(body('50%'), '<mn>50</mn><mo>%</mo>');
+  assert.equal(body('\\text{100\\%}\n+ x'), '<mtext>100%</mtext><mo>+</mo><mi>x</mi>');
+});
+
+test('a formula that ends early, or splits a group twice, is not drawn', () => {
+  assert.equal(tex('\\sideset{_a}{^b}'), null);
+  assert.equal(tex('{a \\over b \\over c}'), null);
+  // Nesting through \over and the switches is bounded like any other.
+  assert.equal(tex(`${'{a\\over '.repeat(2000)}b${'}'.repeat(2000)}`), null);
+  assert.equal(tex(`${'{\\bf '.repeat(3000)}x${'}'.repeat(3000)}`), null);
+});
+
+test('\\\\* breaks a row, and [t], [b], [c] place a table without being drawn', () => {
+  assert.doesNotMatch(body('\\begin{aligned} a \\\\* b \\end{aligned}', true), /\*|∗/);
+  assert.doesNotMatch(body('a \\\\* b', true), /\*|∗/);
+  assert.doesNotMatch(body('\\begin{aligned}[t] a \\\\ b \\end{aligned}'), /\[|t<\/mi>/);
+  assert.doesNotMatch(body('\\begin{array}[b]{c} x \\end{array}'), /\[|b<\/mi>/);
+});
+
+test('a sign where TeX makes it unary has no operator space', () => {
+  for (const [src, sign] of [['x = -1', '−'], ['f(-x)', '−'], ['(1, -2)', '−'], ['x = \\pm 2', '±'], ['-a', '−']]) {
+    assert.ok(body(src).includes(`<mo form="prefix" lspace="0em" rspace="0em">${sign}</mo>`), src);
+  }
+  assert.equal(body('a - b'), '<mi>a</mi><mo>−</mo><mi>b</mi>');
+});
+
+test('the bold alphabets: \\mathbf and \\boldsymbol', () => {
+  assert.equal(body('\\mathbf{\\nabla}'), '<mrow><mi>𝛁</mi></mrow>');
+  assert.equal(body('\\boldsymbol\\partial'), '<mi>𝝏</mi>');
+  // \boldsymbol makes the italic bold italic and the upright bold.
+  assert.equal(body('\\boldsymbol{x}\\boldsymbol{\\alpha}'), '<mrow><mi>𝒙</mi></mrow><mrow><mi>𝜶</mi></mrow>');
+  assert.equal(body('\\boldsymbol{0}\\boldsymbol{\\Sigma}'), '<mrow><mn>𝟎</mn></mrow><mrow><mi>𝚺</mi></mrow>');
+});
+
+test('symbols typed as themselves are drawn as their commands are', () => {
+  assert.equal(body('∞'), body('\\infty'));
+  assert.equal(body('∂f'), body('\\partial f'));
+  assert.equal(body('⋯'), body('\\cdots'));
+  assert.equal(body('Δx'), body('\\Delta x'));
+  assert.equal(body('∇'), body('\\nabla'));
+  assert.equal(body('\\mathbf{Δ}'), body('\\mathbf{\\Delta}'));
+});
+
+test('\\dots is centred before an operator, low before anything else', () => {
+  assert.match(body('x_1 + \\dots + x_n'), /<mo>\+<\/mo><mi>⋯<\/mi><mo>\+<\/mo>/);
+  assert.match(body('a_1 = \\dots = a_n'), /<mi>⋯<\/mi>/);
+  assert.match(body('\\dots \\leq b'), /<mi>⋯<\/mi>/);
+  assert.match(body('a_1, \\dots, a_n'), /<mi>…<\/mi>/);
+  assert.match(body('(a, \\dots)'), /<mi>…<\/mi>/);
+});
+
+test(':= is one relation, and \\middle has thin spaces', () => {
+  assert.equal(body('x := y'), '<mi>x</mi><mo lspace="0.2222em" rspace="0em">:</mo><mo lspace="0em">=</mo><mi>y</mi>');
+  assert.match(body('\\left(A\\middle| B\\right)'), /<mo fence="true" form="infix" stretchy="true" lspace="0.05em" rspace="0.05em">\|<\/mo>/);
+});
+
+test('text: dashes, nested styles and \\underbar', () => {
+  assert.equal(body('\\text{1990--2000---ok}'), '<mtext>1990–2000—ok</mtext>');
+  assert.equal(body('\\texttt{a--b}'), '<mtext class="tex-tt">a--b</mtext>');
+  assert.equal(body('\\text{\\emph{a \\emph{b}}}'), '<mrow><mtext class="tex-it">a\u00a0</mtext><mtext>b</mtext></mrow>');
+  assert.equal(body('\\textsf{\\textbf{H}}'), '<mtext class="tex-sf tex-bf">H</mtext>');
+  assert.equal(body('\\underbar{X}'), '<mrow class="tex-underline"><mtext>X</mtext></mrow>');
+});
+
+test('\\pdv with variables in a list is the mixed partial', () => {
+  assert.equal(body('\\pdv{f}{x,y}'), body('\\frac{\\partial^{2} f}{\\partial x\\,\\partial y}'));
+  assert.equal(body('\\pdv*{f}{x,y}'), body('\\frac{\\partial^{2}}{\\partial x\\,\\partial y}f'));
+});
+
+test('a reference inside a tag is not followed, and copies are charged', () => {
+  // Each tag refers twice, in maths, to the one before: followed, the
+  // work doubles at every step.
+  const doc = app.newTexDocument();
+  assert.ok(tex('x\\tag{1}\\label{l0}', true, doc));
+  let last;
+  const t0 = performance.now();
+  for (let k = 1; k <= 40; k++) last = tex(`x\\tag{$\\ref{l${k - 1}}\\ref{l${k - 1}}$}\\label{l${k}}`, true, doc);
+  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+  // The reference in the tag drawn is shown as ??, so every formula of
+  // the chain is drawn, the last as cheaply as the first.
+  assert.ok(last && last.includes('??'), last);
+  // One step is followed: the tag of l1 shows the tag of l0.
+  const one = app.newTexDocument();
+  tex('x\\tag{7}\\label{a}', true, one);
+  assert.match(body('\\ref{a}', false, one), /<mtext>7<\/mtext>/);
+});
+
+test('one formula cannot spend the reply\'s budget, and a reply\'s MathML is bounded', () => {
+  const doc = app.newTexDocument();
+  const heavy = `\\def\\b{z}${'\\b'.repeat(2600)}`;
+  for (let k = 0; k < 10; k++) assert.equal(tex(heavy, false, doc), null);
+  assert.ok(tex('\\def\\c{y}\\c', false, doc), 'a formula with a macro, after ten that failed, is still drawn');
+  const big = `\\begin{pmatrix}${Array(60).fill(Array(60).fill('a').join('&')).join('\\\\')}\\end{pmatrix}`;
+  const out = app.newTexDocument();
+  let drawn = 0;
+  while (tex(big, true, out) !== null && drawn < 1000) drawn++;
+  assert.ok(drawn > 5 && drawn < 1000, `drew ${drawn}`);
+  assert.equal(tex('x', false, out), null, 'nothing more once the reply has drawn its share');
+});
+
+test('a formula that only defines is drawn as nothing, and its macro reaches the next', () => {
+  const doc = app.newTexDocument();
+  assert.equal(tex('\\gdef\\Rset{\\mathbb{R}}', false, doc), '<math class="tex"></math>');
+  assert.equal(body('\\Rset', false, doc), body('\\mathbb{R}'));
+});
+
+test('mhchem: charges before a state or a comma, labels as text, and white space', () => {
+  assert.equal(app.ceToTex('H+(aq) + OH-(aq) -> H2O(l)'),
+    '\\mathrm{H}^{+}(\\mathrm{aq}) + \\mathrm{O}\\mathrm{H}^{-}(\\mathrm{aq}) \\xrightarrow{} \\mathrm{H}_{2}\\mathrm{O}(\\mathrm{l})');
+  assert.equal(app.ceToTex('Na+, Cl-'), '\\mathrm{Na}^{+}, \\mathrm{Cl}^{-}');
+  // A bond stays a bond.
+  assert.match(app.ceToTex('CH3-(CH2)4-CH3'), /_\{3\}\\mathord\{-\}\(/);
+  // A braced label is text, as mhchem writes it; a word of small letters
+  // is a word, and the rest are formulas.
+  assert.equal(app.ceToTex('A ->[{text above}][{text below}] B'), '\\mathrm{A} \\xrightarrow[\\text{text below}]{\\text{text above}} \\mathrm{B}');
+  assert.equal(app.ceToTex('A ->[conc. H2SO4] B'), '\\mathrm{A} \\xrightarrow{\\text{conc.}\\ \\mathrm{H}_{2}\\mathrm{S}\\mathrm{O}_{4}} \\mathrm{B}');
+  assert.equal(app.ceToTex('A ->[UV light] B'), '\\mathrm{A} \\xrightarrow{\\mathrm{U}\\mathrm{V}\\ \\text{light}} \\mathrm{B}');
+  assert.equal(app.ceToTex('H2O\r\n+\u00a0O2'), app.ceToTex('H2O + O2'));
+  assert.equal(app.puToTex('1.5 \\times 10^{-3} M'), '1.5 \\times 10^{-3}\\,\\mathrm{M}');
+  assert.equal(app.puToTex('1.2e3 \\pm 0.1e3 m'), '1.2\\times 10^{3} \\pm 0.1\\times 10^{3}\\,\\mathrm{m}');
 });

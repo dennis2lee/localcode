@@ -109,14 +109,39 @@ test('markRange marks a formula whole, and unmark gives it back', async () => {
   assert.equal(mn.textContent, '100', 'and its number is not split');
   assert.equal(block.textContent, 'n = 100 pairs');
 
-  // A second match in the same formula marks it again, around the first.
+  // A second match in the same formula shares its mark: a mark inside
+  // the mark would cover the current one's colour.
   const again = markRange(block, 4, 5, 'find-hit');
   assert.equal(again.length, 1);
+  assert.equal(again[0], marks[0]);
 
   for (const m of [...marks, ...again]) unmark(m);
   assert.equal(block.childNodes[1], math, 'the formula is back where it was');
   assert.equal(block.textContent, 'n = 100 pairs');
   assert.equal(block.innerHTML.includes('mark'), false, 'and no mark is left behind');
+});
+
+test('two matches in one formula: one mark, current when either is', async () => {
+  const app = await load({});
+  const { runFind } = app.internals;
+  const doc = app.document;
+  const block = doc.createElement('div');
+  block.className = 'msg msg-model';
+  const math = doc.createElement('math');
+  for (const [tag, text] of [['mi', 'x'], ['mo', '+'], ['mi', 'x']]) {
+    const leaf = doc.createElement(tag);
+    leaf.appendChild(doc.createTextNode(text));
+    math.appendChild(leaf);
+  }
+  block.appendChild(math);
+  app.el('transcript').appendChild(block);
+  app.el('find-input').value = 'x';
+  runFind();
+  assert.equal(app.el('find-count').textContent, '1 of 2');
+  const mark = math.parentNode;
+  assert.equal(mark.tagName.toLowerCase(), 'mark');
+  assert.notEqual(mark.parentNode.tagName.toLowerCase(), 'mark', 'one mark, not one inside another');
+  assert.match(mark.className, /\bcurrent\b/);
 });
 
 test('markRange builds elements rather than HTML, so a match inside markup-looking text stays text', async () => {

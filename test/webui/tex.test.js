@@ -123,12 +123,15 @@ test('a function name is upright and spaced from what it applies to', () => {
   assert.equal(body('\\log_2 n'), '<msub><mi>log</mi><mn>2</mn></msub><mspace width="0.1667em"></mspace><mi>n</mi>');
   assert.equal(body('\\sin\\left(x\\right)'), '<mi>sin</mi><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="true">)</mo></mrow>');
   assert.equal(body('\\operatorname{rank} A'), '<mrow><mi>rank</mi></mrow><mspace width="0.1667em"></mspace><mi>A</mi>');
-  assert.match(body('\\operatorname*{argmax}_x f'), /^<munder><mrow><mrow><mi>argmax<\/mi><\/mrow><\/mrow><mi>x<\/mi><\/munder>/);
+  // A word's limits go under in a display and beside inline, as TeX
+  // sets them: the browser moves an operator's, not a word's.
+  assert.match(body('\\operatorname*{argmax}_x f'), /^<msub><mrow><mrow><mi>argmax<\/mi><\/mrow><\/mrow><mi>x<\/mi><\/msub>/);
+  assert.match(body('\\operatorname*{argmax}_x f', true), /<munder><mrow><mrow><mi>argmax<\/mi><\/mrow><\/mrow><mi>x<\/mi><\/munder>/);
 });
 
 test('\\left and \\right stretch, \\middle between them, and . is no delimiter', () => {
   assert.equal(body('\\left\\{ x \\middle| y \\right.'),
-    '<mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mi>x</mi><mo fence="true" form="infix" stretchy="true">|</mo><mi>y</mi></mrow>');
+    '<mrow><mo fence="true" form="prefix" stretchy="true">{</mo><mi>x</mi><mo fence="true" form="infix" stretchy="true" lspace="0.05em" rspace="0.05em">|</mo><mi>y</mi></mrow>');
   assert.match(body('\\left\\langle a \\right\\rangle'), /⟨.*⟩/);
   assert.match(body('\\bigl( x \\bigr)'), /<mo form="prefix" stretchy="true" symmetric="true" minsize="1.2em" maxsize="1.2em">\(<\/mo>/);
   assert.match(body('\\Bigg|'), /minsize="2.47em"/);
@@ -153,7 +156,8 @@ test('letters, Greek and the font commands', () => {
   assert.equal(body('\\mathcal{L}'), '<mrow><mi>ℒ</mi></mrow>');
   assert.equal(body('\\mathfrak{g}'), '<mrow><mi>𝔤</mi></mrow>');
   assert.equal(body('\\boldsymbol{\\alpha}'), '<mrow><mi>𝜶</mi></mrow>');
-  assert.equal(body('\\boldsymbol{\\Omega}'), '<mrow><mi>𝜴</mi></mrow>');
+  // Capital Greek is upright in TeX, so \\boldsymbol makes it bold upright.
+  assert.equal(body('\\boldsymbol{\\Omega}'), '<mrow><mi>𝛀</mi></mrow>');
   assert.equal(body('\\mathrm{d}x'), '<mrow><mi mathvariant="normal">d</mi></mrow><mi>x</mi>');
   assert.equal(body('\\mathrm{max}'), '<mrow><mi>max</mi></mrow>');
   assert.equal(body('\\nabla'), '<mi mathvariant="normal">∇</mi>');
@@ -191,7 +195,7 @@ test('\\not before a relation is the negated relation', () => {
 test('environments are tables with their own fences and alignment', () => {
   const cases = body('f(x) = \\begin{cases} x^2 & \\text{if } x \\ge 0 \\\\ -x & \\text{otherwise} \\end{cases}');
   assert.match(cases, /<mrow><mo fence="true" form="prefix" stretchy="true">\{<\/mo><mtable class="tex-cases">/);
-  assert.match(cases, /<mtd class="tex-left" columnalign="left"><mo>−<\/mo><mi>x<\/mi><\/mtd>/);
+  assert.match(cases, /<mtd class="tex-left" columnalign="left"><mo form="prefix" lspace="0em" rspace="0em">−<\/mo><mi>x<\/mi><\/mtd>/);
   assert.match(body('\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}'),
     /^<mrow><mo fence="true" form="prefix" stretchy="true">\(<\/mo><mtable class="tex-matrix"><mtr><mtd class="tex-center" columnalign="center"><mn>1<\/mn><\/mtd>/);
   assert.match(body('\\begin{bmatrix} a \\end{bmatrix}'), /\[.*\]/);
@@ -229,7 +233,8 @@ test('spacing, styles, colours and lengths', () => {
   assert.equal(body('{\\color{red} x} y'), '<mrow><mstyle mathcolor="#ff0000"><mi>x</mi></mstyle></mrow><mi>y</mi>');
   assert.equal(body('{\\color{teal} x}'), '<mrow><mstyle mathcolor="#007f7f"><mi>x</mi></mstyle></mrow>');
   assert.equal(body('\\textcolor{#0a0}{x}'), '<mstyle mathcolor="#0a0"><mrow><mi>x</mi></mrow></mstyle>');
-  assert.equal(body('x \\pmod{n}'), '<mi>x</mi><mspace width="1em"></mspace><mo>(</mo><mi>mod</mi><mspace width="0.3333em"></mspace><mrow><mi>n</mi></mrow><mo>)</mo>');
+  // One child, so it stays whole as a script or a fraction's part.
+  assert.equal(body('x \\pmod{n}'), '<mi>x</mi><mrow><mspace width="1em"></mspace><mo>(</mo><mi>mod</mi><mspace width="0.3333em"></mspace><mrow><mi>n</mi></mrow><mo>)</mo></mrow>');
   // A tag goes in a column of its own at the right, with one as wide at
   // the left so the formula stays centred.
   assert.equal(body('a \\tag{1}'), '<mtable displaystyle="true" class="tex-gather tex-numbered"><mtr><mtd class="tex-eqpad"></mtd>'

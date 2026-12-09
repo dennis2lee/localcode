@@ -146,7 +146,7 @@ export const XARROW = {
 // Core draws mathvariant="normal" and nothing else.
 export const FONT = {
   mathrm: 'normal', mathup: 'normal', mathnormal: 'italic', mathit: 'italic',
-  mathbf: 'bold', boldsymbol: 'bold-italic', bm: 'bold-italic', mathbfit: 'bold-italic',
+  mathbf: 'bold', boldsymbol: 'boldsymbol', bm: 'boldsymbol', mathbfit: 'bold-italic',
   mathbb: 'double-struck', Bbb: 'double-struck', mathcal: 'script', mathscr: 'script',
   mathfrak: 'fraktur', mathsf: 'sans-serif', mathbfsf: 'bold-sans-serif', mathtt: 'monospace',
 };

@@ -88,7 +88,7 @@ Project rules for agents working in this repo.
     reported. The "written, tested, never called" shape
     has shipped twice (v0.55.0, v0.57.0); `-test=false` is what makes it
     visible, at the cost of listing the functions only tests call.
-  * The Web UI suite (1,429 tests in 120 files; `TestWebUI` runs it too
+  * The Web UI suite (1,457 tests in 120 files; `TestWebUI` runs it too
     under `go test ./...`, and skips itself when node is absent and when
     the gate's own js check runs it), the doc-link
     checker, `gofmt`, and `git diff --check HEAD` — `HEAD` because the bare form

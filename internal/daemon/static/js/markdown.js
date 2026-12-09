@@ -62,13 +62,16 @@ export function renderMarkdown(src) {
     spans.push({ html: `<code>${linkify(code)}</code>`, plain: `<code>${code}</code>`, text: code, raw: whole });
     return spanToken(spans.length - 1);
   });
-  text = text.replace(/`([^`\n]+)`/g, (_, written) => {
+  // A backtick after a backslash is escaped, as in CommonMark, and opens
+  // nothing: \`a is TeX's grave accent in a formula. A closing backtick
+  // closes after one: `C:\` is a code span.
+  text = text.replace(/((?:^|[^\\])(?:\\\\)*)`([^`\n]+)`/g, (_, before, written) => {
     // A double-backtick span inside this one is part of its text, as it
     // was written: a code span holds no markup, and its placeholder would
     // otherwise be left in the output.
     const code = written.replace(/\u0001(\d+)\u0001/g, (_, i) => spans[+i].raw);
     spans.push({ html: `<code>${linkify(code)}</code>`, plain: `<code>${code}</code>`, text: code, raw: `\`${code}\`` });
-    return spanToken(spans.length - 1);
+    return before + spanToken(spans.length - 1);
   });
 
   // 3b. Formulas: \( \), \[ \], $$ $$, a display environment and a $ span
@@ -78,6 +81,7 @@ export function renderMarkdown(src) {
   // code stays code; before the lines are split, so a display formula
   // written over several lines is one.
   const maths = [];
+  mathSpans = maths;
   text = holdMath(text, maths);
 
   // 4. Block-level constructs, line by line: headers, quotes, rules,
@@ -336,24 +340,44 @@ let urlAt = null;
 // "\begin{align}" is more likely to be about the environment.
 const displayEnv = /\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray)\*?)\}/y;
 
+// A $$ pair is a display formula when it holds a command, or symbols of
+// maths and no run of words: in "echo $$; echo $$" it is a shell's
+// process id twice. The text is escaped, so < is &lt;.
+const looksLikeMaths = (body) => /\\[A-Za-z]/.test(body)
+  || (/[\^_=+\-(){}0-9]|&lt;|&gt;/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body));
+// A citation marker: \[1\], \[2, 3\], \[4–6\], \[citation needed\].
+const citation = /^(?:[0-9]+(?:\s*[,–-]\s*[0-9]+)*|[A-Za-z]+(?: [A-Za-z]+)+)$/;
+
+// atLineStart says whether only spaces and tabs come before i on its
+// line. It looks back only over those, so a line of a thousand \b costs
+// a thousand steps, not a million.
+function atLineStart(t, i) {
+  let k = i - 1;
+  while (k >= 0 && (t[k] === ' ' || t[k] === '\t')) k--;
+  return k < 0 || t[k] === '\n';
+}
+
 // closeAt finds where a formula that opened before i closes: the index
 // of closer, or -1. It does not cross a code placeholder or a blank line
 // (a formula does not run on past its paragraph), nor, unless lines is
 // set, a line end. A backslash and the character after it are one: \\
-// and \$ close nothing.
-function closeAt(t, i, closer, lines) {
-  for (let j = i; j < t.length; j++) {
+// and \$ close nothing. stop.at is set to where a search that finds
+// nothing stopped.
+function closeAt(t, i, closer, lines, stop) {
+  let j = i;
+  for (; j < t.length; j++) {
     if (t.startsWith(closer, j)) return j;
     const c = t[j];
     if (c === '\\') { j++; continue; }
-    if (c < '\u0005') return -1;
+    if (c < '\u0005') break;
     if (c === '\n') {
-      if (!lines) return -1;
+      if (!lines) break;
       let k = j + 1;
       while (t[k] === ' ' || t[k] === '\t') k++;
-      if (t[k] === '\n') return -1;
+      if (t[k] === '\n') break;
     }
   }
+  stop.at = j;
   return -1;
 }
 
@@ -373,6 +397,17 @@ function closeAt(t, i, closer, lines) {
 // macro one of them defines with \gdef is there for the ones after it,
 // equations are numbered through the reply, and \ref finds a \label in
 // any of them, the ones after it included.
+// The converter answers null for what it cannot read. A fault in it is
+// shown the same way, as the formula's source, and never stops the reply
+// from being drawn.
+function drawTex(src, display, doc) {
+  try {
+    return texToMathML(src, display, doc);
+  } catch {
+    return null;
+  }
+}
+
 function holdMath(t, maths) {
   let out = '';
   let last = 0;
@@ -381,15 +416,20 @@ function holdMath(t, maths) {
   // it stood before each: drawn again at the end, with every label.
   const later = [];
   const hold = (start, end, src, display, dollar) => {
+    // A formula over several lines of a block quote: the lines after the
+    // first carry the quote's > markers, which are not the formula's.
+    if (src.includes('\n') && /^[ \t]*&gt;/.test(t.slice(t.lastIndexOf('\n', start - 1) + 1, start))) {
+      src = src.replace(/\n[ \t]*(?:&gt;[ \t]?)+/g, '\n');
+    }
     let block = null;
     let html = dollar ? unwrapSymbols(src) : null;
     if (html === null) {
       const before = { macros: new Map(doc.macros), labels: new Map(doc.labels), eqn: doc.eqn };
-      const ml = texToMathML(unescapeHtml(src), display, doc);
+      const ml = drawTex(unescapeHtml(src), display, doc);
       if (ml !== null && !(dollar && ml.includes('tex-unknown'))) {
         html = ml;
         if (display) block = `<div class="math-display">${ml}</div>`;
-        if (doc.unresolved) later.push({ index: maths.length, src, display, before });
+        if (doc.unresolved) later.push({ index: maths.length, src, display, dollar, before });
       } else {
         // A $ span that turns out not to be drawn leaves the document as
         // it found it.
@@ -404,6 +444,18 @@ function holdMath(t, maths) {
     out += t.slice(last, start) + mathToken(maths.length - 1);
     last = end;
   };
+  // A closer not found after one opener is not found after a later one
+  // either, short of where that search stopped: ten thousand \[ with no
+  // \] would otherwise search the rest of the reply ten thousand times.
+  const missing = new Map();
+  const close = (from, closer, lines) => {
+    const key = (lines ? 'n' : 'l') + closer;
+    if (from <= (missing.get(key) ?? -1)) return -1;
+    const stop = {};
+    const end = closeAt(t, from, closer, lines, stop);
+    if (end < 0) missing.set(key, stop.at);
+    return end;
+  };
   for (let i = 0; i < t.length;) {
     const c = t[i];
     if (c === 'h' && (t.startsWith('http://', i) || t.startsWith('https://', i))) {
@@ -417,19 +469,22 @@ function holdMath(t, maths) {
     if (c === '\\') {
       const n = t[i + 1];
       if (n === '(' || n === '[') {
-        const end = closeAt(t, i + 2, n === '(' ? '\\)' : '\\]', true);
-        if (end > i + 2) {
+        const end = close(i + 2, n === '(' ? '\\)' : '\\]', true);
+        // \[1\] in a sentence is a citation marker with its brackets
+        // escaped, as HTML turned into markdown writes it: a display
+        // formula of one word or number is not one anybody writes.
+        if (end > i + 2 && !(n === '[' && citation.test(t.slice(i + 2, end)))) {
           hold(i, end + 2, t.slice(i + 2, end), n === '[', false);
           i = end + 2;
           continue;
         }
       }
-      if (n === 'b' && /^[ \t]*$/.test(t.slice(t.lastIndexOf('\n', i - 1) + 1, i))) {
+      if (n === 'b' && atLineStart(t, i)) {
         displayEnv.lastIndex = i;
         const m = displayEnv.exec(t);
         if (m) {
           const endTag = `\\end{${m[1]}}`;
-          const end = closeAt(t, i + m[0].length, endTag, true);
+          const end = close(i + m[0].length, endTag, true);
           if (end >= 0) {
             hold(i, end + endTag.length, t.slice(i, end + endTag.length), true, false);
             i = end + endTag.length;
@@ -441,8 +496,8 @@ function holdMath(t, maths) {
       continue;
     }
     if (c === '$' && t[i + 1] === '$') {
-      const end = closeAt(t, i + 2, '$$', true);
-      if (end > i + 2) {
+      const end = close(i + 2, '$$', true);
+      if (end > i + 2 && looksLikeMaths(t.slice(i + 2, end))) {
         hold(i, end + 2, t.slice(i + 2, end), true, false);
         i = end + 2;
       } else {
@@ -451,7 +506,7 @@ function holdMath(t, maths) {
       continue;
     }
     if (c === '$') {
-      const end = /\s/.test(t[i + 1] || ' ') ? -1 : closeAt(t, i + 1, '$', false);
+      const end = /\s/.test(t[i + 1] || ' ') ? -1 : close(i + 1, '$', false);
       if (end < 0 || /\s/.test(t[end - 1]) || /[0-9]/.test(t[end + 1] || '')) {
         // No closer, or one that is not: this $ is a dollar, and the next
         // one may still open a formula.
@@ -459,18 +514,26 @@ function holdMath(t, maths) {
         continue;
       }
       const body = t.slice(i + 1, end);
-      if (/\\[A-Za-z]/.test(body)) hold(i, end + 1, body, false, true);
-      // A pair that holds no command is two dollars: neither opens one.
-      i = end + 1;
+      if (/\\[A-Za-z]/.test(body)) {
+        hold(i, end + 1, body, false, true);
+        i = end + 1;
+        continue;
+      }
+      // A pair that holds no command is not a formula, and its second $
+      // may still open one: $PATH:$\frac12$.
+      i++;
       continue;
     }
     i++;
   }
-  for (const { index, src, display, before } of later) {
-    const again = { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work };
-    const ml = texToMathML(unescapeHtml(src), display, again);
-    if (ml === null) continue;
+  for (const { index, src, display, dollar, before } of later) {
+    const again = { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work, output: doc.output };
+    const ml = drawTex(unescapeHtml(src), display, again);
     doc.work = again.work;
+    // A $ span is held to the same rule as on the first pass: one with a
+    // command drawn by name stays as the first pass drew it.
+    if (ml === null || (dollar && ml.includes('tex-unknown'))) continue;
+    doc.output = again.output;
     maths[index] = { inline: ml, block: display ? `<div class="math-display">${ml}</div>` : null };
   }
   return out + t.slice(last);
@@ -647,6 +710,9 @@ function emphasis(s) {
 // renderMarkdown runs start to end without yielding, so this is only ever
 // the one render's.
 let codeSpans = [];
+// The formulas, for the same reason: a formula in a link's text is read
+// as the characters it draws.
+let mathSpans = [];
 
 // inline applies span-level markdown (bold, italic, links) to text that
 // has already been through escapeHtml — it only ever matches the plain
@@ -673,10 +739,11 @@ let codeSpans = [];
 // [https://good.example](https://evil.example) could otherwise show one
 // address and open another, and the text is what a page the model read
 // can write. The text is read as a reader sees it: inline code as its
-// text, entities read, width variants folded ("／" is "/"), a slash that
-// only looks like one taken as one, and what shows as nothing (a
-// zero-width space, a soft hyphen, a direction mark) taken out. So none
-// of those, nor emphasis or case, hides "://" from the check. A heuristic
+// text, a formula as the characters it draws, entities read, width
+// variants folded ("／" is "/"), a slash that only looks like one taken
+// as one, and what shows as nothing (a zero-width space, a soft hyphen,
+// a direction mark) taken out. So none of those, nor emphasis or case,
+// hides "://" from the check. A heuristic
 // like any reading of what text looks like: a script whose letters look
 // like a Latin address's ("һttps") is not caught.
 const URL_CHAR = `(?:[^\\s()<>"'\`\\u0000-\\u001f&]|&amp;|&#39;(?=[\\p{L}\\p{N}]))`;
@@ -686,7 +753,9 @@ const asRead = (v) => v.normalize('NFKC')
   .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
   .replace(/[\u2044\u2215\u29f8]/g, '/')
   .trim();
-const visibleText = (t) => asRead(unescapeHtml(t.replace(/\u0001(\d+)\u0001/g, (_, i) => (codeSpans[+i] ? codeSpans[+i].text : ''))));
+const visibleText = (t) => asRead(unescapeHtml(t
+  .replace(/\u0001(\d+)\u0001/g, (_, i) => (codeSpans[+i] ? codeSpans[+i].text : ''))
+  .replace(/\u0004(\d+)\u0004/g, (_, i) => (mathSpans[+i] ? mathSpans[+i].inline.replace(/<[^>]*>/g, '') : ''))));
 const readsAsAddress = (v) => v.includes('://') || /(?:^|\s)www\./i.test(v);
 
 export function inline(s) {

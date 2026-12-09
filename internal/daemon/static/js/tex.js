@@ -37,13 +37,25 @@ class TexError extends Error {}
 // nesting deeper than this is not one either. Both bound the work done on
 // every streamed delta, and the depth bounds the recursion. A macro can
 // make a short formula long, so expansion has bounds of its own: how many
-// expansions, how long the formula may grow, and how much copying the
-// formulas of one reply may cause between them.
+// expansions, how long the formula may grow, and how much copying one
+// formula, and the formulas of one reply between them, may cause. One
+// formula's share is a twentieth of the reply's, so a formula that fails
+// on its bound leaves the formulas after it room to be drawn.
 const MAX_LENGTH = 8000;
 const MAX_DEPTH = 50;
 const MAX_EXPANSIONS = 1000;
 const MAX_EXPANDED = 20000;
-const MAX_DOC_WORK = 4000000;
+const MAX_FORMULA_WORK = 1000000;
+const MAX_DOC_WORK = 20000000;
+// What the formulas of one reply may draw between them. Past it the rest
+// are shown as written, without being read: forty megabytes of MathML
+// from a short reply would be drawn again on every streamed chunk.
+const MAX_DOC_OUTPUT = 2000000;
+// A table's cells, the empty ones a ruled table fills in counted, and an
+// array's column specification after its *{n}{...} repeats: 100 columns
+// with a p{width} each fit in it.
+const MAX_CELLS = 10000;
+const MAX_SPEC = 2000;
 
 const has = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
 
@@ -56,6 +68,8 @@ const ORD = {
 const OP = { ...T.OP, ...T.OP_MORE };
 const BIGOP = { ...T.BIGOP, ...T.BIGOP_MORE };
 const INTOP = { ...T.INTOP, ...T.INTOP_MORE };
+// Ordinary symbols typed as themselves, outside ASCII: ∞ ∂ ⋯.
+const ORD_CHARS = new Set(Object.values(ORD).filter((c) => c.codePointAt(0) > 0x7f));
 const BIGOP_CHARS = new Set(Object.values(BIGOP));
 const INTOP_CHARS = new Set(Object.values(INTOP));
 const FUNCS = new Set([...T.FUNCS, ...T.FUNCS_MORE]);
@@ -97,6 +111,12 @@ const NEGATIVE_SPACE = { '!': -0.1667, negthinspace: -0.1667, negmedspace: -0.22
 function styled(ch, font) {
   if (!font || font === 'normal') return ch;
   const cp = ch.codePointAt(0);
+  // \boldsymbol makes what is italic bold italic, and what is upright
+  // bold: digits, capital Greek and \nabla.
+  if (font === 'boldsymbol') {
+    const upright = (cp >= 0x30 && cp <= 0x39) || (cp >= 0x391 && cp <= 0x3A9) || cp === 0x3F4 || ch === '∇';
+    return styled(ch, upright ? 'bold' : 'bold-italic');
+  }
   const latin = ALPHABET[font];
   if (latin) {
     const [cap, small, digit, holes] = latin;
@@ -123,18 +143,18 @@ function styled(ch, font) {
 // that owns its rows' tags draws \tag at the right of the row, where the
 // inner ones (aligned, gathered, split) leave it to what holds them.
 const ENV = {
-  aligned: { cols: 'rl', display: true, cls: 'tex-align' },
+  aligned: { cols: 'rl', display: true, cls: 'tex-align', placed: true },
   align: { cols: 'rl', display: true, cls: 'tex-align', number: true, tags: true },
   'align*': { cols: 'rl', display: true, cls: 'tex-align', tags: true },
   alignat: { cols: 'rl', display: true, cls: 'tex-align', arg: true, number: true, tags: true },
   'alignat*': { cols: 'rl', display: true, cls: 'tex-align', arg: true, tags: true },
-  alignedat: { cols: 'rl', display: true, cls: 'tex-align', arg: true },
+  alignedat: { cols: 'rl', display: true, cls: 'tex-align', arg: true, placed: true },
   flalign: { cols: 'rl', display: true, cls: 'tex-align', number: true, tags: true },
   'flalign*': { cols: 'rl', display: true, cls: 'tex-align', tags: true },
   split: { cols: 'rl', display: true, cls: 'tex-align' },
   eqnarray: { cols: 'rcl', display: true, cls: 'tex-align', noRepeat: true, number: true, tags: true },
   'eqnarray*': { cols: 'rcl', display: true, cls: 'tex-align', noRepeat: true, tags: true },
-  gathered: { cols: 'c', display: true, cls: 'tex-gather' },
+  gathered: { cols: 'c', display: true, cls: 'tex-gather', placed: true },
   gather: { cols: 'c', display: true, cls: 'tex-gather', number: true, tags: true },
   'gather*': { cols: 'c', display: true, cls: 'tex-gather', tags: true },
   equation: { cols: 'c', display: true, cls: 'tex-gather', number: true, tags: true },
@@ -152,8 +172,8 @@ const ENV = {
   Bmatrix: { cols: 'c', display: false, cls: 'tex-matrix', open: '{', close: '}' },
   vmatrix: { cols: 'c', display: false, cls: 'tex-matrix', open: '|', close: '|' },
   Vmatrix: { cols: 'c', display: false, cls: 'tex-matrix', open: '‖', close: '‖' },
-  array: { spec: true, display: false, cls: 'tex-matrix tex-array' },
-  darray: { spec: true, display: true, cls: 'tex-matrix tex-array' },
+  array: { spec: true, display: false, cls: 'tex-matrix tex-array', placed: true },
+  darray: { spec: true, display: true, cls: 'tex-matrix tex-array', placed: true },
   subarray: { spec: true, display: false, cls: 'tex-matrix tex-small', script: true },
 };
 for (const name of ['matrix', 'pmatrix', 'bmatrix', 'Bmatrix', 'vmatrix', 'Vmatrix']) {
@@ -226,15 +246,23 @@ function length(raw, negative = false) {
 // first ends in a control word and the second starts with a letter:
 // \alpha and b must not become \alphab.
 function glue(a, b) {
-  if (/\\[A-Za-z@]+$/.test(a) && /^[A-Za-z@]/.test(b)) return `${a} ${b}`;
+  if (/^[A-Za-z@]/.test(b) && endsInControlWord(a)) return `${a} ${b}`;
   return a + b;
+}
+
+// endsInControlWord looks back over the letters at the end of a, not the
+// whole of a: a macro body is glued together once per parameter.
+function endsInControlWord(a) {
+  let k = a.length;
+  while (k > 0 && /[A-Za-z@]/.test(a[k - 1])) k--;
+  return k < a.length && k > 0 && a[k - 1] === '\\';
 }
 
 // newTexDocument is what the formulas of one reply share: the macros
 // \gdef makes, the equation counter, the labels \ref looks up, and the
 // expansion budget.
 export function newTexDocument() {
-  return { macros: new Map(), eqn: 0, labels: new Map(), work: 0, unresolved: false };
+  return { macros: new Map(), eqn: 0, labels: new Map(), work: 0, output: 0, unresolved: false };
 }
 
 class Parser {
@@ -398,10 +426,18 @@ class Parser {
   splice(start, end, text) {
     const s = glue(this.s.slice(0, start) + text, this.s.slice(end));
     if (s.length > MAX_EXPANDED) this.fail('a macro expansion too long');
-    this.ctx.doc.work += s.length;
-    if (this.ctx.doc.work > MAX_DOC_WORK) this.fail('too much macro expansion in one reply');
+    this.charge(s.length);
     this.s = s;
     this.i = start;
+  }
+
+  // charge counts n characters of copying against the formula's bound and
+  // the reply's.
+  charge(n) {
+    const c = this.ctx;
+    c.work += n;
+    c.doc.work += n;
+    if (c.work > MAX_FORMULA_WORK || c.doc.work > MAX_DOC_WORK) this.fail('too much macro expansion');
   }
 
   // macroArg reads one undelimited argument: a {group} without its braces,
@@ -467,15 +503,63 @@ class Parser {
       out = glue(glue(out, run), args[+n - 1]);
       run = '';
       j++;
+      // A body that repeats its argument is as long as the copies: stop
+      // at the bound, before making the rest of them.
+      if (out.length > MAX_EXPANDED) this.fail('a macro expansion too long');
     }
     return glue(out, run);
   }
 
-  // define stores a macro, in the formula or, for \gdef and \global, in
-  // the reply. Nothing reaches the reply unless the formula is drawn.
+  // builtIn says whether the parser draws \name itself, for
+  // \providecommand. It draws the name alone in a parser of its own, on a
+  // copy of the formula's state, so nothing the command does (\notag,
+  // \label) is left behind; a command that wants an argument fails
+  // there, and is built in too.
+  builtIn(name) {
+    const c = this.ctx;
+    const doc = { ...c.doc, macros: new Map(c.doc.macros), labels: new Map(c.doc.labels) };
+    const ctx = {
+      ...c, doc, local: new Map(c.local), pending: new Map(c.pending), colors: new Map(c.colors),
+      labels: new Map(c.labels), rowLabels: [...c.rowLabels], saves: [],
+    };
+    try {
+      return !join(new Parser(`\\${name}`, ctx).list(() => false)).includes('tex-unknown');
+    } catch {
+      return true;
+    }
+  }
+
+  // define makes name mean def, in the formula or, for \gdef and
+  // \global, in the reply. Nothing reaches the reply unless the formula
+  // is drawn. A local definition is undone at the end
+  // of the group it is made in, as TeX's save stack undoes it: the group
+  // notes what the name meant before, once. A global one holds at every
+  // level, so it replaces the local meaning and no group undoes it.
   define(name, def, global) {
-    if (global) this.ctx.pending.set(name, def);
-    else this.ctx.local.set(name, def);
+    const c = this.ctx;
+    if (global) {
+      c.pending.set(name, def);
+      c.local.delete(name);
+      for (const saved of c.saves) saved.delete(name);
+      return;
+    }
+    const saved = c.saves[c.saves.length - 1];
+    if (saved && !saved.has(name)) saved.set(name, c.local.get(name));
+    c.local.set(name, def);
+  }
+
+  // inGroup runs read inside a group: {...}, or an environment.
+  inGroup(read) {
+    const c = this.ctx;
+    c.saves.push(new Map());
+    try {
+      return read();
+    } finally {
+      for (const [name, def] of c.saves.pop()) {
+        if (def === undefined) c.local.delete(name);
+        else c.local.set(name, def);
+      }
+    }
   }
 
   // \def\name<parameters>{body}, and \gdef, \edef, \xdef.
@@ -525,7 +609,7 @@ class Parser {
     }
     const opt = this.optional();
     const body = this.raw();
-    if (kind === 'providecommand' && (this.macro(name) || known(name))) return;
+    if (kind === 'providecommand' && (this.macro(name) || this.builtIn(name))) return;
     const def = { params, body };
     if (opt !== null) def.opt = opt;
     this.define(name, def, false);
@@ -591,15 +675,18 @@ class Parser {
   // --- Lists ---
 
   // list reads atoms until stop(token) or the end, and returns them.
-  list(stop) {
+  // With one \over already in the group, a second is refused, as TeX
+  // refuses it: a \over b \over c is ambiguous.
+  list(stop, oneInfix = false) {
     const items = [];
     for (;;) {
       const t = this.peek();
       if (!t || stop(t)) break;
       if (t.t === '}') this.fail('an unexpected }');
       if (t.t === '&') this.fail('a misplaced &');
-      if (t.t === 'cmd' && this.switch(t.v, items, stop)) break;
+      if (t.t === 'cmd' && this.switch(t.v, items, stop, oneInfix)) break;
       if (t.t === 'cmd' && INFIX.has(t.v)) {
+        if (oneInfix) this.fail(`a second \\${t.v} in one group`);
         this.read();
         return [this.infix(t.v, items, stop)];
       }
@@ -622,13 +709,16 @@ class Parser {
   // switch handles a command that applies to the rest of the list: a
   // style, a size, an old-style font, a colour. It reads the rest of the
   // list into items and says whether it did.
-  switch(v, items, stop) {
+  switch(v, items, stop, oneInfix) {
+    // What a switch applies to is the rest of the group, drawn inside it:
+    // a level of nesting, counted as one.
+    const rest = () => this.nested(() => this.list(stop, oneInfix));
     if (has(STYLE, v)) {
       this.read();
       const was = this.level;
       this.level = STYLE_LEVEL[v];
       try {
-        items.push(ord(`<mstyle ${STYLE[v]}>${join(this.list(stop))}</mstyle>`));
+        items.push(ord(`<mstyle ${STYLE[v]}>${join(rest())}</mstyle>`));
       } finally {
         this.level = was;
       }
@@ -636,7 +726,7 @@ class Parser {
     }
     if (has(T.SIZES, v)) {
       this.read();
-      items.push(ord(`<mstyle mathsize="${T.SIZES[v]}">${join(this.list(stop))}</mstyle>`));
+      items.push(ord(`<mstyle mathsize="${T.SIZES[v]}">${join(rest())}</mstyle>`));
       return true;
     }
     if (has(T.FONT_SWITCH, v)) {
@@ -644,7 +734,7 @@ class Parser {
       const was = this.font;
       this.font = T.FONT_SWITCH[v];
       try {
-        items.push(...this.list(stop));
+        items.push(...rest());
       } finally {
         this.font = was;
       }
@@ -653,7 +743,7 @@ class Parser {
     if (v === 'color') {
       this.read();
       const color = this.color();
-      const inner = join(this.list(stop));
+      const inner = join(rest());
       items.push(ord(color ? `<mstyle mathcolor="${color}">${inner}</mstyle>` : mrow(inner)));
       return true;
     }
@@ -671,7 +761,7 @@ class Parser {
       thick = ` linethickness="${em}em"`;
     }
     if (name === 'atop' || name === 'choose' || name === 'brace' || name === 'brack') thick = ' linethickness="0"';
-    const after = this.list(stop);
+    const after = this.nested(() => this.list(stop, true));
     let ml = `<mfrac${thick}>${mrow(join(before))}${mrow(join(after))}</mfrac>`;
     const fences = { choose: ['(', ')'], brace: ['{', '}'], brack: ['[', ']'] }[name];
     if (fences) ml = mrow(fence(fences[0], 'prefix') + ml + fence(fences[1], 'postfix'));
@@ -719,7 +809,15 @@ class Parser {
         }
         if (t && this.isCmd(t, '\\', 'cr', 'newline')) {
           this.read();
-          if (t.v === '\\') this.optional(); // \\[2pt]: spacing, not drawn
+          if (t.v === '\\') {
+            // \\* only forbids a page break there; \\[2pt] is spacing.
+            // Neither is drawn.
+            if (this.nextIs('*')) {
+              this.skipSpace();
+              this.i++;
+            }
+            this.optional();
+          }
           end();
           begin();
           continue;
@@ -794,9 +892,13 @@ class Parser {
     }
     // Limits go under and over: a big operator, unless \nolimits; an
     // integral only with \limits. The browser moves them beside the
-    // operator inline (movablelimits).
+    // operator inline (movablelimits). It moves an operator, not a word:
+    // \operatorname*{argmax} and \mathop{...} have theirs under only in
+    // a display, where TeX puts them.
+    const word = base.kind === 'limop' && base.word !== undefined;
     const under = (base.kind === 'bigop' && base.limits !== false) || (base.kind === 'int' && base.limits === true)
-      || (base.kind === 'limop' && base.limits !== false);
+      || (base.kind === 'limop' && !word && base.limits !== false)
+      || (word && (base.limits === true || (base.limits === null && this.ctx.display && this.level === 0)));
     const [s1, s2, s3] = under ? ['munder', 'mover', 'munderover'] : ['msub', 'msup', 'msubsup'];
     let ml;
     if (sub && sup) ml = `<${s3}>${b}${sub.ml}${sup.ml}</${s3}>`;
@@ -819,7 +921,11 @@ class Parser {
     } else {
       node = this.atom();
     }
-    return node ? { kind: node.kind, inner: node.inner, ml: build(node) } : ord(EMPTY);
+    if (!node) return ord(EMPTY);
+    // An argument that draws nothing (\hspace{0em}) is still one child of
+    // the \frac or script it is an argument of.
+    const ml = build(node) || EMPTY;
+    return { kind: node.kind, inner: node.inner, ml, built: true };
   }
 
   // group reads a {group}. A group of one comma or period is the separator
@@ -827,7 +933,7 @@ class Parser {
   group() {
     this.expect('{');
     const start = this.i;
-    const items = this.list((t) => t.t === '}');
+    const items = this.inGroup(() => this.list((t) => t.t === '}'));
     this.expect('}');
     const src = this.s.slice(start, this.i - 1).trim();
     if (src === ',' || src === '.') return { kind: 'sep', text: src, ml: mo(src, ' lspace="0em" rspace="0em"') };
@@ -835,10 +941,21 @@ class Parser {
     return { kind: 'ord', inner: items.length === 1 ? items[0].kind : 'ord', ml: mrow(join(items)) };
   }
 
+  // nested reads one level deeper, within the bound on nesting.
+  nested(read) {
+    if (++this.depth > MAX_DEPTH) this.fail('nesting too deep');
+    try {
+      return read();
+    } finally {
+      this.depth--;
+    }
+  }
+
   atom() {
     if (++this.depth > MAX_DEPTH) this.fail('nesting too deep');
     try {
       const t = this.peek();
+      if (!t) this.fail('the formula ends where something was expected');
       if (t.t === '{') return this.group();
       this.read();
       if (t.t === 'ch') return this.char(t.v);
@@ -887,15 +1004,48 @@ class Parser {
       case '.': return ord(mo('.', ' lspace="0em" rspace="0em"'));
       case '|': return ord(mo('|', ' stretchy="false"'));
       case '@': case '"': return ord(mi(c));
+      case ':':
+        // x := y: the colon and the equals sign are one relation, with no
+        // space between them.
+        if (!one && this.s[this.i] === '=') {
+          this.i++;
+          return { kind: 'op', ml: mo(':', ' lspace="0.2222em" rspace="0em"') + mo('=', ' lspace="0em"') };
+        }
+        break;
       default:
     }
     if (OPENING.has(c)) return { kind: 'open', ml: mo(c, ' stretchy="false"') };
     if (CLOSING.has(c)) return { kind: 'close', ml: mo(c, ' stretchy="false"') };
     if (BIGOP_CHARS.has(c)) return { kind: 'bigop', ch: c, limits: null };
     if (INTOP_CHARS.has(c)) return { kind: 'int', ch: c, limits: null };
+    // A symbol typed as itself is drawn as its command is: ∞ as \infty,
+    // ∂ as \partial, Δ as \Delta.
+    if (c >= '\u0391' && c <= '\u03A9') {
+      const ch = this.font && this.font !== 'normal' ? styled(c, this.font) : c;
+      return ord(mi(ch, ch === c ? ' mathvariant="normal"' : ''));
+    }
+    if (c === '∇') {
+      const ch = styled(c, this.font);
+      return ord(mi(ch, ch === c ? ' mathvariant="normal"' : ''));
+    }
+    if (ORD_CHARS.has(c)) return ord(mi(styled(c, this.font)));
     if (/[\p{L}]/u.test(c)) return ord(mi(styled(c, this.font)));
     if (/[\p{N}]/u.test(c)) return number(c);
     return { kind: 'op', ml: mo(c) };
+  }
+
+  // dotsCentred says whether \dots is \cdots where it stands, as amsmath
+  // decides: before a binary operator, a relation or a big operator,
+  // x_1 + \dots + x_n. Before anything else it is low: a_1, \dots, a_n.
+  dotsCentred() {
+    const next = /\s*(\\[A-Za-z]+|\S)/y;
+    next.lastIndex = this.i;
+    const m = next.exec(this.s);
+    if (!m) return false;
+    const t = m[1];
+    if (t[0] !== '\\') return '+-=<>*:'.includes(t);
+    const name = t.slice(1);
+    return name.startsWith('not') || (has(OP, name) && !/^[,;.!?:]$/.test(OP[name])) || has(BIGOP, name) || has(INTOP, name);
   }
 
   command(name) {
@@ -905,8 +1055,13 @@ class Parser {
       return ord(mi(ch, ch === GREEK_UPPER[name] ? ' mathvariant="normal"' : ''));
     }
     if (has(T.UPGREEK, name)) return ord(mi(T.UPGREEK[name], ' mathvariant="normal"'));
-    if (has(ORD, name)) return ord(mi(ORD[name]));
-    if (has(T.ORD_UPRIGHT, name)) return ord(mi(T.ORD_UPRIGHT[name], ' mathvariant="normal"'));
+    // In a bold font, \nabla and \partial have bold letters of their own.
+    if (name === 'dots' && this.dotsCentred()) return ord(mi(styled('⋯', this.font)));
+    if (has(ORD, name)) return ord(mi(styled(ORD[name], this.font)));
+    if (has(T.ORD_UPRIGHT, name)) {
+      const c = styled(T.ORD_UPRIGHT[name], this.font);
+      return ord(mi(c, c === T.ORD_UPRIGHT[name] ? ' mathvariant="normal"' : ''));
+    }
     if (has(OP, name)) return { kind: 'op', ml: mo(OP[name]) };
     if (has(T.COLONS, name)) return { kind: 'op', ml: mo(T.COLONS[name], ' lspace="0.2778em" rspace="0.2778em"') };
     if (has(BIGOP, name)) return { kind: 'bigop', ch: BIGOP[name], limits: null };
@@ -1018,7 +1173,9 @@ class Parser {
         return ord(`<mrow class="tex-colorbox tex-boxed"${bg}${border}>${body}</mrow>`);
       }
       case 'overline': return ord(`<mrow class="tex-overline">${this.arg().ml}</mrow>`);
-      case 'underline': case 'underbar': return ord(`<mrow class="tex-underline">${this.arg().ml}</mrow>`);
+      case 'underline': return ord(`<mrow class="tex-underline">${this.arg().ml}</mrow>`);
+      // \underbar underlines text: \underbar{X} is an upright X.
+      case 'underbar': return ord(`<mrow class="tex-underline">${this.text(this.raw(), '')}</mrow>`);
       case 'cancel': case 'bcancel': case 'xcancel': case 'phase': case 'angl': case 'longdiv':
         return ord(`<mrow class="tex-${name}">${this.arg().ml}</mrow>`);
       case 'cancelto': {
@@ -1055,8 +1212,8 @@ class Parser {
         const r = raise === null ? null : length(raise, true);
         return ord(r ? raised(ml, r) : ml);
       }
-      case 'pmod': return ord(`${space(1)}${mo('(')}${mi('mod')}${space(0.3333)}${this.arg().ml}${mo(')')}`);
-      case 'mod': return ord(`${space(1)}${mi('mod')}${space(0.3333)}${this.arg().ml}`);
+      case 'pmod': return ord(mrow(`${space(1)}${mo('(')}${mi('mod')}${space(0.3333)}${this.arg().ml}${mo(')')}`));
+      case 'mod': return ord(mrow(`${space(1)}${mi('mod')}${space(0.3333)}${this.arg().ml}`));
       case 'bmod': return { kind: 'op', ml: mo('mod', ' lspace="0.2222em" rspace="0.2222em"') };
       case 'phantom': return ord(`<mphantom>${this.arg().ml}</mphantom>`);
       case 'hphantom': return ord(`<mpadded height="0" depth="0"><mphantom>${this.arg().ml}</mphantom></mpadded>`);
@@ -1111,8 +1268,19 @@ class Parser {
         const key = this.raw().trim();
         const got = this.ctx.labels.has(key) ? this.ctx.labels.get(key) : this.ctx.doc.labels.get(key);
         if (got === undefined) this.ctx.unresolved = true;
-        const text = got === undefined ? '??' : got;
-        return ord(this.text(name === 'eqref' ? `(${text})` : text, ''));
+        // A tag's text is drawn again where it is referred to, but a \ref
+        // in that text is not followed: tags that refer to each other
+        // would double the work at every step. Each copy is charged.
+        const was = this.ctx.inRef;
+        const text = got === undefined || was ? '??' : got;
+        const shown = name === 'eqref' ? `(${text})` : text;
+        this.charge(shown.length);
+        this.ctx.inRef = true;
+        try {
+          return ord(this.text(shown, ''));
+        } finally {
+          this.ctx.inRef = was;
+        }
       }
       case 'hspace': case 'kern': case 'mkern': case 'mskip': case 'hskip': {
         if (this.s[this.i] === '*') this.i++;
@@ -1316,13 +1484,18 @@ class Parser {
     const p = new Parser(src, this.ctx);
     const parts = [];
     let run = '';
-    const smallCaps = cls === 'sc';
-    const attr = cls && !smallCaps ? ` class="${cls}"` : '';
+    const styles = (cls || '').split(' ').filter(Boolean);
+    const smallCaps = styles.includes('sc');
+    const shown = styles.filter((c) => c !== 'sc').join(' ');
+    const attr = shown ? ` class="${shown}"` : '';
     const flush = () => {
       if (!run) return;
       // Spaces at either end of an <mtext> are trimmed by the browser,
       // and "\text{ if }" means them: they become no-break spaces.
       let words = run.normalize('NFC').replace(/^ +| +$/g, (sp) => '\u00a0'.repeat(sp.length));
+      // -- and --- are an en and an em dash, as in LaTeX's text fonts.
+      // Its typewriter font has no such ligature.
+      if (!styles.includes('tex-tt')) words = words.replace(/---/g, '—').replace(/--/g, '–');
       if (smallCaps) words = [...words].map((ch) => (has(T.SMALL_CAPS, ch) ? T.SMALL_CAPS[ch] : ch)).join('');
       parts.push(`<mtext${attr}>${escapeHtml(words)}</mtext>`);
       run = '';
@@ -1394,7 +1567,7 @@ class Parser {
           // \textbf inside \text: its braced argument, in its style.
           const inner = p.raw();
           flush();
-          parts.push(this.text(inner, T.TEXT[name] || cls));
+          parts.push(this.text(inner, textStyle(cls, name)));
           continue;
         }
         if (name === 'verb') {
@@ -1413,7 +1586,9 @@ class Parser {
         const user = ctx.local.get(name) || ctx.pending.get(name) || ctx.doc.macros.get(name);
         if (user && !user.fn) {
           if (++ctx.expansions > MAX_EXPANSIONS) p.fail('too many macro expansions');
-          p.splice(start, p.i, p.substitute(user.body, p.macroArgs(user)));
+          // The arguments are read first: the splice ends after them.
+          const args = p.macroArgs(user);
+          p.splice(start, p.i, p.substitute(user.body, args));
           continue;
         }
         flush();
@@ -1505,7 +1680,9 @@ class Parser {
       if (!t) this.fail('\\left without \\right');
       if (t.v === 'middle') {
         const ch = this.delimiter();
-        if (ch) ml += mo(ch, ' fence="true" form="infix" stretchy="true"');
+        // Its form is given, so the browser's operator table, which has
+        // no infix bar, cannot give it the spaces: TeX's are thin.
+        if (ch) ml += mo(ch, ' fence="true" form="infix" stretchy="true" lspace="0.05em" rspace="0.05em"');
         continue;
       }
       ml += fence(this.delimiter(), 'postfix');
@@ -1518,6 +1695,11 @@ class Parser {
     if (name === 'CD') return this.cd();
     if (!has(ENV, name)) this.fail(`an unknown environment ${name}`);
     const env = ENV[name];
+    // [t], [b] or [c] after \begin{array} or \begin{aligned} places the
+    // block against the baseline. It is not drawn, and only those three
+    // are read as it: \begin{aligned}[a, b] starts with an interval.
+    const place = /^\s*\[\s*[tbc]\s*\]/.exec(this.s.slice(this.i, this.i + 16));
+    if (place && env.placed) this.i += place[0].length;
     if (env.arg) this.raw();
     let cols = env.cols;
     let vlines = null;
@@ -1534,7 +1716,7 @@ class Parser {
     if (env.script) this.level = Math.max(this.level, 1);
     let rows;
     try {
-      rows = this.rows((t) => this.isCmd(t, 'end'), Boolean(env.tags));
+      rows = this.inGroup(() => this.rows((t) => this.isCmd(t, 'end'), Boolean(env.tags)));
     } finally {
       this.level = was;
     }
@@ -1688,10 +1870,23 @@ function cdRow(line) {
   return { vertical, items };
 }
 
-// A command name the parser draws itself, for \providecommand.
-function known(name) {
-  return [GREEK, GREEK_UPPER, ORD, OP, BIGOP, INTOP, LIMFUNCS, FONT, T.TEXT, OVER, UNDER, XARROW, T.SPACE, T.BRACES]
-    .some((tbl) => has(tbl, name)) || FUNCS.has(name) || has(DELIM, '\\' + name);
+// textStyle is the style of a text command's argument inside text of
+// style outer: the two combine, as in LaTeX. \textsf{\textbf{H}} is bold
+// sans serif, and \emph inside \emph is upright.
+function textStyle(outer, name) {
+  const styles = new Set((outer || '').split(' ').filter(Boolean));
+  const add = T.TEXT[name];
+  if (name === 'emph' && styles.has('tex-it')) styles.delete('tex-it');
+  else if (name === 'textnormal') styles.clear();
+  else if (name === 'textup') styles.delete('tex-it');
+  else if (name === 'textmd') styles.delete('tex-bf');
+  else if (name === 'textrm') ['tex-sf', 'tex-tt'].forEach((c) => styles.delete(c));
+  else if (add) {
+    if (add === 'tex-sf') styles.delete('tex-tt');
+    if (add === 'tex-tt') styles.delete('tex-sf');
+    styles.add(add);
+  }
+  return [...styles].join(' ');
 }
 
 // matchBrace is the index of the } that closes the { at open, or -1.
@@ -1763,9 +1958,14 @@ function circled(ch) {
 // 'solid' for | and 'dashed' for :.
 function colSpec(spec) {
   let s = spec;
-  // *{3}{c} is ccc.
+  // *{3}{c} is ccc. Each repeat is sized before it is made: nested
+  // repeats multiply, and *{50}{*{50}{*{50}{cc}}} is 250,000 columns.
   for (let guard = 0; guard < 10 && s.includes('*'); guard++) {
-    s = s.replace(/\*\s*\{\s*(\d{1,2})\s*\}\s*\{([^{}]*)\}/, (_, n, x) => x.repeat(Math.min(+n, 50)));
+    s = s.replace(/\*\s*\{\s*(\d{1,2})\s*\}\s*\{([^{}]*)\}/, (m, n, x) => {
+      const k = Math.min(+n, 50);
+      if (s.length - m.length + x.length * k > MAX_SPEC) throw new TexError('a column specification too long to draw');
+      return x.repeat(k);
+    });
   }
   let cols = '';
   const lines = [];
@@ -1897,10 +2097,36 @@ function derivative(p, d) {
   const args = [p.macroArg()];
   while (args.length < (d === '\\partial' ? 3 : 2) && p.nextIs('{')) args.push(p.macroArg());
   const power = n === null ? '' : `^{${n}}`;
+  // \pdv{f}{x,y} is the mixed partial, ∂²f/∂x∂y.
+  const vars = d === '\\partial' && n === null && args.length === 2 ? splitCommas(args[1]) : [];
+  if (vars.length > 1) {
+    const top = `${d}^{${vars.length}}`;
+    const bottom = vars.map((v) => `${d} ${v}`).join('\\,');
+    return star ? `\\frac{${top}}{${bottom}}${args[0]}` : `\\frac{${top} ${args[0]}}{${bottom}}`;
+  }
   if (args.length === 1) return `\\frac{${d}${power}}{${d} ${args[0]}${power}}`;
   if (args.length === 2 && star) return `\\frac{${d}${power}}{${d} ${args[1]}${power}}${args[0]}`;
   if (args.length === 2) return `\\frac{${d}${power} ${args[0]}}{${d} ${args[1]}${power}}`;
   return `\\frac{${d}^{2} ${args[0]}}{${d} ${args[1]}\\,${d} ${args[2]}}`;
+}
+
+// splitCommas cuts x,y at the commas outside braces.
+function splitCommas(s) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') i++;
+    else if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === ',' && depth === 0) {
+      out.push(s.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(s.slice(from));
+  return out;
 }
 
 // \dd, \dd{x} and \dd[n]{x}.
@@ -1964,12 +2190,14 @@ function number(text) {
 
 // build draws a node whose markup depends on how it ended up being used.
 function build(node) {
+  // An argument comes back drawn already: \mathrm\int_0^1 is the
+  // integral's own markup, with what it was made from left behind.
+  if (node.built) return node.ml;
   switch (node.kind) {
     case 'bigop': return node.ml || mo(node.ch, node.limits === true ? ' movablelimits="false"' : '');
     case 'int': return mo(node.ch);
     case 'limop':
-      // \operatorname*{argmax} is a word, not an operator, and keeps its
-      // limits below inline too.
+      // \operatorname*{argmax} is a word, not an operator.
       if (node.word !== undefined) return mrow(node.word);
       return mo(node.text, ` form="prefix" movablelimits="${node.limits === true ? 'false' : 'true'}" lspace="0em" rspace="0em"`);
     default: return node.ml;
@@ -1979,11 +2207,23 @@ function build(node) {
 // join draws a list. A function name is followed by a thin space, as in
 // TeX, unless what follows is an opening bracket or an operator: \sin x,
 // \sin(x), \max_i a_i.
+// A sign is a binary operator where TeX makes it an ordinary atom: at
+// the start of a list, or after an operator, a relation, an opening
+// bracket or a function name. Without this MathML gives it a binary
+// operator's spaces wherever it is not first in its row: x = − 1, f( − x).
+const SIGNS = new Set(['<mo>+</mo>', '<mo>−</mo>', '<mo>±</mo>', '<mo>∓</mo>']);
+const BEFORE_SIGN = new Set(['op', 'open', 'bigop', 'int', 'limop', 'fn']);
+
 function join(items) {
   let out = '';
   for (let k = 0; k < items.length; k++) {
     const node = items[k];
-    out += build(node);
+    const ml = build(node);
+    if (node.kind === 'op' && SIGNS.has(ml) && (k === 0 || BEFORE_SIGN.has(items[k - 1].kind))) {
+      out += ml.replace('<mo>', '<mo form="prefix" lspace="0em" rspace="0em">');
+    } else {
+      out += ml;
+    }
     if (node.kind === 'fn' || node.kind === 'limop') {
       const next = items[k + 1];
       if (next && next.kind !== 'open' && next.kind !== 'op' && next.kind !== 'close') out += space(0.1667);
@@ -2007,6 +2247,9 @@ function table(rows, { cols, display, cls, noRepeat, vlines, number: numbered, m
   const hlines = rows.lines || [];
   const ruled = (vlines && vlines.length > 0) || hlines.length > 0 || border;
   const width = Math.max(...rows.map((r) => r.length), vlines ? cols.length : 0);
+  // A ruled table fills every row out to the widest, so one wide row
+  // and many short ones would make millions of cells from a short source.
+  if (rows.length * width > MAX_CELLS) throw new TexError('a table too large to draw');
   const labelled = (keys, tag) => {
     for (const key of keys || []) {
       if (key) ctx.labels.set(key, tag ? tag.text.replace(/^\((.*)\)$/, '$1') : '');
@@ -2094,15 +2337,38 @@ function macroLength(ctx, name) {
 // it cannot read. display is true for \[ \] and $$ $$. doc is what the
 // formulas of one reply share (newTexDocument); without it the formula
 // stands alone.
+// stripComments takes out TeX's comments, a % to the end of its line, in
+// a formula written over several lines, where a note may follow a line.
+// In a formula on one line a % is drawn: \(50%\) is a percentage.
+function stripComments(src) {
+  if (!src.includes('%') || !src.includes('\n')) return src;
+  let out = '';
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '\\') {
+      out += src.slice(i, i + 2);
+      i++;
+    } else if (c === '%') {
+      const nl = src.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 export function texToMathML(src, display, doc = newTexDocument()) {
-  if (typeof src !== 'string' || src.length > MAX_LENGTH) return null;
+  if (typeof src !== 'string' || src.length > MAX_LENGTH || doc.output > MAX_DOC_OUTPUT) return null;
+  src = stripComments(src);
   let labels = new Map();
   // Twice at most: a \ref before the \label it names is drawn on the
   // second pass, with the labels the first one found.
   for (let pass = 0; pass < 2; pass++) {
     const ctx = {
-      doc, display, local: new Map(), pending: new Map(), colors: new Map(), labels,
-      eqn: doc.eqn, expansions: 0, rowTag: undefined, rowLabels: [], unresolved: false,
+      doc, display, local: new Map(), saves: [], pending: new Map(), colors: new Map(), labels,
+      eqn: doc.eqn, expansions: 0, work: 0, inRef: false, rowTag: undefined, rowLabels: [], unresolved: false,
     };
     let body;
     try {
@@ -2120,7 +2386,11 @@ export function texToMathML(src, display, doc = newTexDocument()) {
       labels = new Map(ctx.labels);
       continue;
     }
-    if (body === '') return null;
+    // A formula that draws nothing is shown as written, unless it is
+    // there to define: \(\gdef\R{\mathbb{R}}\) is drawn as nothing.
+    if (body === '' && ctx.pending.size === 0) return null;
+    const ml = `<math class="tex"${display ? ' display="block"' : ''}>${body}</math>`;
+    doc.output += ml.length;
     // The formula is drawn: what it defined for the reply now counts.
     // unresolved says it has a \ref to a label no formula so far has, so
     // the caller can draw it again once the reply's labels are known.
@@ -2128,7 +2398,7 @@ export function texToMathML(src, display, doc = newTexDocument()) {
     for (const [k, v] of ctx.pending) doc.macros.set(k, v);
     for (const [k, v] of ctx.labels) doc.labels.set(k, v);
     doc.eqn = ctx.eqn;
-    return `<math class="tex"${display ? ' display="block"' : ''}>${body}</math>`;
+    return ml;
   }
   return null;
 }

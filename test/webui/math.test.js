@@ -188,3 +188,57 @@ test('a $ span left as text defines nothing for the formulas after it', () => {
   assert.match(html, /\$\\gdef\\Q\{q\}\\foo\$/);
   assert.match(html, /<mtext class="tex-unknown">\\Q<\/mtext>/);
 });
+
+// A link's text is checked against its address as a reader sees it, a
+// formula's characters included: a formula that reads as one address
+// does not open another.
+test('a formula in a link text is read as the address it shows', () => {
+  const html = md('[\\(\\text{https://good.example}\\)](https://evil.example)');
+  assert.match(html, /<math class="tex"><mtext>https:\/\/good\.example<\/mtext><\/math> \(<a href="https:\/\/evil\.example"[^>]*>https:\/\/evil\.example<\/a>\)/);
+  assert.match(md('[the \\(O(n)\\) bound](https://example.com/a)'), /<a href="https:\/\/example\.com\/a"[^>]*>the <math class="tex">.*<\/math> bound<\/a>/);
+});
+
+// renderMarkdown runs on every streamed chunk. An opener with no closer
+// is searched for once, not once for every opener before it: 100,000
+// characters of them took seconds when each searched the rest.
+test('openers without closers cost one search between them', () => {
+  for (const s of ['\\('.repeat(50000), '$$x'.repeat(33000), '\\begin{align}\n'.repeat(7000), `x${'\\b'.repeat(150000)}`]) {
+    const t0 = performance.now();
+    md(s);
+    const ms = performance.now() - t0;
+    assert.ok(ms < 2000, `${JSON.stringify(s.slice(0, 20))}: ${ms} ms`);
+  }
+});
+
+test('a backtick after a backslash opens no code span', () => {
+  assert.match(md('\\(\\text{\\`a} + \\text{\\`e}\\)'), /<mtext>à<\/mtext><mo>\+<\/mo><mtext>è<\/mtext>/);
+  assert.equal(md('`a`, `C:\\Users\\` and `x`'), '<p><code>a</code>, <code>C:\\Users\\</code> and <code>x</code></p>');
+});
+
+test('a $$ pair of words, and a citation marker, are not formulas', () => {
+  assert.equal(mathCount(md('echo $HOME; echo $$; echo $$')), 0);
+  assert.equal(mathCount(md('In bash, $$ is the PID, and in a subshell $$ stays the parent.')), 0);
+  assert.equal(mathCount(md('$$ f(x) $$')), 1);
+  assert.equal(mathCount(md('$$ E = mc^2 $$')), 1);
+  assert.equal(mathCount(md('Paris is in France.\\[1\\] It has people.\\[2, 3\\] And more.\\[citation needed\\]')), 0);
+  assert.equal(mathCount(md('\\[ x \\]')), 1);
+  assert.equal(mathCount(md('\\[ \\pi \\]')), 1);
+});
+
+test('a formula over the lines of a block quote is one formula', () => {
+  const html = md('> \\[\n> x = 1\n> \\]');
+  assert.match(html, /^<blockquote><math class="tex" display="block"><mi>x<\/mi><mo>=<\/mo><mn>1<\/mn><\/math><\/blockquote>$/);
+});
+
+test('the second $ of a pair that is not a formula may open one', () => {
+  assert.equal(mathCount(md('Set $PATH:$\\frac12$ here')), 1);
+  assert.equal(mathCount(md('costs $5 and $10')), 0);
+});
+
+test('a $ span is held to the unknown-command rule when it is drawn again', () => {
+  // The label's tag is read as text, where \nosuch is unknown: drawn
+  // again with it, the $ span would carry a red command.
+  const html = md('$\\eqref{e}$ and \\(x\\tag{\\nosuch}\\label{e}\\)');
+  const first = html.slice(0, html.indexOf(' and '));
+  assert.doesNotMatch(first, /tex-unknown/);
+});

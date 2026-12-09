@@ -123,6 +123,12 @@ export function markRange(el, start, end, className) {
         const nodeStart = at;
         at = nodeStart + node.textContent.length;
         if (Math.min(end, at) <= Math.max(start, nodeStart)) continue;
+        // A second match in a formula already marked shares the mark: a
+        // mark inside the mark would cover the current one's colour.
+        if (String(parent.tagName || '').toLowerCase() === 'mark' && String(parent.className).split(' ').includes(className)) {
+          marks.push(parent);
+          continue;
+        }
         const mark = document.createElement('mark');
         mark.className = className;
         parent.insertBefore(mark, node);
@@ -287,11 +293,12 @@ export function runFind(keepPosition = false) {
 // land marks the current hit, reveals it if it was folded away, and
 // brings it on screen.
 function land() {
-  for (let i = 0; i < hits.length; i++) {
-    for (const mark of hits[i]) {
-      mark.className = i === current ? 'find-hit current' : 'find-hit';
-    }
+  // The current hit's marks last: a formula with several matches has one
+  // mark, shared by all of them, and it is current when any of them is.
+  for (const marks of hits) {
+    for (const mark of marks) mark.className = 'find-hit';
   }
+  for (const mark of hits[current] || []) mark.className = 'find-hit current';
   say(`${current + 1} of ${hits.length}`);
   const mark = hits[current] && hits[current][0];
   if (!mark) return;

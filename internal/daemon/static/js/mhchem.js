@@ -61,7 +61,8 @@ function bracket(s, i) {
 const isUpper = (c) => c >= 'A' && c <= 'Z';
 const isLower = (c) => c >= 'a' && c <= 'z';
 const isDigit = (c) => c >= '0' && c <= '9';
-const isSpace = (c) => c === ' ' || c === '\t' || c === '\n';
+// Any white space: a reply may carry \r\n or a no-break space.
+const isSpace = (c) => /\s/.test(c);
 
 // The text of a script after ^ or _ at i: {...}, or a run such as 2+ or
 // II, and the index after it.
@@ -193,18 +194,12 @@ export function ceToTex(src) {
         formula = false;
         continue;
       }
-      // After a formula: a charge if a sign ends the word, Ca2+; else a
-      // subscript, H2O.
+      // After a formula, digits are a subscript, as in mhchem: NO3- is
+      // nitrate, and Ca2+ is Ca with 2 below and + above. A charge of
+      // more than one is written Ca^2+.
       const digits = /^[0-9]+/.exec(num)[0];
-      const signAfter = s[i + digits.length];
-      const endAfter = s[i + digits.length + 1];
-      if ((signAfter === '+' || signAfter === '-') && (endAfter === undefined || isSpace(endAfter) || endAfter === ')' || endAfter === ']')) {
-        emit(sup(`${digits}${signAfter}`));
-        i += digits.length + 1;
-      } else {
-        emit(`_{${digits}}`);
-        i += digits.length;
-      }
+      emit(`_{${digits}}`);
+      i += digits.length;
       continue;
     }
     if (isUpper(c) || isLower(c)) {
@@ -235,10 +230,11 @@ export function ceToTex(src) {
       continue;
     }
     if (c === '+' || c === '-') {
-      // At the end of a formula, a charge: Na+, OH-. Between two parts of
-      // one, a bond: CH3-CH3.
+      // At the end of a formula, a charge: Na+, OH-, H+(aq), Na+, Cl-.
+      // Between two parts of one, a bond: CH3-CH3, CH3-(CH2)4-CH3.
       const next = s[i + 1];
-      const ends = next === undefined || isSpace(next) || next === ')' || next === ']' || next === '$';
+      const ends = next === undefined || isSpace(next) || next === ')' || next === ']' || next === '$'
+        || next === ',' || next === ';' || /^\((?:aq|s|l|g|sln|cr)\)/.test(s.slice(i + 1, i + 6));
       if (formula && ends) emit(sup(c));
       else if (c === '-' && formula) emit('\\mathord{-}');
       else emit(c);
@@ -273,26 +269,34 @@ export function ceToTex(src) {
   return out.trim();
 }
 
-// ceLabel reads what goes over or under an arrow: a formula, unless it
-// is maths ($...$) or a command (\Delta).
+// ceLabel reads what goes over or under an arrow: maths ($...$), text
+// ({text above}, as mhchem writes it), or words, each a formula unless
+// it is a word of small letters: UV light, conc. H2SO4, \Delta.
 function ceLabel(text) {
   const t = text.trim();
   if (/^\$[^$]*\$$/.test(t)) return t.slice(1, -1);
-  if (/^[a-z ]+$/.test(t) && t.length > 2) return `\\text{${t}}`;
-  return ceToTex(t);
+  if (/^\{[^{}]*\}$/.test(t)) return `\\text{${t.slice(1, -1)}}`;
+  return t.split(/\s+/).filter(Boolean)
+    .map((w) => (/^[a-z]{2,}\.?$/.test(w) ? `\\text{${w}}` : ceToTex(w)))
+    .join('\\ ');
 }
 
 // puToTex reads a physical unit: a number, then units, with // or / for
 // division and ^ or a digit after a unit for its power.
 export function puToTex(src) {
   if (typeof src !== 'string' || src.length > MAX) throw new Error('\\pu too long');
-  const m = /^\s*([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?)\s*[-+]?[0-9]+|\s*\\pm\s*[0-9.,]+)*)?\s*(.*?)\s*$/s.exec(src);
+  // A number: 1.2e-3, 1.2 \times 10^-3 or 10^{-3}, and \pm another.
+  const m = /^\s*([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?)\s*(?:[-+]?[0-9]+|\{\s*[-+]?[0-9]+\s*\})|\s*\\pm\s*[0-9.,]+)*)?\s*(.*?)\s*$/s.exec(src);
   let num = m[1] || '';
-  num = num.replace(/([0-9.,]+)\s*[eE]\s*([-+]?[0-9]+)/, '$1\\times 10^{$2}').replace(/\\times\s*10\^?\s*([-+]?[0-9]+)(?!\})/, '\\times 10^{$1}');
+  num = num.replace(/([0-9.,]+)\s*[eE]\s*([-+]?[0-9]+)/g, '$1\\times 10^{$2}')
+    .replace(/\\times\s*10\^?\s*(?:([-+]?[0-9]+)(?!\})|\{\s*([-+]?[0-9]+)\s*\})/g, (_, a, b) => `\\times 10^{${a || b}}`);
   const units = m[2];
   if (!units) return num;
   const half = (part) => {
-    const words = part.trim().split(/\s+|(?<=[A-Za-z0-9}])\.(?=[A-Za-z\\])|\*/).filter(Boolean);
+    // A dot between units is a product, as a space is: J.mol is J mol.
+    // No lookbehind: Safari before 16.4 cannot parse one, and a module
+    // it cannot parse stops every module that imports it.
+    const words = part.replace(/([A-Za-z0-9}])\.(?=[A-Za-z\\])/g, '$1 ').split(/[\s*]+/).filter(Boolean);
     // A prefix written as a command goes with the unit after it: \mu m.
     for (let k = words.length - 2; k >= 0; k--) {
       if (/^\\[A-Za-z]+$/.test(words[k])) words.splice(k, 2, `${words[k]} ${words[k + 1]}`);
