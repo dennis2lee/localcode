@@ -1,6 +1,6 @@
 import { escapeHtml } from './format.js';
 import { highlightCode } from './highlight.js';
-import { newTexDocument, texSnapshot, texToMathML } from './tex.js';
+import { newTexDocument, texAgain, texSnapshot, texToMathML } from './tex.js';
 
 // renderMarkdown turns model output into safe HTML for display. It is
 // deliberately small (no dependency, this is a fully offline app) and
@@ -567,7 +567,8 @@ function holdMath(t, maths) {
     i++;
   }
   for (const { index, src, display, dollar, before } of later) {
-    const again = { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work, output: doc.output };
+    const again = texAgain(before, doc);
+    if (again === null) break;
     const ml = drawTex(unescapeHtml(src), display, again);
     doc.work = again.work;
     // A $ span is held to the same rule as on the first pass: one with a

@@ -483,6 +483,10 @@ test('the cells of one formula are bounded together, and what \\ce writes is cha
   let t0 = performance.now();
   assert.equal(tex(t + '\\t'.repeat(80), true), null);
   assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+  // Two tables of 6,000 cells are past the bound that one is within.
+  const six = `\\def\\t{\\begin{array}{*{50}{|c|c}|}\\hline ${'\\\\'.repeat(59)} \\end{array}}`;
+  assert.ok(tex(`${six}\\t`, true));
+  assert.equal(tex(`${six}\\t\\t`, true), null);
   // \ce is linear in its length: one of 2,000 atoms takes about as long
   // as four of 500. Each is timed at its best of five, the two in turn, so
   // a load on the machine falls on both.
@@ -604,7 +608,8 @@ test('a negative or empty space passes over too, and a \\rule is an atom', () =>
 
 test('\\\\ takes a length on its own line as spacing, and * only right after it', () => {
   const rows = (ml) => ml.split('<mtr>').length - 1;
-  for (const src of ['a &= b \\\\ [6pt] c &= d', 'a \\\\[-3pt] c', 'a \\\\[\\jot] c', 'a \\\\[2\\jot] c', 'a \\\\*[2pt] c', 'a \\\\[.5em] c']) {
+  for (const src of ['a &= b \\\\ [6pt] c &= d', 'a \\\\[-3pt] c', 'a \\\\[\\jot] c', 'a \\\\[2\\jot] c', 'a \\\\*[2pt] c', 'a \\\\[.5em] c',
+    'a \\\\[0.5\\baselineskip] c', 'a \\\\[\\medskipamount] c', 'a \\\\[2pt plus 1pt] c', 'a \\\\[2pt plus 1fil minus 2pt] c', 'a \\\\[+6pt] c']) {
     const ml = body(`\\begin{aligned}${src}\\end{aligned}`);
     assert.equal(rows(ml), 2, src);
     assert.doesNotMatch(ml, /\[|pt|em|jot|∗/, src);
@@ -612,6 +617,13 @@ test('\\\\ takes a length on its own line as spacing, and * only right after it'
   // A bracket that holds no length, or that is on the next line, starts
   // the row; so does a * on the next line.
   assert.match(body('\\begin{aligned}a \\\\[x, y] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mi>x<\/mi>/);
+  // A command that is not a length register is not a length.
+  assert.match(body('\\begin{aligned}a \\\\ [\\eta] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mi>η<\/mi>/);
+  assert.match(body('\\begin{aligned}a \\\\[\\eta] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mi>η<\/mi>/);
+  assert.match(body('\\begin{aligned}a \\\\[3] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mn>3<\/mn>/);
+  // A unit with no number, or a sign before a command, is not a length.
+  assert.match(body('\\begin{aligned}a \\\\ [cm] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mi>c<\/mi><mi>m<\/mi>/);
+  assert.match(body('\\begin{aligned}a \\\\ [-\\lambda] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mo[^>]*>−<\/mo><mi>λ<\/mi>/);
   assert.match(body('\\begin{aligned}a \\\\\n[6pt] c\\end{aligned}'), /<mo stretchy="false">\[<\/mo><mn>6<\/mn>/);
   assert.match(body('\\begin{aligned}a \\\\\n* c\\end{aligned}'), /<mtd[^>]*><mo>∗<\/mo><mi>c<\/mi>/);
 });
@@ -620,6 +632,97 @@ test('an operator drawn as a word keeps a wide space and an italic letter', () =
   assert.match(body('\\operatorname*{arg\\quad max}_x', true), /<mspace width="1em"><\/mspace>/);
   assert.match(body('\\mathop{\\alpha}_x', true), /<mi>α<\/mi>/);
   assert.match(body('\\operatorname*{arg\\,max}_x', true), /<mo[^>]*>arg max<\/mo>/);
+});
+
+test('the parsers of one formula read 100,000 characters between them', () => {
+  // Each \text{$...$} reads with a parser of its own, and each parser
+  // may grow to 20,000 characters: fifty of them drew 8 MB.
+  const grow = `\\def\\D#1{${'#1'.repeat(64)}}\\edef\\M{\\D{\\D{xxxx}}}`;
+  assert.equal(tex(grow + '\\text{$\\M$}'.repeat(50)), null);
+  assert.ok(tex(grow + '\\text{$\\M$}'.repeat(4)));
+  // \ce writes several times what it reads, for a parser of its own.
+  const ce = `\\def\\c{\\ce{${'H2O '.repeat(450)}}}`;
+  assert.equal(tex(ce + '\\c'.repeat(10)), null);
+  assert.ok(tex(ce + '\\c'));
+  assert.ok(tex('\\text{$x$}'.repeat(200)));
+  // What a parser of its own adds by expanding counts too.
+  assert.equal(tex(grow + '\\sqrt[\\M]{1}'.repeat(8)), null);
+  assert.ok(tex(grow + '\\sqrt[\\M]{1}'.repeat(4)));
+});
+
+test('a run of digits after \\\\[ is read once', () => {
+  // The same rows with the bracket on the next line, where it is not
+  // read as spacing, are the measure.
+  const digits = (sep) => Array(12).fill(`$$a\\\\${sep}[${'1'.repeat(7990)}$$`).join('\n\n');
+  const spaces = (sep) => Array(12).fill(`$$a\\\\${sep}[${' '.repeat(7990)}x$$`).join('\n\n');
+  const best = (src) => {
+    let t = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const t0 = performance.now();
+      app.renderMarkdown(src);
+      t = Math.min(t, performance.now() - t0);
+    }
+    return t;
+  };
+  for (const make of [digits, spaces]) {
+    const same = best(make(''));
+    const next = best(make('\n'));
+    assert.ok(same < 5 * next + 50, `same line ${same} ms, next line ${next} ms`);
+  }
+});
+
+test('a formula that takes the reply past its MathML bound is not drawn, and spends it', () => {
+  const m20 = `\\begin{matrix}${Array(20).fill(Array(20).fill('a').join('&')).join('\\\\')}\\end{matrix}`;
+  const near = app.newTexDocument();
+  near.output = 1990000;
+  assert.ok(tex('x', false, near));
+  assert.equal(tex(m20, true, near), null);
+  assert.equal(tex('x', false, near), null);
+});
+
+test('a table\'s cells are charged to the reply, a diagram\'s counted as a table\'s', () => {
+  const m20 = `\\begin{matrix}${Array(20).fill(Array(20).fill('a').join('&')).join('\\\\')}\\end{matrix}`;
+  const doc = app.newTexDocument();
+  assert.ok(tex(m20, true, doc));
+  assert.ok(doc.work >= 400 * 200, `work ${doc.work}`);
+  // A formula that fails after its table is charged as well.
+  const spent = doc.work;
+  assert.equal(tex(`${m20}{`, true, doc), null);
+  assert.ok(doc.work - spent >= 400 * 200, `work ${doc.work - spent}`);
+  // A diagram's arrows are its cells.
+  const cd = app.newTexDocument();
+  assert.ok(tex(`\\def\\a{${'@='.repeat(490)}}\\edef\\b{\\begin{CD}${'\\a'.repeat(10)}\\end{CD}}\\b`, true, cd));
+  assert.ok(cd.work >= 4900 * 200, `work ${cd.work}`);
+});
+
+test('drawing a formula again with the reply\'s labels is charged, and stops once the reply is spent', () => {
+  const doc = app.newTexDocument();
+  assert.ok(tex(`\\begin{gather}${Array.from({ length: 300 }, (_, i) => `x\\label{k${i}}`).join('\\\\')}\\end{gather}`, true, doc));
+  const before = app.texSnapshot(doc);
+  const spent = doc.work;
+  assert.equal(app.texAgain(before, doc).labels.size, 300);
+  assert.ok(doc.work - spent >= 600 * 64, `work ${doc.work - spent}`);
+  doc.work = 100000000 - 1000;
+  assert.equal(app.texAgain(before, doc), null);
+});
+
+test('a reply spent before its second pass leaves a reference to a later label as first drawn', () => {
+  const heavy = `\\(\\def\\b{z}${'\\b'.repeat(2600)}\\)`;
+  const html = app.renderMarkdown(['\\(\\ref{z}\\)', ...Array(25).fill(heavy), '\\[\\begin{equation}x\\label{z}\\end{equation}\\]'].join('\n\n'));
+  assert.match(html, /<mtext>\?\?<\/mtext>/);
+});
+
+test('mhchem: words of small letters are text, and what lies between them one formula', () => {
+  const label = (src) => app.ceToTex(`A ->[${src}] B`).replace(/^\\mathrm\{A\} \\xrightarrow\{(.*)\} \\mathrm\{B\}$/, '$1');
+  assert.equal(label('\\Delta H'), '\\Delta \\mathrm{H}');
+  assert.equal(label('\\Delta G < 0'), '\\Delta \\mathrm{G} < 0');
+  assert.equal(label('\\frac 1 2'), '\\frac 1 2');
+  assert.equal(label('\\Delta heat'), '\\Delta\\ \\text{heat}');
+  assert.equal(label('cat. \\Delta'), '\\text{cat.}\\ \\Delta');
+  for (const src of ['\\ce {H2O}', '2 \\ce{H2O}', '\\hat x', '\\left ( x \\right )', '\\text {heat}']) assert.ok(tex(`\\ce{A ->[${src}] B}`), src);
+  // A word of small letters inside maths or braces is theirs.
+  assert.equal(label('at $x in y$'), `\\text{at}\\ ${app.ceToTex('$x in y$')}`);
+  assert.equal(label('\\text{at room temp}'), '\\text{at room temp}');
 });
 
 test('\\underset keeps its label under an operator, in a line too', () => {

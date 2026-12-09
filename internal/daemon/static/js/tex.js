@@ -55,6 +55,13 @@ const REF_WORK = 2000;
 // Copying one of the reply's definitions, for the caller to put back,
 // costs as much as copying this many characters.
 const COPY_WORK = 64;
+// What the parsers of one formula read between them: its source, what its
+// macros add, and the text of each \text, reference and command drawn by
+// a parser of its own. Each has MAX_EXPANDED; this bounds their sum.
+const MAX_READ = 5 * MAX_EXPANDED;
+// Drawing a table cell costs as much as copying this many characters, so
+// tables a formula builds and then fails on are charged to the reply.
+const CELL_WORK = 200;
 // What the formulas of one reply may draw between them. Past it the rest
 // are shown as written, without being read: forty megabytes of MathML
 // from a short reply would be drawn again on every streamed chunk.
@@ -278,11 +285,20 @@ export function newTexDocument() {
 
 // One operator alone, in rows of nothing else.
 const LONE_MO = /^((?:<mrow>)*)<mo((?: [a-z]+="[^"]*")*)>([^<]*)<\/mo>((?:<\/mrow>)*)$/;
-// The [spacing] after \\: a length, on the same line.
-const ROW_SPACING = /[ \t]*\[[ \t]*-?(?:\d+\.?\d*|\.\d+)?[ \t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|\\[A-Za-z]+)[ \t]*\]/y;
+// The [spacing] after \\: a length on the same line, a number with a
+// unit or a length register (\jot, \baselineskip), with glue after it
+// if any: [2pt], [-.5em], [2\jot], [2pt plus 1pt]. No two parts can match
+// the same characters, so a long run of digits is read once.
+const NUMBER = '[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)';
+const REGISTER = '\\\\(?:jot|[a-z]*(?:skip|amount|sep|width|height))';
+const LENGTH = `(?:${NUMBER}[ \\t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|${REGISTER})|${REGISTER})`;
+const GLUE = `(?:[ \\t]+(?:plus|minus)[ \\t]*${NUMBER}[ \\t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|fil{1,3}|${REGISTER}))*`;
+const ROW_SPACING = new RegExp(`[ \\t]*\\[[ \\t]*${LENGTH}${GLUE}[ \\t]*\\]`, 'y');
 
 class Parser {
   constructor(src, ctx) {
+    ctx.read += src.length;
+    if (ctx.read > MAX_READ) throw new TexError('a formula that reads too much');
     this.s = src;
     this.i = 0;
     this.depth = 0;
@@ -443,6 +459,8 @@ class Parser {
     const s = glue(this.s.slice(0, start) + text, this.s.slice(end));
     if (s.length > MAX_EXPANDED) this.fail('a macro expansion too long');
     this.charge(s.length);
+    this.ctx.read += Math.max(0, s.length - this.s.length);
+    if (this.ctx.read > MAX_READ) this.fail('a formula that reads too much');
     this.s = s;
     this.i = start;
   }
@@ -1798,9 +1816,10 @@ class Parser {
     const lines = splitTop(body, '\\\\');
     if (lines.length > 1 && lines[lines.length - 1].trim() === '') lines.pop();
     const draw = (src) => mrow(join(this.sub(src || '')));
-    const rows = lines.map((line) => {
-      const cells = cdRow(line);
-      if (!cells) this.fail('a diagram row it cannot read');
+    const read = lines.map((line) => cdRow(line) || this.fail('a diagram row it cannot read'));
+    // A diagram is a table: its cells count as a table's do.
+    countCells(this.ctx, read.reduce((n, cells) => n + cells.items.length, 0));
+    const rows = read.map((cells) => {
       const tds = [];
       const td = (ml) => tds.push(`<mtd class="tex-center" columnalign="center">${ml}</mtd>`);
       if (cells.vertical) {
@@ -1835,6 +1854,16 @@ class Parser {
     });
     return ord(`<mtable class="tex-cd" displaystyle="true">${rows.join('')}</mtable>`);
   }
+}
+
+// countCells counts a table's cells toward its formula's bound, and
+// charges drawing them to the formula's work and the reply's.
+function countCells(ctx, n) {
+  ctx.cells += n;
+  if (ctx.cells > MAX_CELLS) throw new TexError('a table too large to draw');
+  ctx.work += n * CELL_WORK;
+  ctx.doc.work += n * CELL_WORK;
+  if (ctx.work > MAX_FORMULA_WORK || ctx.doc.work > MAX_DOC_WORK) throw new TexError('tables too large to draw');
 }
 
 // cdRow reads one row of a commutative diagram: either objects and the
@@ -2321,8 +2350,7 @@ function table(rows, { cols, display, cls, noRepeat, vlines, number: numbered, m
   // A ruled table fills every row out to the widest, so one wide row
   // and many short ones would make millions of cells from a short source.
   // The bound is per formula, not per table: a macro may make many.
-  ctx.cells += rows.length * width;
-  if (ctx.cells > MAX_CELLS) throw new TexError('a table too large to draw');
+  countCells(ctx, rows.length * width);
   const labelled = (keys, tag) => {
     for (const key of keys || []) {
       if (key) ctx.labels.set(key, tag ? tag.text.replace(/^\((.*)\)$/, '$1') : '');
@@ -2448,7 +2476,7 @@ function stripComments(src) {
 function newContext(doc, display, labels = new Map()) {
   return {
     doc, display, local: new Map(), saves: [], pending: new Map(), colors: new Map(), labels,
-    eqn: doc.eqn, expansions: 0, work: 0, cells: 0, refs: new Set(), refText: 0, rowTag: undefined, rowLabels: [], unresolved: false,
+    eqn: doc.eqn, expansions: 0, work: 0, read: 0, cells: 0, refs: new Set(), refText: 0, rowTag: undefined, rowLabels: [], unresolved: false,
   };
 }
 
@@ -2456,6 +2484,15 @@ function newContext(doc, display, labels = new Map()) {
 // for the caller to put back. The copy is charged to the reply as copying
 // text is: a reply of thousands of \gdef would otherwise be copied once
 // for every formula after them. Null once the reply has spent its share.
+// texAgain is the document a formula is drawn in again, on the reply's
+// second pass: the reply as it was before the formula, with every label
+// the reply has. The copy is charged to the reply; null once it is spent.
+export function texAgain(before, doc) {
+  doc.work += (before.labels.size + doc.labels.size) * COPY_WORK;
+  if (doc.work > MAX_DOC_WORK) return null;
+  return { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work, output: doc.output };
+}
+
 export function texSnapshot(doc) {
   doc.work += (doc.macros.size + doc.labels.size) * COPY_WORK;
   if (doc.work > MAX_DOC_WORK) return null;
@@ -2490,7 +2527,10 @@ export function texToMathML(src, display, doc = newTexDocument()) {
     // there to define: \(\gdef\R{\mathbb{R}}\) is drawn as nothing.
     if (body === '' && ctx.pending.size === 0) return null;
     const ml = `<math class="tex"${display ? ' display="block"' : ''}>${body}</math>`;
+    // The formula that takes the reply past its share is not drawn, and
+    // spends the share: none after it is drawn either.
     doc.output += ml.length;
+    if (doc.output > MAX_DOC_OUTPUT) return null;
     // The formula is drawn: what it defined for the reply now counts.
     // unresolved says it has a \ref to a label no formula so far has, so
     // the caller can draw it again once the reply's labels are known.

@@ -277,17 +277,31 @@ export function ceToTex(src) {
 }
 
 // ceLabel reads what goes over or under an arrow: maths ($...$), text
-// ({text above}, as mhchem writes it), or words, each a formula unless
-// it is a word of small letters: UV light, conc. H2SO4, \Delta. A word
-// runs to a space outside braces and $...$: \pu{200 °C} and $T > 0$ are
-// one word each.
+// ({text above}, as mhchem writes it), or words. A word of small letters
+// is text, with a space each side: cat. \Delta, UV light, conc. H2SO4.
+// What lies between two such words is one formula, read as \ce reads it,
+// spaces and all: \Delta G < 0, \frac 1 2. A word runs to a space
+// outside braces and $...$: \pu{200 °C} and $T > 0$ are one word each.
 function ceLabel(text) {
   const t = text.trim();
   if (/^\$[^$]*\$$/.test(t)) return t.slice(1, -1);
   if (/^\{[^{}]*\}$/.test(t)) return `\\text{${t.slice(1, -1)}}`;
-  return labelWords(t)
-    .map((w) => (/^[a-z]{2,}\.?$/.test(w) ? `\\text{${w}}` : ceToTex(w)))
-    .join('\\ ');
+  const parts = [];
+  let run = [];
+  const flush = () => {
+    if (run.length) parts.push(ceToTex(run.join(' ')));
+    run = [];
+  };
+  for (const w of labelWords(t)) {
+    if (/^[a-z]{2,}\.?$/.test(w)) {
+      flush();
+      parts.push(`\\text{${w}}`);
+    } else {
+      run.push(w);
+    }
+  }
+  flush();
+  return parts.join('\\ ');
 }
 
 function labelWords(t) {

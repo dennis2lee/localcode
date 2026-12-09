@@ -425,7 +425,7 @@ export const ready = init();
 export { session, app } from './state.js';
 export { escapeHtml, formatTime, shortenPath } from './format.js';
 export { renderMarkdown, inline } from './markdown.js';
-export { texToMathML, newTexDocument, texSnapshot } from './tex.js';
+export { texToMathML, newTexDocument, texSnapshot, texAgain } from './tex.js';
 export { ceToTex, puToTex } from './mhchem.js';
 export { highlightCode } from './highlight.js';
 export { diffLines, diffFileLines, diffMaxInputLines, editDiffForTool } from './diff.js';
