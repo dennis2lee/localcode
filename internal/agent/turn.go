@@ -166,6 +166,16 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 		l.runCompactHook(ctx, sessionID, "automatic")
 	}
 
+	// The agent was switched since the last turn: the model is told so,
+	// and given the tools it has now, before the history it reads says
+	// otherwise. Only on a turn somebody opened by hand: a delegated task
+	// or localcode's own nudge never follows a switch the model should be
+	// told about. Read before this turn's own message is in the log. See
+	// agent_switch_notice.go.
+	if _, delegated := delegatedTaskFrom(ctx); !delegated && !openingAuto && l.agentSwitchedSinceLastTurn(sessionID) {
+		modelText, openingSpans = withAgentSwitchNotice(modelText, openingSpans, resolveAgent, advertised)
+	}
+
 	// modelText differs from displayText for /skill <name>, custom
 	// commands, and /init — the transcript shows the short command the
 	// user typed, but the model needs the expanded body. Persist both so

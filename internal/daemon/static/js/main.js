@@ -167,12 +167,13 @@ inputEl.addEventListener('keydown', (e) => {
 
 // Esc works even when focus is not in the prompt box, matching the TUI.
 //
-// Tab does too, and for the same reason: in the TUI it cycles the agent,
-// and someone moving between the two shouldn't find that the same key
-// instead walks the focus ring around the page. preventDefault is what
-// takes it back from the browser. Tab still does its normal job inside a
-// modal and in the modals' own fields, where moving between inputs is
-// the only thing it could reasonably mean.
+// Tab does not. It cycles the agent from the prompt box and nowhere else.
+// Focus anywhere else belongs to what holds it: the browser panel sends
+// the key on to its page, where it moves between a login form's fields,
+// and the agent used to change on every one of those presses as well.
+// Four of them took a conversation from an agent with the browser tool to
+// one without it, in the middle of a login. Under a modal the prompt box
+// cannot be where the key lands, and the check says so anyway.
 document.addEventListener('keydown', (e) => {
   // Ctrl+F, or Cmd+F, over the browser's own find.
   //
@@ -224,11 +225,7 @@ document.addEventListener('keydown', (e) => {
     if (jumpToTurn(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
     return;
   }
-  if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && !anyModalOpen()) {
-    const inOtherField = e.target !== inputEl
-      && e.target !== document.body
-      && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT');
-    if (inOtherField) return;
+  if (e.key === 'Tab' && e.target === inputEl && !e.ctrlKey && !e.metaKey && !e.altKey && !anyModalOpen()) {
     e.preventDefault();
     cycleAgent(e.shiftKey ? -1 : 1);
   }

@@ -2201,7 +2201,7 @@ Keys for each client. The desktop window is the Web UI plus a few window keys.
 | Recall an older or newer prompt | **Up** with the caret at the very start of the box, **Down** at the very end |
 | Complete a `/name` or `#name` | **Right** at the end of the word. Again for the next match. |
 | Stop the turn | **Esc** (see the next table), or the stop button |
-| Next, previous agent | **Tab**, **Shift+Tab**. Not inside another field or an open window. See [Switching agents with Tab](#switching-agents-with-tab). |
+| Next, previous agent | **Tab**, **Shift+Tab**, with the focus in the prompt box. See [Switching agents with Tab](#switching-agents-with-tab). |
 | Jump to your previous, next prompt | **Alt+Up**, **Alt+Down** |
 | Find a word | **Ctrl+F** or **Cmd+F**. In the bar: **Enter** older, **Shift+Enter** newer, **Esc** closes. |
 | Zoom | **Ctrl** or **Cmd** with **+** (or **=**), **-**, **0** for 100%, or with the wheel. See [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps). |
@@ -3343,7 +3343,7 @@ The keys the page takes for itself. Both clients' keys are listed in [Screen con
 | **Esc** | Stop the running turn. What else it reaches is in the table below. |
 | **Up**, **Down** | Recall earlier prompts, with the caret at the very start (**Up**) or very end (**Down**) of the box |
 | **Alt+Up**, **Alt+Down** | Jump to your previous or next prompt in the transcript. The box is not touched. |
-| **Tab**, **Shift+Tab** | Next or previous agent. Inside a window, and in any other field or list, Tab moves the focus as usual. |
+| **Tab**, **Shift+Tab** | Next or previous agent, with the focus in the prompt box. Anywhere else, Tab does its usual job: in a window, a field, a list or a page in the browser panel it moves the focus. |
 | **Right arrow** | Completes a one-word `/name` with the caret at its end, or the `#name` at the caret. Press again to cycle. The status text shows the first candidate and how many there are. |
 | **Ctrl+F** or **Cmd+F** | Find in this conversation |
 | **Ctrl** or **Cmd** with the wheel, `+`, `-` or `0` | Zoom. See [Zoom and what a reload keeps](#zoom-and-what-a-reload-keeps). |
@@ -3766,7 +3766,7 @@ A switch the daemon applied and could not write to config.json shows a warning u
 
 ### Switching agents with Tab
 
-**Tab** picks the next agent and **Shift+Tab** the previous one. The focus stays in the prompt box. The selector in the header does the same.
+**Tab** picks the next agent and **Shift+Tab** the previous one, with the focus in the prompt box. The focus stays there. The selector in the header does the same.
 
 | To | Do |
 |---|---|
@@ -3776,7 +3776,8 @@ A switch the daemon applied and could not write to config.json shows a warning u
 | Change only the model | `/model <profile>`. See [Switching models](#switching-models). |
 
 * `general-purpose` is always offered, in the selector and by Tab, even when config.json declares other agents and not it. It runs on `default_profile` with every tool.
-* Inside a window, and in any other text field or list, Tab moves the focus as usual.
+* With the focus anywhere else, Tab does not switch the agent. In a window, a field, a list or a page in the browser panel it moves the focus as usual.
+* The first message after a switch tells the model which agent it now runs as and lists that agent's tools. An earlier tool error or answer about which tools exist may describe the agent before, and the model is told not to rely on it. The transcript shows your message only.
 * Which model answers and which agent answers are separate choices. Switching the agent also changes the prompt, the tools and the permissions.
 
 ### Finding a word in the conversation

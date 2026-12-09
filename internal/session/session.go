@@ -1635,6 +1635,29 @@ func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
 	return out, nil
 }
 
+// EventsBack calls visit with sessionID's events, newest first, until
+// visit returns false or the log runs out. It answers a question about
+// the end of a log, such as what happened since the last message, without
+// copying the whole log the way Events does. visit runs with the store
+// locked and must not call back into it.
+func (s *Store) EventsBack(sessionID string, visit func(events.Event) bool) error {
+	if err := s.loadDeferred(sessionID); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, ok := s.sessions[sessionID]
+	if !ok {
+		return fmt.Errorf("session %s not found", sessionID)
+	}
+	for i := len(st.log) - 1; i >= 0; i-- {
+		if !visit(st.log[i]) {
+			return nil
+		}
+	}
+	return nil
+}
+
 // LastSeq is the seq of the last event appended to sessionID's log, 0 for
 // a log with none. Every event appended after this returns has a larger
 // seq, within this process: see the note on another daemon appending to

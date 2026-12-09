@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.197.0
+
+Tab switches the agent only from the prompt box, and the model is told when the agent changed.
+
+**Changed**
+
+* Web UI and desktop window: **Tab** and **Shift+Tab** switch the agent only with the focus in the prompt box. In the browser panel a Tab went to the page and also switched the agent, so moving between a login form's fields walked the conversation through the agents, to ones without the browser tool
+* The first message after an agent switch tells the model which agent it now runs as and lists its tools. A model read an earlier tool error from another agent over the tools it was offered, and kept saying the browser tool was gone after the switch back. The transcript shows the message as typed; `model_text` in `message.user` carries what the model was sent
+
 ## v0.196.0
 
 Every model's reasoning folds by default, not only a Muse model's.
