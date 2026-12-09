@@ -22,6 +22,11 @@ func TestWebUI(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping the Web UI suite in -short mode")
 	}
+	// scripts/check.sh runs the suite as its own js check, beside the race
+	// and plain lanes that would each run it again through this test.
+	if os.Getenv("LOCALCODE_GATE_RUNS_WEBUI") != "" {
+		t.Skip("the gate's js check runs the Web UI suite")
+	}
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed — skipping the Web UI tests (run them with: make test-js)")
@@ -50,14 +55,12 @@ func TestWebUI(t *testing.T) {
 	args := append([]string{"--experimental-vm-modules", "--test"}, files...)
 	cmd := exec.Command(node, args...)
 	childproc.Hide(cmd)
-	// The gate runs this suite three times at once: its own js check, and
-	// this test in the race and plain lanes. ask_answer_orders walks 2076
-	// orders to its default depth of 4 on one core: 47s here, as much CPU
-	// as the rest of the suite, and the suite's wall time goes from 16s to
-	// 77s. Under that load on the macOS CI runner the plain lane passed its
-	// 10m bound with the walk still running. Here it walks to depth 3 (311
-	// orders, 5s); the js check keeps depth 4. A depth set by the caller is
-	// kept.
+	// ask_answer_orders walks 2076 orders to its default depth of 4, about
+	// 47s of CPU, as much as the rest of the suite. Where this test runs,
+	// on a CI runner beside the rest of `go test ./...`, the macOS plain
+	// lane once passed its 10m bound with the walk still running. Here it
+	// walks to depth 3 (311 orders, 5s); the gate's js check keeps depth 4.
+	// A depth set by the caller is kept.
 	cmd.Env = os.Environ()
 	if os.Getenv("ASK_ORDERS_DEPTH") == "" {
 		cmd.Env = append(cmd.Env, "ASK_ORDERS_DEPTH=3")

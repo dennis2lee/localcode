@@ -12,10 +12,11 @@
 //
 // It does not walk a turn declared lost, which costs a second of real
 // time per order; ask_answer_lost_turn, _lost_rearmed and _record hold
-// those. Depth 4 by default (2076 orders, about 47s of one core);
-// TestWebUI in internal/daemon runs it to depth 3 (311 orders), because
-// the gate runs the suite three times at once. ASK_ORDERS_DEPTH=5 with
-// ASK_ORDERS_SHARDS=32 walks 5063 orders, and 5681 with ASK_ORDERS_Y=1.
+// those. Depth 4 by default (2076 orders, about 47s of CPU, in eight
+// processes at once: 13s here alone); TestWebUI in internal/daemon runs
+// it to depth 3 (311 orders), beside the rest of `go test ./...`.
+// ASK_ORDERS_DEPTH=5 with ASK_ORDERS_SHARDS=32 walks 5063 orders, and
+// 5681 with ASK_ORDERS_Y=1.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -473,17 +474,37 @@ if (process.env.ASK_ORDERS_SHARD) {
     console.log(`orders to depth ${DEPTH}: ${n}`);
   });
 } else {
-  test(`every order of a model question's answer, to depth ${DEPTH}, leaves box, line and light agreeing`, { timeout: 3600000 }, () => {
-    const { spawnSync } = require('node:child_process');
+  test(`every order of a model question's answer, to depth ${DEPTH}, leaves box, line and light agreeing`, { timeout: 3600000 }, async () => {
+    const { execFile } = require('node:child_process');
     let ran = 0;
     let skipped = 0;
     const byKind = new Map();
-    for (let i = 0; i < SHARDS; i++) {
-      const r = spawnSync(process.execPath, ['--experimental-vm-modules', '--max-old-space-size=1500', __filename], {
+    // The shards run at once, up to one per core. One after another they
+    // were 50s of one core and most of the suite's wall time (the other
+    // 116 files take 17s); the walk is pure CPU and every shard is
+    // independent. Capped because a deep walk is split into many shards
+    // with a large heap each (32 at depth 5). Results are read in shard
+    // order, so the report is the same either way. A failed child still
+    // has its output read: execFile hands it to the callback.
+    const shard = (i) => new Promise((resolve) => {
+      execFile(process.execPath, ['--experimental-vm-modules', '--max-old-space-size=1500', __filename], {
         env: { ...process.env, ASK_ORDERS_SHARD: `${i}/${SHARDS}`, ASK_ORDERS_DEPTH: String(DEPTH) },
         encoding: 'utf8',
         maxBuffer: 64 << 20,
-      });
+      }, (err, stdout, stderr) => resolve({ stdout, stderr }));
+    });
+    const results = new Array(SHARDS);
+    let next = 0;
+    const worker = async () => {
+      while (next < SHARDS) {
+        const i = next++;
+        results[i] = await shard(i);
+      }
+    };
+    const width = Math.min(SHARDS, require('node:os').availableParallelism());
+    await Promise.all(Array.from({ length: width }, worker));
+    for (let i = 0; i < SHARDS; i++) {
+      const r = results[i];
       const line = (r.stdout || '').split('\n').find((l) => l.includes('ASK_ORDERS_RESULT '));
       assert.ok(line, `shard ${i} reported nothing:\n${(r.stdout || '').slice(-2000)}${(r.stderr || '').slice(-2000)}`);
       const d = JSON.parse(line.slice(line.indexOf('ASK_ORDERS_RESULT ') + 'ASK_ORDERS_RESULT '.length));

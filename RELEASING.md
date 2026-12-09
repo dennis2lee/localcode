@@ -64,7 +64,7 @@ reports the right version, and the fix you are shipping is simply absent from
 the desktop build. Check the run's `headSha` against your commit.
 
 ```bash
-make check                 # the whole gate, in parallel; 197s measured alone (see AGENTS.md)
+make check                 # the whole gate, in parallel; 144s to 154s measured alone (see AGENTS.md)
 git add -A && git commit   # code + docs together, never docs "later"
 git push origin main
 ```

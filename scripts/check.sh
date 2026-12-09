@@ -24,11 +24,31 @@
 # schedule. Lanes win on the quiet machine and degrade gracefully on the
 # busy one, which is the combination worth having.
 #
-# So: three lanes, running concurrently, serial within each lane.
-#   race  the race suite, alone, because it is the critical path and
-#         everything else finishing early is worth nothing if it is slower
-#   go    the five short Go commands, one after another beside it
-#   misc  the checks that are not Go and barely register
+# So: lanes, running concurrently, serial within each lane.
+#   race   the race suite, because it is the critical path and
+#          everything else finishing early is worth nothing if it is slower
+#   plain  the same suite without -race (see below)
+#   go     the five short Go commands, one after another beside it
+#   misc   the checks that are not Go and barely register
+#
+# The two test lanes also split their slowest packages, each into several
+# `go test` processes that run side by side as lanes of their own. That is
+# not the oversubscription above. A package does not fan out: its tests
+# run one after another (ten tests in the repository call t.Parallel()),
+# so internal/sshterm took 172s alone while the rest of the plain lane
+# had finished. The split is in split_race and split_plain below. Whole
+# gate on this machine (Apple M5: 4 performance and 6 efficiency cores,
+# 32 GB, no fan), seconds:
+#
+#                                         after 90s idle   back to back
+#   lanes only                                 215              217
+#   split as below                           144, 154         146, 178
+#   split finer (5/4/4/3/3, 5/4/2/2)                              153
+#   split as below, GOMAXPROCS=4                                  185
+#
+# Finer is not faster, because the shards then wait for cores rather
+# than for their own tests. On fewer than 8 cores the split is off (the
+# CI runners have 3 and 4); CHECK_SHARDS=on or off overrides that.
 #
 # What the summary prints is each check's own duration, which is how the
 # next person knows where the time actually goes rather than guessing.
@@ -90,9 +110,87 @@ cd "$(dirname "$0")/.."
 # *_windows_test.go that does not compile was found only by the Windows
 # runner, a quarter of an hour after the push. Vet type-checks the tests
 # for that system as well (one to two seconds each, measured).
-checks=(
-	"race	race	go test ./... -race -parallel 8 -count=1 -timeout 20m"
-	"plain	plain	go test ./... -count=1 -timeout 20m"
+gotest_race="go test -race -parallel 8 -count=1 -timeout 20m"
+gotest_plain="go test -count=1 -timeout 20m"
+
+# The packages each Go test lane splits across processes, as dir:shards
+# (see the scheduling notes at the top). In a whole gate before the split
+# they took, race lane then plain lane: sshterm 182s and 203s, browser
+# 141s and 159s, tui 106s and 23s, daemon 96s and 92s, agent 93s and
+# 77s. The next, cmd/localcode, took 55s and 49s.
+split_race="internal/sshterm:4 internal/browser:3 internal/tui:3 internal/agent:2 internal/daemon:2"
+split_plain="internal/sshterm:4 internal/browser:3 internal/agent:2 internal/daemon:2"
+
+# Split only where there are cores for it. The CI runners have three and
+# four, and there more processes would only queue behind each other.
+# CHECK_SHARDS=off runs every lane whole; CHECK_SHARDS=on splits anyway.
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+case "${CHECK_SHARDS:-auto}" in
+on) ;;
+off) split_race="" split_plain="" ;;
+*) [ "$cores" -ge 8 ] || { split_race="" split_plain=""; } ;;
+esac
+
+# test_names lists the top-level tests, examples and fuzz targets a
+# package's test files declare, one per line, sorted. Read from the source
+# rather than from `go test -list`, which builds the package first. A name
+# from a file this system does not build (a _windows_test.go) matches
+# nothing, and the last shard runs whatever this misses (see shard_flags).
+test_names() {
+	grep -h -o -E '^func (Test|Example|Fuzz)[A-Za-z0-9_]*\(' "$1"/*_test.go 2>/dev/null |
+		sed -e 's/^func //' -e 's/($//' | grep -v -x TestMain | sort -u
+}
+
+# shard_flags is the go test flag that picks shard k of n of a package's
+# tests: every n-th name for shards 1 to n-1, by -run, and for shard n
+# everything those did not take, by -skip. So the shards never run a test
+# twice, and a test this script cannot see by name still runs, in the
+# last one.
+shard_flags() {
+	local k="$2" n="$3" i=0 re="" name
+	while IFS= read -r name; do
+		if { [ "$k" -lt "$n" ] && [ $((i % n)) -eq $((k - 1)) ]; } ||
+			{ [ "$k" -eq "$n" ] && [ $((i % n)) -ne $((n - 1)) ]; }; then
+			re="$re|$name"
+		fi
+		i=$((i + 1))
+	done < <(test_names "$1")
+	re="^(${re#|})\$"
+	if [ "$k" -lt "$n" ]; then
+		printf -- "-run '%s'" "$re"
+	else
+		printf -- "-skip '%s'" "$re"
+	fi
+}
+
+module=$(go list -m 2>/dev/null || echo localcode)
+checks=()
+for lane in race plain; do
+	if [ "$lane" = race ]; then
+		gt=$gotest_race split=$split_race
+	else
+		gt=$gotest_plain split=$split_plain
+	fi
+	if [ -z "$split" ]; then
+		checks+=("$lane	$lane	$gt ./...")
+		continue
+	fi
+	# Every package but the split ones. -e so a package that does not
+	# load is still named, and fails here rather than going missing.
+	except=""
+	for s in $split; do except="$except -e $module/${s%%:*}"; done
+	checks+=("$lane	$lane	$gt \$(go list -e ./... | grep -v -x -F$except)")
+	for s in $split; do
+		dir=${s%%:*} n=${s##*:}
+		k=1
+		while [ "$k" -le "$n" ]; do
+			name="$lane.${dir##*/}.$k"
+			checks+=("$name	$name	$gt ./$dir $(shard_flags "$dir" "$k" "$n")")
+			k=$((k + 1))
+		done
+	done
+done
+checks+=(
 	"go	vet	go vet ./..."
 	"go	gui	go build -tags gui ./... && go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m"
 	"go	windows	GOOS=windows GOARCH=amd64 go build ./... && GOOS=windows GOARCH=amd64 go vet ./..."
@@ -103,11 +201,17 @@ checks=(
 	"misc	fmt	scripts/check-fmt.sh"
 	"misc	whitespace	git diff --check HEAD"
 )
-lanes="race plain go misc"
 
 lane_of() { printf '%s' "${1%%	*}"; }
 name_of() { local r="${1#*	}"; printf '%s' "${r%%	*}"; }
 cmd_of() { local r="${1#*	}"; printf '%s' "${r#*	}"; }
+
+# Each shard is a lane of its own; the rest keep the lanes named above.
+lanes=""
+for entry in "${checks[@]}"; do
+	lane="$(lane_of "$entry")"
+	case " $lanes " in *" $lane "*) ;; *) lanes="$lanes $lane" ;; esac
+done
 
 if [ "${1:-}" = "--list" ]; then
 	for c in "${checks[@]}"; do printf '%s\n' "$(name_of "$c")"; done
@@ -123,9 +227,13 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 want=("$@")
+# A name picks that check, and a lane's name its shards too: "race" is the
+# race lane whole, however it is split.
 selected() {
 	[ ${#want[@]} -eq 0 ] && return 0
-	for w in "${want[@]}"; do [ "$w" = "$1" ] && return 0; done
+	for w in "${want[@]}"; do
+		if [ "$w" = "$1" ] || [ "$w" = "${1%%.*}" ]; then return 0; fi
+	done
 	return 1
 }
 
@@ -158,6 +266,16 @@ if [ ${#names[@]} -eq 0 ]; then
 	exit 2
 fi
 
+# The js check runs the Web UI suite, and TestWebUI in internal/daemon
+# would run it twice more, in the race and plain lanes, for nothing: it is
+# node either way. Told so, it skips. See internal/daemon/webui_test.go.
+if selected js; then
+	export LOCALCODE_GATE_RUNS_WEBUI=1
+fi
+
+width=0
+for name in "${names[@]}"; do [ ${#name} -gt $width ] && width=${#name}; done
+
 started=$(date +%s)
 pids=()
 for lane in $lanes; do
@@ -185,9 +303,9 @@ for name in "${names[@]}"; do
 	*) mark="FAIL"; failed+=("$name") ;;
 	esac
 	if [ -n "${note:-}" ]; then
-		printf '  %s  %-11s %3ss  %s\n' "$mark" "$name" "$secs" "$note"
+		printf '  %s  %-*s %4ss  %s\n' "$mark" "$width" "$name" "$secs" "$note"
 	else
-		printf '  %s  %-11s %3ss\n' "$mark" "$name" "$secs"
+		printf '  %s  %-*s %4ss\n' "$mark" "$width" "$name" "$secs"
 	fi
 done
 

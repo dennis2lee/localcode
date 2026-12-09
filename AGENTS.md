@@ -53,6 +53,15 @@ Project rules for agents working in this repo.
     is `go test` running package binaries side by side, which defaults to
     the core count.
     Measured: `-parallel 1` 10s, `-parallel 8` 9s, `-p 1` 61s.
+    Inside one package the tests run one after another, so on a machine
+    with 8 or more cores both lanes also split their slowest packages
+    (`internal/sshterm`, `browser`, `agent`, `daemon`, and `tui` under
+    `-race`) into several `go test` processes, by test name: each shard
+    but the last takes `-run` with its share, and the last takes `-skip`
+    with every name the others took, so a test runs once and a test the
+    script misses still runs. `split_race` and `split_plain` in
+    `check.sh` list them. On this machine the whole gate went from 215s
+    to 144s and 154s. `CHECK_SHARDS=off` runs each lane whole.
   * `go vet ./...`, `go build -tags gui ./...`, and
     `go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m`
     (41 tests, CGo). 34 of the 41 are behind the `gui` tag, and only this
@@ -79,8 +88,9 @@ Project rules for agents working in this repo.
     reported. The "written, tested, never called" shape
     has shipped twice (v0.55.0, v0.57.0); `-test=false` is what makes it
     visible, at the cost of listing the functions only tests call.
-  * The Web UI suite (1,333 tests in 115 files, deliberately also run by
-    `TestWebUI`, which skips itself when node is absent), the doc-link
+  * The Web UI suite (1,379 tests in 117 files; `TestWebUI` runs it too
+    under `go test ./...`, and skips itself when node is absent and when
+    the gate's own js check runs it), the doc-link
     checker, `gofmt`, and `git diff --check HEAD` — `HEAD` because the bare form
     compares against the index and so inspects nothing once changes are
     staged, which is the state a release is cut from.

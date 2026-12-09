@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Changed**
+
+* The gate splits its five slowest Go test packages into several `go test` processes on a machine with 8 or more cores, and runs the Web UI suite once instead of three times. The whole gate went from 215s to 144s and 154s on an Apple M5. `CHECK_SHARDS=off` runs it as before
+
 ## v0.197.0
 
 Tab switches the agent only from the prompt box, and the model is told when the agent changed.
