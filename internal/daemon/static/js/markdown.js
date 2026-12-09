@@ -571,6 +571,7 @@ function holdMath(t, maths) {
     if (again === null) break;
     const ml = drawTex(unescapeHtml(src), display, again);
     doc.work = again.work;
+    doc.read = again.read;
     // A $ span is held to the same rule as on the first pass: one with a
     // command drawn by name stays as the first pass drew it.
     if (ml === null || (dollar && ml.includes('tex-unknown'))) continue;

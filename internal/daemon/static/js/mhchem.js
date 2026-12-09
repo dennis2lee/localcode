@@ -337,9 +337,13 @@ export function puToTex(src) {
   // A number: 1.2e-3, 1.2e{-3}, 1.2 \times 10^-3, 10^{-3}, and \pm
   // another.
   const exp = '(?:([-+]?[0-9]+)|\\{\\s*([-+]?[0-9]+)\\s*\\})';
-  const m = /^\s*([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?|\^)\s*(?:[-+]?[0-9]+|\{\s*[-+]?[0-9]+\s*\})|\s*\\pm\s*[0-9.,]+)*)?\s*(.*?)\s*$/s.exec(src);
+  // The spaces round it are trimmed first: a lazy (.*?) before \s*$ is
+  // tried at every space of a long run, a time each.
+  const m = /^([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?|\^)\s*(?:[-+]?[0-9]+|\{\s*[-+]?[0-9]+\s*\})|\s*\\pm\s*[0-9.,]+)*)?\s*(.*)$/s.exec(src.trim());
   let num = m[1] || '';
-  num = num.replace(new RegExp(`([0-9.,]+)\\s*[eE]\\s*${exp}`, 'g'), (_, n, a, b) => `${n}\\times 10^{${a || b}}`)
+  // A mantissa starts where its run of digits does, so a long run is not
+  // tried again from each of its digits.
+  num = num.replace(new RegExp(`(?<![0-9.,])([0-9.,]+)\\s*[eE]\\s*${exp}`, 'g'), (_, n, a, b) => `${n}\\times 10^{${a || b}}`)
     .replace(new RegExp(`\\\\times\\s*10\\^?\\s*${exp}`, 'g'), (_, a, b) => `\\times 10^{${a || b}}`)
     .replace(new RegExp(`([0-9])\\s*\\^\\s*${exp}`, 'g'), (_, d, a, b) => `${d}^{${a || b}}`);
   const units = m[2];

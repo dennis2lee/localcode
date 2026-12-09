@@ -609,7 +609,7 @@ test('a negative or empty space passes over too, and a \\rule is an atom', () =>
 test('\\\\ takes a length on its own line as spacing, and * only right after it', () => {
   const rows = (ml) => ml.split('<mtr>').length - 1;
   for (const src of ['a &= b \\\\ [6pt] c &= d', 'a \\\\[-3pt] c', 'a \\\\[\\jot] c', 'a \\\\[2\\jot] c', 'a \\\\*[2pt] c', 'a \\\\[.5em] c',
-    'a \\\\[0.5\\baselineskip] c', 'a \\\\[\\medskipamount] c', 'a \\\\[2pt plus 1pt] c', 'a \\\\[2pt plus 1fil minus 2pt] c', 'a \\\\[+6pt] c']) {
+    'a \\\\[0.5\\baselineskip] c', 'a \\\\[\\medskipamount] c', 'a \\\\[2pt plus 1pt] c', 'a \\\\[2pt plus 1fil minus 2pt] c', 'a \\\\[+6pt] c', 'a \\\\[-\\jot] c']) {
     const ml = body(`\\begin{aligned}${src}\\end{aligned}`);
     assert.equal(rows(ml), 2, src);
     assert.doesNotMatch(ml, /\[|pt|em|jot|∗/, src);
@@ -668,6 +668,82 @@ test('a run of digits after \\\\[ is read once', () => {
     const same = best(make(''));
     const next = best(make('\n'));
     assert.ok(same < 5 * next + 50, `same line ${same} ms, next line ${next} ms`);
+  }
+});
+
+test('the parsers of one reply read 500,000 characters between them, failed formulas and the second pass included', () => {
+  const heavy = `\\gdef\\a{${'x^2_3+'.repeat(1300)}}`;
+  const doc = app.newTexDocument();
+  tex(heavy, false, doc);
+  for (let k = 0; k < 100; k++) tex('\\a{', false, doc);
+  assert.equal(tex('x', false, doc), null);
+  // What the formulas say themselves counts, without a macro.
+  const plain = app.newTexDocument();
+  const defs = `${'\\def\\q{}'.repeat(970)}x`;
+  for (let k = 0; k < 64; k++) assert.ok(tex(defs, false, plain) !== null, `formula ${k}`);
+  assert.equal(tex(defs, false, plain), null);
+  // The second pass reads on from where the first stopped.
+  const before = app.texSnapshot(doc);
+  assert.equal(app.texAgain(before, doc).read, doc.read);
+  // A macro that reads much and draws nothing, so the MathML bound is not
+  // what stops the second pass.
+  const quiet = `\\gdef\\a{${'\\def\\q{}'.repeat(970)}}`;
+  const refs = Array.from({ length: 40 }, () => '\\(\\ref{z}\\a\\)');
+  const html = app.renderMarkdown([`\\(${quiet}\\)`, ...refs, '\\[\\begin{equation}x\\label{z}\\end{equation}\\]'].join('\n\n'));
+  const resolved = (html.match(/<mtext>1<\/mtext>/g) || []).length;
+  assert.ok(resolved > 0 && resolved < 40, `${resolved} drawn again`);
+});
+
+test('\\pu is linear in its length, in a run of spaces or of digits', () => {
+  // One of 2,000 characters takes about as long as four of 500, each timed
+  // at its best of five, the two in turn.
+  const forms = [(n) => `a${' '.repeat(n - 2)}b`, (n) => '1'.repeat(n), (n) => `${'1'.repeat(n - 2)}e5`];
+  for (const form of forms) {
+    let long = Infinity;
+    let short = Infinity;
+    for (let k = 0; k < 5; k++) {
+      let t0 = performance.now();
+      for (let j = 0; j < 10; j++) app.puToTex(form(2000));
+      long = Math.min(long, performance.now() - t0);
+      t0 = performance.now();
+      for (let j = 0; j < 40; j++) app.puToTex(form(500));
+      short = Math.min(short, performance.now() - t0);
+    }
+    assert.ok(long < 2.5 * short + 1, `${form(4)}: ${long} ms against ${short} ms`);
+  }
+  assert.equal(app.puToTex(' 1.5e-3  kg m s^-2 '), '1.5\\times 10^{-3}\\,\\mathrm{kg}\\,\\mathrm{m}\\,\\mathrm{s}^{-2}');
+});
+
+test('a command name of up to 100 letters is read', () => {
+  assert.ok(tex(`\\def\\${'a'.repeat(100)}{x}\\${'a'.repeat(100)}`));
+  assert.equal(tex(`\\def\\${'a'.repeat(101)}{x}\\${'a'.repeat(101)}`), null);
+  assert.equal(tex(`\\text{\\${'a'.repeat(101)}}`), null);
+  // A parameter glued after a name of 100 letters keeps its space.
+  assert.equal(tex(`\\def\\f#1{\\${'a'.repeat(100)}#1}\\def\\${'a'.repeat(100)}{y}\\f{b}`), tex('yb'));
+});
+
+test('gluing to a long run of letters, and \\providecommand on a built-in, cost the same as their plain kin', () => {
+  const best = (src) => {
+    let t = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const t0 = performance.now();
+      app.renderMarkdown(src);
+      t = Math.min(t, performance.now() - t0);
+    }
+    return t;
+  };
+  const pairs = [
+    // A macro's argument glued after the letters before it, or after a digit.
+    [`\\(\\gdef\\f#1{${'#1'.repeat(3900)}}\\) ${'\\(\\f{aaaaa}\\) '.repeat(5)}`, `\\(\\gdef\\f#1{${'#1'.repeat(3900)}}\\) ${'\\(\\f{1aaaa}\\) '.repeat(5)}`],
+    // A comment after a run of letters, or after a space.
+    [Array(12).fill(`\\(${'a'.repeat(4000)}${'%\n'.repeat(1990)}\\)`).join(' '), Array(12).fill(`\\(${'a'.repeat(4000)} ${'%\n'.repeat(1990)}\\)`).join(' ')],
+    // \providecommand on a built-in name, or on one it defined before.
+    [`\\(\\gdef\\p{${'\\providecommand\\frac{}'.repeat(200)}}\\) ${'\\(\\p\\p\\p\\p{\\) '.repeat(200)}`, `\\(\\gdef\\p{${'\\providecommand\\zzzz{}'.repeat(200)}}\\) ${'\\(\\p\\p\\p\\p{\\) '.repeat(200)}`],
+  ];
+  for (const [slow, plain] of pairs) {
+    const a = best(slow);
+    const b = best(plain);
+    assert.ok(a < 3 * b + 30, `${a} ms against ${b} ms`);
   }
 });
 

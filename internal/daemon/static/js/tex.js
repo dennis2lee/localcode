@@ -62,6 +62,17 @@ const MAX_READ = 5 * MAX_EXPANDED;
 // Drawing a table cell costs as much as copying this many characters, so
 // tables a formula builds and then fails on are charged to the reply.
 const CELL_WORK = 200;
+// What the parsers of one reply read between them, failed formulas and
+// the second pass included. Reading costs more than copying: a reply of
+// short formulas that each expand a long macro and then fail read 7.8
+// million characters in 2.7 s.
+const MAX_DOC_READ = 5 * MAX_READ;
+// The longest command name the parser reads. A formula with a longer one
+// is shown as written, so glue need look back no further.
+const MAX_NAME = 100;
+// What \providecommand learned about a name: built in or not. It depends
+// on the name alone. Kept to a thousand names.
+const BUILT_IN = new Map();
 // What the formulas of one reply may draw between them. Past it the rest
 // are shown as written, without being read: forty megabytes of MathML
 // from a short reply would be drawn again on every streamed chunk.
@@ -269,10 +280,13 @@ function glue(a, b) {
 }
 
 // endsInControlWord looks back over the letters at the end of a, not the
-// whole of a: a macro body is glued together once per parameter.
+// whole of a: a macro body is glued together once per parameter. It looks
+// no further back than a command's name runs, MAX_NAME letters, so a long
+// run of letters glued to many times is not read back to its start.
 function endsInControlWord(a) {
   let k = a.length;
-  while (k > 0 && /[A-Za-z@]/.test(a[k - 1])) k--;
+  const stop = Math.max(0, k - MAX_NAME);
+  while (k > stop && /[A-Za-z@]/.test(a[k - 1])) k--;
   return k < a.length && k > 0 && a[k - 1] === '\\';
 }
 
@@ -280,7 +294,7 @@ function endsInControlWord(a) {
 // \gdef makes, the equation counter, the labels \ref looks up, and the
 // expansion budget.
 export function newTexDocument() {
-  return { macros: new Map(), eqn: 0, labels: new Map(), work: 0, output: 0, unresolved: false };
+  return { macros: new Map(), eqn: 0, labels: new Map(), work: 0, read: 0, output: 0, unresolved: false };
 }
 
 // One operator alone, in rows of nothing else.
@@ -291,14 +305,15 @@ const LONE_MO = /^((?:<mrow>)*)<mo((?: [a-z]+="[^"]*")*)>([^<]*)<\/mo>((?:<\/mro
 // the same characters, so a long run of digits is read once.
 const NUMBER = '[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)';
 const REGISTER = '\\\\(?:jot|[a-z]*(?:skip|amount|sep|width|height))';
-const LENGTH = `(?:${NUMBER}[ \\t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|${REGISTER})|${REGISTER})`;
+const LENGTH = `(?:${NUMBER}[ \\t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|${REGISTER})|[-+]?${REGISTER})`;
 const GLUE = `(?:[ \\t]+(?:plus|minus)[ \\t]*${NUMBER}[ \\t]*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|mu|px|fil{1,3}|${REGISTER}))*`;
 const ROW_SPACING = new RegExp(`[ \\t]*\\[[ \\t]*${LENGTH}${GLUE}[ \\t]*\\]`, 'y');
 
 class Parser {
   constructor(src, ctx) {
     ctx.read += src.length;
-    if (ctx.read > MAX_READ) throw new TexError('a formula that reads too much');
+    ctx.doc.read += src.length;
+    if (ctx.read > MAX_READ || ctx.doc.read > MAX_DOC_READ) throw new TexError('a formula that reads too much');
     this.s = src;
     this.i = 0;
     this.depth = 0;
@@ -327,6 +342,7 @@ class Parser {
       word.lastIndex = this.i;
       const m = word.exec(this.s);
       if (m) {
+        if (m[1].length > MAX_NAME) this.fail('a command name too long');
         this.i += m[0].length;
         return { t: 'cmd', v: m[1], start };
       }
@@ -459,8 +475,10 @@ class Parser {
     const s = glue(this.s.slice(0, start) + text, this.s.slice(end));
     if (s.length > MAX_EXPANDED) this.fail('a macro expansion too long');
     this.charge(s.length);
-    this.ctx.read += Math.max(0, s.length - this.s.length);
-    if (this.ctx.read > MAX_READ) this.fail('a formula that reads too much');
+    const grown = Math.max(0, s.length - this.s.length);
+    this.ctx.read += grown;
+    this.ctx.doc.read += grown;
+    if (this.ctx.read > MAX_READ || this.ctx.doc.read > MAX_DOC_READ) this.fail('a formula that reads too much');
     this.s = s;
     this.i = start;
   }
@@ -548,13 +566,21 @@ class Parser {
   // \providecommand. It draws the name alone in a formula of its own, in
   // a reply of its own, so nothing the command does (\notag, \label) is
   // left behind and nothing the reply defined is copied; a command that
-  // wants an argument fails there, and is built in too.
+  // wants an argument fails there, and is built in too. The answer is
+  // kept: a macro may ask about one name thousands of times.
   builtIn(name) {
-    try {
-      return !join(new Parser(`\\${name}`, newContext(newTexDocument(), false)).list(() => false)).includes('tex-unknown');
-    } catch {
-      return true;
+    if (name.length > MAX_NAME) return false;
+    let known = BUILT_IN.get(name);
+    if (known === undefined) {
+      try {
+        known = !join(new Parser(`\\${name}`, newContext(newTexDocument(), false)).list(() => false)).includes('tex-unknown');
+      } catch {
+        known = true;
+      }
+      if (BUILT_IN.size >= 1000) BUILT_IN.clear();
+      BUILT_IN.set(name, known);
     }
+    return known;
   }
 
   // define makes name mean def, in the formula or, for \gdef and
@@ -1582,6 +1608,7 @@ class Parser {
         const word = /\\([A-Za-z@]+)/y;
         word.lastIndex = p.i;
         const m = word.exec(p.s);
+        if (m && m[1].length > MAX_NAME) p.fail('a command name too long');
         if (!m) {
           const next = p.s[p.i + 1];
           if (next === undefined) p.fail('a backslash at the end of \\text');
@@ -2490,7 +2517,7 @@ function newContext(doc, display, labels = new Map()) {
 export function texAgain(before, doc) {
   doc.work += (before.labels.size + doc.labels.size) * COPY_WORK;
   if (doc.work > MAX_DOC_WORK) return null;
-  return { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work, output: doc.output };
+  return { ...newTexDocument(), ...before, labels: new Map([...before.labels, ...doc.labels]), work: doc.work, read: doc.read, output: doc.output };
 }
 
 export function texSnapshot(doc) {
