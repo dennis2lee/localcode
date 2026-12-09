@@ -104,8 +104,15 @@ export function ceToTex(src) {
   let start = true;
   let formula = false;
   let prescript = false;
+  // A control word at the end of out and a letter after it stay apart.
+  // Only the letters at the end are looked at: out grows with every part.
+  const endsInWord = () => {
+    let k = out.length;
+    while (k > 0 && /[A-Za-z]/.test(out[k - 1])) k--;
+    return k < out.length && k > 0 && out[k - 1] === '\\';
+  };
   const emit = (tex) => {
-    out += out && /\\[A-Za-z]+$/.test(out) && /^[A-Za-z]/.test(tex) ? ` ${tex}` : tex;
+    out += /^[A-Za-z]/.test(tex) && endsInWord() ? ` ${tex}` : tex;
   };
   while (i < s.length) {
     const c = s[i];
@@ -276,6 +283,9 @@ function ceLabel(text) {
   const t = text.trim();
   if (/^\$[^$]*\$$/.test(t)) return t.slice(1, -1);
   if (/^\{[^{}]*\}$/.test(t)) return `\\text{${t.slice(1, -1)}}`;
+  // A label with braces, maths or a command in it is read whole:
+  // \pu{200 °C}, $T > 0$.
+  if (/[{}$\\]/.test(t)) return ceToTex(t);
   return t.split(/\s+/).filter(Boolean)
     .map((w) => (/^[a-z]{2,}\.?$/.test(w) ? `\\text{${w}}` : ceToTex(w)))
     .join('\\ ');
@@ -285,11 +295,14 @@ function ceLabel(text) {
 // division and ^ or a digit after a unit for its power.
 export function puToTex(src) {
   if (typeof src !== 'string' || src.length > MAX) throw new Error('\\pu too long');
-  // A number: 1.2e-3, 1.2 \times 10^-3 or 10^{-3}, and \pm another.
-  const m = /^\s*([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?)\s*(?:[-+]?[0-9]+|\{\s*[-+]?[0-9]+\s*\})|\s*\\pm\s*[0-9.,]+)*)?\s*(.*?)\s*$/s.exec(src);
+  // A number: 1.2e-3, 1.2e{-3}, 1.2 \times 10^-3, 10^{-3}, and \pm
+  // another.
+  const exp = '(?:([-+]?[0-9]+)|\\{\\s*([-+]?[0-9]+)\\s*\\})';
+  const m = /^\s*([-+]?[0-9.,]+(?:\s*(?:e|E|\\times\s*10\^?|\^)\s*(?:[-+]?[0-9]+|\{\s*[-+]?[0-9]+\s*\})|\s*\\pm\s*[0-9.,]+)*)?\s*(.*?)\s*$/s.exec(src);
   let num = m[1] || '';
-  num = num.replace(/([0-9.,]+)\s*[eE]\s*([-+]?[0-9]+)/g, '$1\\times 10^{$2}')
-    .replace(/\\times\s*10\^?\s*(?:([-+]?[0-9]+)(?!\})|\{\s*([-+]?[0-9]+)\s*\})/g, (_, a, b) => `\\times 10^{${a || b}}`);
+  num = num.replace(new RegExp(`([0-9.,]+)\\s*[eE]\\s*${exp}`, 'g'), (_, n, a, b) => `${n}\\times 10^{${a || b}}`)
+    .replace(new RegExp(`\\\\times\\s*10\\^?\\s*${exp}`, 'g'), (_, a, b) => `\\times 10^{${a || b}}`)
+    .replace(new RegExp(`([0-9])\\s*\\^\\s*${exp}`, 'g'), (_, d, a, b) => `${d}^{${a || b}}`);
   const units = m[2];
   if (!units) return num;
   const half = (part) => {

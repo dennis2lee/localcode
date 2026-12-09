@@ -53,6 +53,14 @@ test('a macro that does not end, or grows without bound, gives null', () => {
   let drawn = 0;
   for (let i = 0; i < 500; i++) if (tex(heavy, false, doc) !== null) drawn++;
   assert.ok(drawn > 0 && drawn < 500, `drew ${drawn} of 500`);
+  // Once the reply has spent its share of copying, a formula without a
+  // macro is not drawn either. Spaces copy and draw nothing.
+  const spent = app.newTexDocument();
+  const light = `\\def\\a{}${'\\a'.repeat(900)}${' '.repeat(6000)}y`;
+  let n = 0;
+  while (tex(light, false, spent) !== null && n < 100) n++;
+  assert.ok(n > 0 && n < 100, `drew ${n}`);
+  assert.equal(tex('x', false, spent), null);
 });
 
 test('the formulas of one reply share \\gdef macros, numbers and labels; \\def stays in its formula', () => {
@@ -330,7 +338,9 @@ test('\\dots is centred before an operator, low before anything else', () => {
 });
 
 test(':= is one relation, and \\middle has thin spaces', () => {
-  assert.equal(body('x := y'), '<mi>x</mi><mo lspace="0.2222em" rspace="0em">:</mo><mo lspace="0em">=</mo><mi>y</mi>');
+  assert.equal(body('x := y'), '<mi>x</mi><mrow><mo lspace="0.2222em" rspace="0em">:</mo><mo lspace="0em">=</mo></mrow><mi>y</mi>');
+  // One child, so a script on it leaves two.
+  assert.match(body('a :=^2 b'), /^<mi>a<\/mi><msup><mrow><mo[^>]*>:<\/mo><mo[^>]*>=<\/mo><\/mrow><mn>2<\/mn><\/msup>/);
   assert.match(body('\\left(A\\middle| B\\right)'), /<mo fence="true" form="infix" stretchy="true" lspace="0.05em" rspace="0.05em">\|<\/mo>/);
 });
 
@@ -347,22 +357,33 @@ test('\\pdv with variables in a list is the mixed partial', () => {
   assert.equal(body('\\pdv*{f}{x,y}'), body('\\frac{\\partial^{2}}{\\partial x\\,\\partial y}f'));
 });
 
-test('a reference inside a tag is not followed, and copies are charged', () => {
-  // Each tag refers twice, in maths, to the one before: followed, the
-  // work doubles at every step.
+test('a reference inside a tag is followed, one that comes back is ??, and copies are charged', () => {
+  // Each tag refers twice, in maths, to the one before: the work doubles
+  // at every step, and the chain stops at a formula's bound.
   const doc = app.newTexDocument();
   assert.ok(tex('x\\tag{1}\\label{l0}', true, doc));
-  let last;
+  let failed = 0;
   const t0 = performance.now();
-  for (let k = 1; k <= 40; k++) last = tex(`x\\tag{$\\ref{l${k - 1}}\\ref{l${k - 1}}$}\\label{l${k}}`, true, doc);
-  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
-  // The reference in the tag drawn is shown as ??, so every formula of
-  // the chain is drawn, the last as cheaply as the first.
-  assert.ok(last && last.includes('??'), last);
+  for (let k = 1; k <= 16; k++) if (tex(`x\\tag{$\\ref{l${k - 1}}\\ref{l${k - 1}}$}\\label{l${k}}`, true, doc) === null) failed++;
+  assert.ok(performance.now() - t0 < 5000, `took ${performance.now() - t0} ms`);
+  assert.ok(failed > 0, 'the chain stops at a bound');
   // One step is followed: the tag of l1 shows the tag of l0.
   const one = app.newTexDocument();
   tex('x\\tag{7}\\label{a}', true, one);
   assert.match(body('\\ref{a}', false, one), /<mtext>7<\/mtext>/);
+  // And a reference in a tag: \tag{$\ref{a}'$} is (1′).
+  const primed = app.newTexDocument();
+  tex('\\begin{equation}x\\label{a}\\end{equation}', true, primed);
+  tex("y\\tag{$\\ref{a}'$}\\label{b}", true, primed);
+  assert.match(body('\\eqref{b}', false, primed), /<msup><mtext>1<\/mtext><mrow><mo>′<\/mo><\/mrow><\/msup>/);
+  // A tag that refers to itself is ??.
+  assert.match(tex('x\\tag{$\\ref{s}$}\\label{s}', true), /<mtext>\?\?<\/mtext>/);
+  // A reference costs a parser of its own, and is charged as one.
+  const many = app.newTexDocument();
+  tex('x\\tag{1}\\label{a}', true, many);
+  const spent = many.work;
+  assert.ok(tex(Array(100).fill('\\ref{a}').join('+'), false, many));
+  assert.ok(many.work - spent >= 100 * 1000, `work ${many.work - spent}`);
 });
 
 test('one formula cannot spend the reply\'s budget, and a reply\'s MathML is bounded', () => {
@@ -398,4 +419,155 @@ test('mhchem: charges before a state or a comma, labels as text, and white space
   assert.equal(app.ceToTex('H2O\r\n+\u00a0O2'), app.ceToTex('H2O + O2'));
   assert.equal(app.puToTex('1.5 \\times 10^{-3} M'), '1.5 \\times 10^{-3}\\,\\mathrm{M}');
   assert.equal(app.puToTex('1.2e3 \\pm 0.1e3 m'), '1.2\\times 10^{3} \\pm 0.1\\times 10^{3}\\,\\mathrm{m}');
+});
+
+test('a script on nothing, and a \\sideset on a drawn operator, keep their children', () => {
+  assert.equal(body('\\hspace{0em}^2'), '<msup><mrow></mrow><mn>2</mn></msup>');
+  assert.equal(body('\\kern0pt_1'), '<msub><mrow></mrow><mn>1</mn></msub>');
+  assert.match(body('\\sideset{_a}{^b}\\hspace{0em}'), /^<mmultiscripts><mrow><\/mrow><mrow><\/mrow><mi>b<\/mi><mprescripts>/);
+  assert.match(body('\\sideset{_a}{^b}\\mathbf\\sum'), /^<mmultiscripts><mo movablelimits="false">∑<\/mo>/);
+  assert.match(body('\\sideset{_a}{^b}\\mathrm\\int'), /^<mmultiscripts><mo movablelimits="false">∫<\/mo>/);
+  assert.match(body('\\sideset{_a}{^b}\\sideset{_c}{^d}\\sum'), /^<mmultiscripts><mmultiscripts><mo movablelimits="false">∑<\/mo>/);
+});
+
+test('a font command keeps an operator or a brace what it is', () => {
+  assert.equal(body('\\mathbf\\sum\\limits_i'), '<munder><mo movablelimits="false">∑</mo><mi>i</mi></munder>');
+  assert.match(body('\\mathbf\\underbrace{x}_n'), /^<munder><munder>.*⏟<\/mo><\/munder><mi>n<\/mi><\/munder>$/);
+});
+
+test('a sign after a closed bracket, a factorial or a percentage is binary', () => {
+  for (const src of ['\\left(x\\right) - 1', '\\abs{x} - 1', '\\qty(x) - 1', 'n! - 1', '50% + 50%']) {
+    assert.doesNotMatch(body(src), /form="prefix" lspace="0em"/, src);
+  }
+  // A function before \left keeps its bracket: no thin space.
+  assert.doesNotMatch(body('\\sin\\left(x\\right)'), /mspace/);
+});
+
+test('a character typed that is an operator stays one', () => {
+  assert.equal(body('A ⊕ B'), '<mi>A</mi><mo>⊕</mo><mi>B</mi>');
+  assert.equal(body('A ⊥ B'), '<mi>A</mi><mo>⊥</mo><mi>B</mi>');
+  assert.equal(body('x ↑ y'), '<mi>x</mi><mo>↑</mo><mi>y</mi>');
+});
+
+test('% comments: a control word stays whole, \\verb keeps its %, and one line of display keeps it', () => {
+  assert.equal(body('a = \\alpha% comment\nb'), body('a = \\alpha b'));
+  assert.match(body('\\begin{aligned}\na &= \\verb|50%| \\\\\nb &= 2\n\\end{aligned}'), /<mtext class="tex-tt">50%<\/mtext>/);
+  assert.equal(app.renderMarkdown('$$\n50%\n$$'), '<div class="math-display"><math class="tex" display="block"><mn>50</mn><mo>%</mo></math></div>');
+});
+
+test('\\begingroup and \\endgroup end a local definition', () => {
+  assert.equal(body('\\begingroup\\def\\x{1}\\x\\endgroup\\x'), '<mrow><mn>1</mn></mrow><mtext class="tex-unknown">\\x</mtext>');
+});
+
+test('\\dots before \\notag is low, and before an extensible arrow centred', () => {
+  assert.match(body('a_1, \\dots \\notag'), /<mi>…<\/mi>$/);
+  assert.match(body('A \\xrightarrow{f} \\dots \\xrightarrow{f} B'), /<mi>⋯<\/mi>/);
+});
+
+test('\\pdv{x,y} is the mixed partial operator', () => {
+  assert.equal(body('\\pdv{x,y}'), body('\\frac{\\partial^{2}}{\\partial x\\,\\partial y}'));
+});
+
+test('mhchem: labels read whole when they hold braces, maths or a command; \\pu numbers', () => {
+  for (const src of ['A ->[\\pu{200 °C}] B', 'A ->[\\text{room temp}] B', 'A ->[$T > 0$, heat] B', 'A ->[{text \\textbf{bold}}] B']) {
+    assert.ok(tex(`\\ce{${src}}`), src);
+  }
+  assert.equal(app.puToTex('10^{-3} M'), '10^{-3}\\,\\mathrm{M}');
+  assert.equal(app.puToTex('10^-3 M'), '10^{-3}\\,\\mathrm{M}');
+  assert.equal(app.puToTex('1.2e{-3} m'), '1.2\\times 10^{-3}\\,\\mathrm{m}');
+});
+
+test('the cells of one formula are bounded together, and what \\ce writes is charged', () => {
+  // Eighty tables of 10,000 cells each from 415 characters.
+  const t = `\\def\\t{\\begin{array}{*{50}{|c|c}|}\\hline ${'\\\\'.repeat(99)} \\end{array}}`;
+  let t0 = performance.now();
+  assert.equal(tex(t + '\\t'.repeat(80), true), null);
+  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+  // \ce is linear in its length: one of 2,000 atoms takes about as long
+  // as four of 500. Each is timed at its best of five, the two in turn, so
+  // a load on the machine falls on both.
+  let long = Infinity;
+  let short = Infinity;
+  for (let k = 0; k < 5; k++) {
+    t0 = performance.now();
+    app.ceToTex('H'.repeat(2000));
+    long = Math.min(long, performance.now() - t0);
+    t0 = performance.now();
+    for (let j = 0; j < 4; j++) app.ceToTex('H'.repeat(500));
+    short = Math.min(short, performance.now() - t0);
+  }
+  assert.ok(long < 2.5 * short + 1, `${long} ms against ${short} ms`);
+  // What it writes is read again, and charged as a macro's text is.
+  const doc = app.newTexDocument();
+  assert.ok(tex('\\ce{H2O}', false, doc));
+  assert.ok(doc.work >= app.ceToTex('H2O').length, `work ${doc.work}`);
+});
+
+test('\\providecommand asks about a name without copying the reply', () => {
+  // A reply of 100,000 macros, then 1,000 \providecommand of a built-in
+  // name: copying the reply for each would take seconds.
+  const doc = app.newTexDocument();
+  assert.ok(tex('\\gdef\\Q{}', false, doc));
+  const def = doc.macros.get('Q');
+  for (let i = 0; i < 100000; i++) doc.macros.set(`Q${i}`, def);
+  const t0 = performance.now();
+  for (let k = 0; k < 10; k++) {
+    assert.ok(tex('\\def\\p{\\providecommand\\alpha{}}\\def\\q{\\p\\p\\p\\p\\p\\p\\p\\p\\p\\p}\\q\\q\\q\\q\\q\\q\\q\\q\\q\\q x', false, doc));
+  }
+  assert.ok(performance.now() - t0 < 1000, `took ${performance.now() - t0} ms`);
+});
+
+test('copying a reply\'s definitions for every formula is charged, and a spent reply draws nothing more', () => {
+  const doc = app.newTexDocument();
+  assert.ok(tex('\\gdef\\a{1}\\gdef\\b{2}', false, doc));
+  const spent = doc.work;
+  const copy = app.texSnapshot(doc);
+  assert.equal(copy.macros.size, 2);
+  assert.ok(doc.work > spent, 'the copy is charged');
+  // Spaces copy and draw nothing: these spend the reply's share in a few
+  // formulas. The formulas after them are shown as written.
+  const light = `\\def\\a{}${'\\a'.repeat(900)}${' '.repeat(6000)}y`;
+  const html = app.renderMarkdown(`${Array(20).fill(`\\(${light}\\)`).join('\n\n')}\n\n\\(x\\)`);
+  assert.match(html, /<p>\\\(x\\\)<\/p>$/);
+  // A reply charges the copy it keeps for each formula: 1,200 definitions,
+  // fifteen formulas that spend most of its share, then 200 formulas that
+  // only the copies stop.
+  const name = (i) => (i < 26 ? '' : name(Math.floor(i / 26) - 1)) + String.fromCharCode(97 + (i % 26));
+  const defs = [0, 1, 2].map((f) => `\\(${Array.from({ length: 400 }, (_, k) => `\\gdef\\Q${name(f * 400 + k)}{}`).join('')}\\)`);
+  const most = app.renderMarkdown([...defs, ...Array(15).fill(`\\(${light}\\)`), '\\(x\\) '.repeat(200)].join('\n\n'));
+  assert.equal((most.match(/<mi>y<\/mi>/g) || []).length, 15);
+  const drawn = (most.match(/<mi>x<\/mi>/g) || []).length;
+  assert.ok(drawn > 0 && drawn < 200, `drew ${drawn} of 200`);
+});
+
+test('a row that starts with [ on the line after \\\\ keeps its bracket', () => {
+  const ml = body('\\begin{aligned}[L_x, L_y] &= i\\hbar L_z \\\\\n[L_y, L_z] &= i\\hbar L_x\\end{aligned}');
+  assert.equal((ml.match(/<mo stretchy="false">\[<\/mo>/g) || []).length, 2);
+  // Right after it, the bracket is spacing.
+  assert.doesNotMatch(body('\\begin{aligned}a &= b \\\\[2pt] c &= d\\end{aligned}'), /\[|2pt/);
+});
+
+test('\\pdv does not split at a comma inside brackets or a set', () => {
+  assert.equal(body('\\pdv{(u,v)}{(x,y)}'), body('\\frac{\\partial (u,v)}{\\partial (x,y)}'));
+  assert.equal(body('\\pdv{f}{\\{x,y\\}}'), body('\\frac{\\partial f}{\\partial \\{x,y\\}}'));
+});
+
+test('a sign after an operator with limits, or after a space, is unary; first in a right-hand column, binary', () => {
+  const unary = /<mo form="prefix" lspace="0em" rspace="0em">−<\/mo>/;
+  assert.match(body('\\sum_i -a_i'), unary);
+  assert.match(body('\\int_0^1 -f'), unary);
+  assert.match(body('x = \\; -1'), unary);
+  assert.match(body('x = \\quad -1'), unary);
+  // amsmath starts a right-hand column with {}: &+ c is binary.
+  assert.match(body('\\begin{aligned}a &= b \\\\ &+ c\\end{aligned}'), /<mtd class="tex-left"[^>]*><mo form="infix">\+<\/mo>/);
+  // The left-hand column, and the columns of cases, start with nothing.
+  assert.match(body('\\begin{aligned}-a &= b\\end{aligned}'), /<mtd class="tex-right"[^>]*><mo form="prefix" lspace="0em" rspace="0em">−<\/mo>/);
+  assert.match(body('\\begin{cases}-1 & x<0\\end{cases}'), unary);
+});
+
+test('a dense formula of macros is drawn: a sum of 200 \\ket, a 14 by 14 matrix of \\mel', () => {
+  const kets = Array.from({ length: 200 }, (_, i) => `\\ket{\\psi_{${i}}}`).join(' + ');
+  assert.ok(tex(kets), 'sum of 200 \\ket');
+  const mel = `\\begin{pmatrix}${Array.from({ length: 14 }, (_, i) => Array.from({ length: 14 }, (_, j) => `\\mel{${i}}{H}{${j}}`).join('&')).join('\\\\')}\\end{pmatrix}`;
+  assert.ok(tex(mel, true), '14 by 14 \\mel');
 });

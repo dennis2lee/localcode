@@ -211,11 +211,25 @@ test('openers without closers cost one search between them', () => {
 });
 
 test('a backtick after a backslash opens no code span', () => {
+  assert.equal(md('`a`\\\\`b`'), '<p><code>a</code>\\\\<code>b</code></p>');
   assert.match(md('\\(\\text{\\`a} + \\text{\\`e}\\)'), /<mtext>à<\/mtext><mo>\+<\/mo><mtext>è<\/mtext>/);
   assert.equal(md('`a`, `C:\\Users\\` and `x`'), '<p><code>a</code>, <code>C:\\Users\\</code> and <code>x</code></p>');
 });
 
 test('a $$ pair of words, and a citation marker, are not formulas', () => {
+  // Anything but words is maths, and so is one word.
+  for (const src of ['$$a / b$$', '$$|x|$$', '$$[a, b]$$', '$$a \\\\ b$$', '$$α ≤ β$$', '$$x$$', '$$x y$$',
+    '$$Total Cost = Fixed Cost + Variable Cost$$', '$$\nax = by\ncx = dy\n$$']) {
+    assert.equal(mathCount(md(src)), 1, src);
+  }
+  // Words of any script are prose; Greek letters are variables.
+  assert.equal(mathCount(md('쉘에서 $$는 현재 프로세스 ID이고, $$는 바뀌지 않는다')), 0);
+  assert.equal(mathCount(md('$$ПИД процесса$$')), 0);
+  assert.equal(mathCount(md('$$α β$$')), 1);
+  // A subtraction and a product are not citations.
+  assert.equal(mathCount(md('\\[10 - 3\\]')), 1);
+  assert.equal(mathCount(md('\\[x y\\]')), 1);
+  assert.equal(mathCount(md('see \\[4-6\\]')), 0);
   assert.equal(mathCount(md('echo $HOME; echo $$; echo $$')), 0);
   assert.equal(mathCount(md('In bash, $$ is the PID, and in a subshell $$ stays the parent.')), 0);
   assert.equal(mathCount(md('$$ f(x) $$')), 1);
@@ -228,10 +242,12 @@ test('a $$ pair of words, and a citation marker, are not formulas', () => {
 test('a formula over the lines of a block quote is one formula', () => {
   const html = md('> \\[\n> x = 1\n> \\]');
   assert.match(html, /^<blockquote><math class="tex" display="block"><mi>x<\/mi><mo>=<\/mo><mn>1<\/mn><\/math><\/blockquote>$/);
+  // Only the quote's own markers go: the second > here is the formula's.
+  assert.match(md('> \\[\n> x\n> > 0\n> \\]'), /<mi>x<\/mi><mo>&gt;<\/mo><mn>0<\/mn>/);
 });
 
-test('the second $ of a pair that is not a formula may open one', () => {
-  assert.equal(mathCount(md('Set $PATH:$\\frac12$ here')), 1);
+test('a $ pair that holds no command is two dollars, and neither opens a formula', () => {
+  assert.equal(md("Set $FOO:$BAR; grep '\\S' ($BAZ)"), "<p>Set $FOO:$BAR; grep &#39;\\S&#39; ($BAZ)</p>");
   assert.equal(mathCount(md('costs $5 and $10')), 0);
 });
 
@@ -241,4 +257,39 @@ test('a $ span is held to the unknown-command rule when it is drawn again', () =
   const html = md('$\\eqref{e}$ and \\(x\\tag{\\nosuch}\\label{e}\\)');
   const first = html.slice(0, html.indexOf(' and '));
   assert.doesNotMatch(first, /tex-unknown/);
+});
+
+test('a line of many code spans is read once', () => {
+  // 40,000 spans and half a megabyte on one line take about as long as on
+  // lines of ten spans: looking for the line's end from each span would
+  // read 20 gigabytes. Each is timed at its best of two, in turn.
+  const tail = 'y'.repeat(500000);
+  let one = Infinity;
+  let many = Infinity;
+  for (let k = 0; k < 2; k++) {
+    let t0 = performance.now();
+    const html = md('`a` '.repeat(40000) + tail);
+    one = Math.min(one, performance.now() - t0);
+    assert.equal((html.match(/<code>a<\/code>/g) || []).length, 40000);
+    t0 = performance.now();
+    md(`${'`a` '.repeat(10)}\n`.repeat(4000) + tail);
+    many = Math.min(many, performance.now() - t0);
+  }
+  assert.ok(one < 2.5 * many + 5, `${one} ms against ${many} ms`);
+});
+
+test('a line of many formulas is not read back to its start for each', () => {
+  // The same formulas on one line and on lines of their own take about as
+  // long. Each is timed at its best of three, the two in turn.
+  let one = Infinity;
+  let many = Infinity;
+  for (let k = 0; k < 3; k++) {
+    let t0 = performance.now();
+    md('\\(x\\) '.repeat(8000));
+    one = Math.min(one, performance.now() - t0);
+    t0 = performance.now();
+    md('\\(x\\)\n'.repeat(8000));
+    many = Math.min(many, performance.now() - t0);
+  }
+  assert.ok(one < 2.5 * many + 5, `${one} ms against ${many} ms`);
 });

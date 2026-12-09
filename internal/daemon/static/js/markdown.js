@@ -1,6 +1,6 @@
 import { escapeHtml } from './format.js';
 import { highlightCode } from './highlight.js';
-import { newTexDocument, texToMathML } from './tex.js';
+import { newTexDocument, texSnapshot, texToMathML } from './tex.js';
 
 // renderMarkdown turns model output into safe HTML for display. It is
 // deliberately small (no dependency, this is a fully offline app) and
@@ -64,15 +64,37 @@ export function renderMarkdown(src) {
   });
   // A backtick after a backslash is escaped, as in CommonMark, and opens
   // nothing: \`a is TeX's grave accent in a formula. A closing backtick
-  // closes after one: `C:\` is a code span.
-  text = text.replace(/((?:^|[^\\])(?:\\\\)*)`([^`\n]+)`/g, (_, before, written) => {
-    // A double-backtick span inside this one is part of its text, as it
-    // was written: a code span holds no markup, and its placeholder would
-    // otherwise be left in the output.
-    const code = written.replace(/\u0001(\d+)\u0001/g, (_, i) => spans[+i].raw);
-    spans.push({ html: `<code>${linkify(code)}</code>`, plain: `<code>${code}</code>`, text: code, raw: `\`${code}\`` });
-    return before + spanToken(spans.length - 1);
-  });
+  // closes after one: `C:\` is a code span. Read in one pass, so a span
+  // right after another opens too: `a`\\`b`.
+  let coded = '';
+  let from = 0;
+  // The next line break after a backtick, looked for again only once the
+  // scan has passed it: a line of many spans is read once.
+  let line = -1;
+  const mark = /[\\`]/g;
+  for (let m; (m = mark.exec(text)) !== null;) {
+    const i = m.index;
+    if (m[0] === '\\') {
+      mark.lastIndex = i + 2;
+      continue;
+    }
+    const end = text.indexOf('`', i + 1);
+    if (end > i + 1 && line <= i) {
+      line = text.indexOf('\n', i + 1);
+      if (line < 0) line = text.length;
+    }
+    if (end > i + 1 && line > end) {
+      // A double-backtick span inside this one is part of its text, as it
+      // was written: a code span holds no markup, and its placeholder
+      // would otherwise be left in the output.
+      const code = text.slice(i + 1, end).replace(/\u0001(\d+)\u0001/g, (_, k) => spans[+k].raw);
+      spans.push({ html: `<code>${linkify(code)}</code>`, plain: `<code>${code}</code>`, text: code, raw: `\`${code}\`` });
+      coded += text.slice(from, i) + spanToken(spans.length - 1);
+      from = end + 1;
+      mark.lastIndex = end + 1;
+    }
+  }
+  text = coded + text.slice(from);
 
   // 3b. Formulas: \( \), \[ \], $$ $$, a display environment and a $ span
   // with a LaTeX command in it. Held aside like code, and for the same
@@ -340,13 +362,18 @@ let urlAt = null;
 // "\begin{align}" is more likely to be about the environment.
 const displayEnv = /\\begin\{((?:equation|align|alignat|gather|multline|flalign|eqnarray)\*?)\}/y;
 
-// A $$ pair is a display formula when it holds a command, or symbols of
-// maths and no run of words: in "echo $$; echo $$" it is a shell's
-// process id twice. The text is escaped, so < is &lt;.
-const looksLikeMaths = (body) => /\\[A-Za-z]/.test(body)
-  || (/[\^_=+\-(){}0-9]|&lt;|&gt;/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body));
+// A $$ pair is a display formula unless it holds words and nothing of
+// maths: in "echo $$; echo $$" it is a shell's process id twice. Anything
+// but letters, spaces and , . ; : ' " ? ! is maths, and so is one word.
+// A word is three Latin letters or two of a script that is not Greek:
+// x y is a product, "는 현재" is Korean.
+const looksLikeMaths = (body) => !/^[\p{L}\p{M}\s,.;:'"?!]*$/u.test(body)
+  || !/[A-Za-z]{3}|[^\p{Script=Latin}\p{Script=Greek}\P{L}]{2}/u.test(body)
+  || body.trim().split(/\s+/).length < 2;
 // A citation marker: \[1\], \[2, 3\], \[4–6\], \[citation needed\].
-const citation = /^(?:[0-9]+(?:\s*[,–-]\s*[0-9]+)*|[A-Za-z]+(?: [A-Za-z]+)+)$/;
+// A range has no spaces, as \[10 - 3\] is a subtraction, and a note has a
+// word of four letters, as \[x y\] is a product.
+const citation = /^(?:[0-9]+(?:\s*,\s*[0-9]+|[–-][0-9]+)*|(?=.*[A-Za-z]{4})[A-Za-z]+(?: [A-Za-z]+)+)$/;
 
 // atLineStart says whether only spaces and tabs come before i on its
 // line. It looks back only over those, so a line of a thousand \b costs
@@ -418,14 +445,20 @@ function holdMath(t, maths) {
   const hold = (start, end, src, display, dollar) => {
     // A formula over several lines of a block quote: the lines after the
     // first carry the quote's > markers, which are not the formula's.
-    if (src.includes('\n') && /^[ \t]*&gt;/.test(t.slice(t.lastIndexOf('\n', start - 1) + 1, start))) {
-      src = src.replace(/\n[ \t]*(?:&gt;[ \t]?)+/g, '\n');
+    // As many as the first line has: in "> > 0" the second is the formula's.
+    // Looked for only in a formula over several lines, so a line of many
+    // formulas is not read back to its start for each.
+    if (src.includes('\n')) {
+      const depth = (/^(?:[ \t]*&gt;)*/.exec(t.slice(t.lastIndexOf('\n', start - 1) + 1, start))[0].match(/&gt;/g) || []).length;
+      if (depth > 0) src = src.replace(new RegExp(`\\n[ \\t]*(?:&gt;[ \\t]?){0,${depth}}`, 'g'), '\n');
     }
     let block = null;
     let html = dollar ? unwrapSymbols(src) : null;
     if (html === null) {
-      const before = { macros: new Map(doc.macros), labels: new Map(doc.labels), eqn: doc.eqn };
-      const ml = drawTex(unescapeHtml(src), display, doc);
+      // Null once the reply has spent its share of work: the formula is
+      // shown as written.
+      const before = texSnapshot(doc);
+      const ml = before === null ? null : drawTex(unescapeHtml(src), display, doc);
       if (ml !== null && !(dollar && ml.includes('tex-unknown'))) {
         html = ml;
         if (display) block = `<div class="math-display">${ml}</div>`;
@@ -433,7 +466,7 @@ function holdMath(t, maths) {
       } else {
         // A $ span that turns out not to be drawn leaves the document as
         // it found it.
-        Object.assign(doc, before);
+        if (before !== null) Object.assign(doc, before);
       }
     }
     if (html === null) {
@@ -514,14 +547,9 @@ function holdMath(t, maths) {
         continue;
       }
       const body = t.slice(i + 1, end);
-      if (/\\[A-Za-z]/.test(body)) {
-        hold(i, end + 1, body, false, true);
-        i = end + 1;
-        continue;
-      }
-      // A pair that holds no command is not a formula, and its second $
-      // may still open one: $PATH:$\frac12$.
-      i++;
+      if (/\\[A-Za-z]/.test(body)) hold(i, end + 1, body, false, true);
+      // A pair that holds no command is two dollars: neither opens one.
+      i = end + 1;
       continue;
     }
     i++;

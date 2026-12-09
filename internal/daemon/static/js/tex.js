@@ -39,14 +39,22 @@ class TexError extends Error {}
 // make a short formula long, so expansion has bounds of its own: how many
 // expansions, how long the formula may grow, and how much copying one
 // formula, and the formulas of one reply between them, may cause. One
-// formula's share is a twentieth of the reply's, so a formula that fails
-// on its bound leaves the formulas after it room to be drawn.
+// formula may copy what its expansions allow, 1,000 of a 20,000 character
+// formula: a sum of 200 \ket is a million. The reply may copy five
+// times that, so a formula that fails on its bound leaves the formulas
+// after it room to be drawn.
 const MAX_LENGTH = 8000;
 const MAX_DEPTH = 50;
 const MAX_EXPANSIONS = 1000;
 const MAX_EXPANDED = 20000;
-const MAX_FORMULA_WORK = 1000000;
-const MAX_DOC_WORK = 20000000;
+const MAX_FORMULA_WORK = MAX_EXPANSIONS * MAX_EXPANDED;
+const MAX_DOC_WORK = 5 * MAX_FORMULA_WORK;
+// A reference drawn costs a parser of its own, as much as copying this
+// many characters does.
+const REF_WORK = 2000;
+// Copying one of the reply's definitions, for the caller to put back,
+// costs as much as copying this many characters.
+const COPY_WORK = 64;
 // What the formulas of one reply may draw between them. Past it the rest
 // are shown as written, without being read: forty megabytes of MathML
 // from a short reply would be drawn again on every streamed chunk.
@@ -69,7 +77,10 @@ const OP = { ...T.OP, ...T.OP_MORE };
 const BIGOP = { ...T.BIGOP, ...T.BIGOP_MORE };
 const INTOP = { ...T.INTOP, ...T.INTOP_MORE };
 // Ordinary symbols typed as themselves, outside ASCII: ∞ ∂ ⋯.
-const ORD_CHARS = new Set(Object.values(ORD).filter((c) => c.codePointAt(0) > 0x7f));
+// A character that is an operator's too (⊥ is \bot and \perp) stays an
+// operator, as it was.
+const ORD_CHARS = new Set(Object.values(ORD).filter((c) => c.codePointAt(0) > 0x7f
+  && !Object.values(OP).includes(c) && !Object.values(BIGOP).includes(c) && !Object.values(INTOP).includes(c)));
 const BIGOP_CHARS = new Set(Object.values(BIGOP));
 const INTOP_CHARS = new Set(Object.values(INTOP));
 const FUNCS = new Set([...T.FUNCS, ...T.FUNCS_MORE]);
@@ -511,19 +522,13 @@ class Parser {
   }
 
   // builtIn says whether the parser draws \name itself, for
-  // \providecommand. It draws the name alone in a parser of its own, on a
-  // copy of the formula's state, so nothing the command does (\notag,
-  // \label) is left behind; a command that wants an argument fails
-  // there, and is built in too.
+  // \providecommand. It draws the name alone in a formula of its own, in
+  // a reply of its own, so nothing the command does (\notag, \label) is
+  // left behind and nothing the reply defined is copied; a command that
+  // wants an argument fails there, and is built in too.
   builtIn(name) {
-    const c = this.ctx;
-    const doc = { ...c.doc, macros: new Map(c.doc.macros), labels: new Map(c.doc.labels) };
-    const ctx = {
-      ...c, doc, local: new Map(c.local), pending: new Map(c.pending), colors: new Map(c.colors),
-      labels: new Map(c.labels), rowLabels: [...c.rowLabels], saves: [],
-    };
     try {
-      return !join(new Parser(`\\${name}`, ctx).list(() => false)).includes('tex-unknown');
+      return !join(new Parser(`\\${name}`, newContext(newTexDocument(), false)).list(() => false)).includes('tex-unknown');
     } catch {
       return true;
     }
@@ -816,7 +821,9 @@ class Parser {
               this.skipSpace();
               this.i++;
             }
-            this.optional();
+            // Its [spacing] follows at once, as amsmath reads it: a row
+            // may start with a bracket on the next line, [L_x, L_y] = 0.
+            if (this.s[this.i] === '[') this.optional();
           }
           end();
           begin();
@@ -881,7 +888,7 @@ class Parser {
     }
     if (primes.length) sup = ord(mrow(primes.join('') + (sup ? sup.ml : '')));
     if (!sub && !sup) return base;
-    const b = build(base);
+    const b = build(base) || EMPTY;
     if (base.kind === 'brace') {
       // A brace takes the script on its own side as its label, under
       // \underbrace and over \overbrace, and the other as a script.
@@ -904,9 +911,10 @@ class Parser {
     if (sub && sup) ml = `<${s3}>${b}${sub.ml}${sup.ml}</${s3}>`;
     else if (sub) ml = `<${s1}>${b}${sub.ml}</${s1}>`;
     else ml = `<${s2}>${b}${sup.ml}</${s2}>`;
-    // A function keeps its spacing with its scripts on: \sin^2 x.
+    // A function keeps its spacing with its scripts on: \sin^2 x. A big
+    // operator is still one for a sign after it: \sum_i -a_i.
     const kind = base.kind === 'fn' || base.kind === 'limop' ? 'fn' : base.kind === 'op' ? 'op' : 'ord';
-    return { kind, ml };
+    return { kind, ml, operator: base.kind === 'bigop' || base.kind === 'int' };
   }
 
   // arg reads one argument: a {group}, or a single token. A digit run is
@@ -923,9 +931,10 @@ class Parser {
     }
     if (!node) return ord(EMPTY);
     // An argument that draws nothing (\hspace{0em}) is still one child of
-    // the \frac or script it is an argument of.
-    const ml = build(node) || EMPTY;
-    return { kind: node.kind, inner: node.inner, ml, built: true };
+    // the \frac or script it is an argument of. It keeps what it was made
+    // from, so a script after it still finds an operator or a brace:
+    // \mathrm\int_0^1, \mathbf\sum\limits_i, \mathbf\underbrace{x}_n.
+    return { ...node, ml: build(node) || EMPTY };
   }
 
   // group reads a {group}. A group of one comma or period is the separator
@@ -1004,12 +1013,16 @@ class Parser {
       case '.': return ord(mo('.', ' lspace="0em" rspace="0em"'));
       case '|': return ord(mo('|', ' stretchy="false"'));
       case '@': case '"': return ord(mi(c));
+      // Closing punctuation and a percentage: a sign after them is
+      // binary, n! - 1, 50% + 50%.
+      case '!': case '?': return { kind: 'close', ml: mo(c) };
+      case '%': return ord(mo(c));
       case ':':
         // x := y: the colon and the equals sign are one relation, with no
         // space between them.
         if (!one && this.s[this.i] === '=') {
           this.i++;
-          return { kind: 'op', ml: mo(':', ' lspace="0.2222em" rspace="0em"') + mo('=', ' lspace="0em"') };
+          return { kind: 'op', ml: mrow(mo(':', ' lspace="0.2222em" rspace="0em"') + mo('=', ' lspace="0em"')) };
         }
         break;
       default:
@@ -1045,7 +1058,7 @@ class Parser {
     const t = m[1];
     if (t[0] !== '\\') return '+-=<>*:'.includes(t);
     const name = t.slice(1);
-    return name.startsWith('not') || (has(OP, name) && !/^[,;.!?:]$/.test(OP[name])) || has(BIGOP, name) || has(INTOP, name);
+    return name === 'not' || (has(OP, name) && !/^[,;.!?:]$/.test(OP[name])) || has(BIGOP, name) || has(INTOP, name) || has(XARROW, name);
   }
 
   command(name) {
@@ -1144,7 +1157,12 @@ class Parser {
         } finally {
           this.font = was;
         }
-        if (star || name === 'mathop') return { kind: 'limop', word: ml, limits: null };
+        if (star || name === 'mathop') {
+          // A word of letters is set as \lim is, an operator whose limits
+          // the browser puts under in a display and beside elsewhere.
+          const text = plainWord(ml);
+          return text === null ? { kind: 'limop', word: ml, limits: null } : { kind: 'limop', text, limits: null };
+        }
         return { kind: 'fn', ml };
       }
       case 'not': {
@@ -1268,18 +1286,20 @@ class Parser {
         const key = this.raw().trim();
         const got = this.ctx.labels.has(key) ? this.ctx.labels.get(key) : this.ctx.doc.labels.get(key);
         if (got === undefined) this.ctx.unresolved = true;
-        // A tag's text is drawn again where it is referred to, but a \ref
-        // in that text is not followed: tags that refer to each other
-        // would double the work at every step. Each copy is charged.
-        const was = this.ctx.inRef;
-        const text = got === undefined || was ? '??' : got;
+        // A tag's text is drawn again where it is referred to, a \ref in
+        // it too, as LaTeX follows it: \tag{$\ref{a}'$} is (1′). A tag
+        // that comes back to itself is ??. Each copy is charged, so tags
+        // that refer to each other twice over stop at the formula's bound.
+        const seen = this.ctx.refs.has(key);
+        const text = got === undefined || seen ? '??' : got;
         const shown = name === 'eqref' ? `(${text})` : text;
-        this.charge(shown.length);
-        this.ctx.inRef = true;
+        this.charge(shown.length + REF_WORK);
+        if (seen) return ord(this.text(shown, ''));
+        this.ctx.refs.add(key);
         try {
           return ord(this.text(shown, ''));
         } finally {
-          this.ctx.inRef = was;
+          this.ctx.refs.delete(key);
         }
       }
       case 'hspace': case 'kern': case 'mkern': case 'mskip': case 'hskip': {
@@ -1297,7 +1317,7 @@ class Parser {
         return ord(mrow(join(this.sub(choices[pick]))));
       }
       case 'begingroup': {
-        const items = this.list((t) => this.isCmd(t, 'endgroup'));
+        const items = this.inGroup(() => this.list((t) => this.isCmd(t, 'endgroup')));
         if (!this.isCmd(this.read(), 'endgroup')) this.fail('\\begingroup without \\endgroup');
         return ord(mrow(join(items)));
       }
@@ -1322,6 +1342,8 @@ class Parser {
         } catch {
           this.fail(`\\${name} it cannot read`);
         }
+        // What \ce writes is read again, as a macro's text is.
+        this.charge(tex.length);
         return ord(mrow(join(this.sub(tex))));
       }
       case 'cline': this.raw(); return null;
@@ -1433,7 +1455,7 @@ class Parser {
     const post = scripts(this.raw());
     const base = this.atom();
     if (!base) this.fail('\\sideset without an operator');
-    const b = base.kind === 'bigop' || base.kind === 'int' ? mo(base.ch, ' movablelimits="false"') : build(base);
+    const b = (base.kind === 'bigop' || base.kind === 'int') && base.ch !== undefined ? mo(base.ch, ' movablelimits="false"') : build(base) || EMPTY;
     return { kind: 'bigop', limits: null, ml: `<mmultiscripts>${b}${post}<mprescripts></mprescripts>${pre}</mmultiscripts>` };
   }
 
@@ -1686,7 +1708,9 @@ class Parser {
         continue;
       }
       ml += fence(this.delimiter(), 'postfix');
-      return { kind: 'open', ml: mrow(ml) };
+      // An opening bracket to a function before it, \sin\left(x\right),
+      // and a closed one to a sign after it, \left(x\right) - 1.
+      return { kind: 'open', fenced: true, ml: mrow(ml) };
     }
   }
 
@@ -2098,10 +2122,11 @@ function derivative(p, d) {
   while (args.length < (d === '\\partial' ? 3 : 2) && p.nextIs('{')) args.push(p.macroArg());
   const power = n === null ? '' : `^{${n}}`;
   // \pdv{f}{x,y} is the mixed partial, ∂²f/∂x∂y.
-  const vars = d === '\\partial' && n === null && args.length === 2 ? splitCommas(args[1]) : [];
-  if (vars.length > 1) {
+  const vars = d === '\\partial' && n === null ? splitCommas(args[args.length - 1]) : [];
+  if (vars.length > 1 && args.length <= 2) {
     const top = `${d}^{${vars.length}}`;
     const bottom = vars.map((v) => `${d} ${v}`).join('\\,');
+    if (args.length === 1) return `\\frac{${top}}{${bottom}}`;
     return star ? `\\frac{${top}}{${bottom}}${args[0]}` : `\\frac{${top} ${args[0]}}{${bottom}}`;
   }
   if (args.length === 1) return `\\frac{${d}${power}}{${d} ${args[0]}${power}}`;
@@ -2110,16 +2135,30 @@ function derivative(p, d) {
   return `\\frac{${d}^{2} ${args[0]}}{${d} ${args[1]}\\,${d} ${args[2]}}`;
 }
 
-// splitCommas cuts x,y at the commas outside braces.
+// plainWord is the text of a word drawn as letters, thin spaces and
+// operator characters only, or null: \operatorname*{arg\,max} is
+// "arg max".
+function plainWord(ml) {
+  const inner = /^<mrow>(.*)<\/mrow>$/.exec(ml);
+  const body = inner ? inner[1] : ml;
+  if (!/^(?:<mi(?: mathvariant="normal")?>[^<&]+<\/mi>|<mo>[^<&]+<\/mo>|<mspace width="[0-9.]+em"><\/mspace>)+$/.test(body)) return null;
+  return body.replace(/<mspace[^>]*><\/mspace>/g, '\u2009').replace(/<[^>]+>/g, '');
+}
+
+// splitCommas cuts x,y at the commas outside braces, brackets and sets:
+// (u,v) and \{x,y\} are one variable each.
 function splitCommas(s) {
   const out = [];
   let depth = 0;
   let from = 0;
   for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '\\') i++;
-    else if (c === '{') depth++;
-    else if (c === '}') depth--;
+    let c = s[i];
+    if (c === '\\') {
+      i++;
+      c = s[i] === '{' || s[i] === '}' ? s[i] : '';
+    }
+    if (c === '{' || c === '(' || c === '[') depth++;
+    else if (c === '}' || c === ')' || c === ']') depth--;
     else if (c === ',' && depth === 0) {
       out.push(s.slice(from, i));
       from = i + 1;
@@ -2190,11 +2229,9 @@ function number(text) {
 
 // build draws a node whose markup depends on how it ended up being used.
 function build(node) {
-  // An argument comes back drawn already: \mathrm\int_0^1 is the
-  // integral's own markup, with what it was made from left behind.
-  if (node.built) return node.ml;
   switch (node.kind) {
-    case 'bigop': return node.ml || mo(node.ch, node.limits === true ? ' movablelimits="false"' : '');
+    // A \sideset is drawn already, and has no character of its own.
+    case 'bigop': return node.ch === undefined ? node.ml : mo(node.ch, node.limits === true ? ' movablelimits="false"' : '');
     case 'int': return mo(node.ch);
     case 'limop':
       // \operatorname*{argmax} is a word, not an operator.
@@ -2211,19 +2248,28 @@ function build(node) {
 // the start of a list, or after an operator, a relation, an opening
 // bracket or a function name. Without this MathML gives it a binary
 // operator's spaces wherever it is not first in its row: x = − 1, f( − x).
+// A space between is not an atom, and passes over: x = \; -1.
+// afterEmpty is a cell an alignment starts with {}, as amsmath starts its
+// right-hand columns: a sign first in it is binary, &+ c.
 const SIGNS = new Set(['<mo>+</mo>', '<mo>−</mo>', '<mo>±</mo>', '<mo>∓</mo>']);
 const BEFORE_SIGN = new Set(['op', 'open', 'bigop', 'int', 'limop', 'fn']);
+const ONLY_SPACE = /^(?:<mspace[^>]*><\/mspace>)+$/;
 
-function join(items) {
+function join(items, afterEmpty = false) {
   let out = '';
+  let before = null;
   for (let k = 0; k < items.length; k++) {
     const node = items[k];
     const ml = build(node);
-    if (node.kind === 'op' && SIGNS.has(ml) && (k === 0 || BEFORE_SIGN.has(items[k - 1].kind))) {
+    if (node.kind === 'op' && SIGNS.has(ml) && before === null && afterEmpty) {
+      out += ml.replace('<mo>', '<mo form="infix">');
+    } else if (node.kind === 'op' && SIGNS.has(ml)
+      && (before === null || (BEFORE_SIGN.has(before.kind) && !before.fenced) || before.operator)) {
       out += ml.replace('<mo>', '<mo form="prefix" lspace="0em" rspace="0em">');
     } else {
       out += ml;
     }
+    if (!ONLY_SPACE.test(ml)) before = node;
     if (node.kind === 'fn' || node.kind === 'limop') {
       const next = items[k + 1];
       if (next && next.kind !== 'open' && next.kind !== 'op' && next.kind !== 'close') out += space(0.1667);
@@ -2249,7 +2295,9 @@ function table(rows, { cols, display, cls, noRepeat, vlines, number: numbered, m
   const width = Math.max(...rows.map((r) => r.length), vlines ? cols.length : 0);
   // A ruled table fills every row out to the widest, so one wide row
   // and many short ones would make millions of cells from a short source.
-  if (rows.length * width > MAX_CELLS) throw new TexError('a table too large to draw');
+  // The bound is per formula, not per table: a macro may make many.
+  ctx.cells += rows.length * width;
+  if (ctx.cells > MAX_CELLS) throw new TexError('a table too large to draw');
   const labelled = (keys, tag) => {
     for (const key of keys || []) {
       if (key) ctx.labels.set(key, tag ? tag.text.replace(/^\((.*)\)$/, '$1') : '');
@@ -2297,7 +2345,7 @@ function table(rows, { cols, display, cls, noRepeat, vlines, number: numbered, m
         if (r === rows.length - 1) k.push('tex-bm-bottom');
         if (square) k.push('tex-bm-square');
       }
-      cells.push(`<mtd class="${k.join(' ')}" columnalign="${a}">${join(row[c] || [])}</mtd>`);
+      cells.push(`<mtd class="${k.join(' ')}" columnalign="${a}">${join(row[c] || [], cls === 'tex-align' && c % 2 === 1)}</mtd>`);
     }
     if (!tagged) return `<mtr>${cells.join('')}</mtr>`;
     const tag = tags[r];
@@ -2341,16 +2389,28 @@ function macroLength(ctx, name) {
 // a formula written over several lines, where a note may follow a line.
 // In a formula on one line a % is drawn: \(50%\) is a percentage.
 function stripComments(src) {
-  if (!src.includes('%') || !src.includes('\n')) return src;
+  if (!src.includes('%') || !src.trim().includes('\n')) return src;
   let out = '';
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
-    if (c === '\\') {
+    const verb = /\\verb\*?([^A-Za-z\s])/y;
+    verb.lastIndex = i;
+    const v = c === '\\' && verb.exec(src);
+    if (v) {
+      // \verb|50%| holds its % as typed.
+      const end = src.indexOf(v[1], i + v[0].length);
+      const to = end < 0 ? src.length : end + 1;
+      out += src.slice(i, to);
+      i = to - 1;
+    } else if (c === '\\') {
       out += src.slice(i, i + 2);
       i++;
     } else if (c === '%') {
       const nl = src.indexOf('\n', i);
       if (nl < 0) break;
+      // The comment takes its line's end, as in TeX; a space keeps a
+      // control word before it apart from the next line: \alpha%\nb.
+      if (endsInControlWord(out)) out += ' ';
       i = nl;
     } else {
       out += c;
@@ -2359,17 +2419,32 @@ function stripComments(src) {
   return out;
 }
 
+// newContext is the state of one formula as it is read.
+function newContext(doc, display, labels = new Map()) {
+  return {
+    doc, display, local: new Map(), saves: [], pending: new Map(), colors: new Map(), labels,
+    eqn: doc.eqn, expansions: 0, work: 0, cells: 0, refs: new Set(), rowTag: undefined, rowLabels: [], unresolved: false,
+  };
+}
+
+// texSnapshot copies what the formulas of a reply have defined so far,
+// for the caller to put back. The copy is charged to the reply as copying
+// text is: a reply of thousands of \gdef would otherwise be copied once
+// for every formula after them. Null once the reply has spent its share.
+export function texSnapshot(doc) {
+  doc.work += (doc.macros.size + doc.labels.size) * COPY_WORK;
+  if (doc.work > MAX_DOC_WORK) return null;
+  return { macros: new Map(doc.macros), labels: new Map(doc.labels), eqn: doc.eqn };
+}
+
 export function texToMathML(src, display, doc = newTexDocument()) {
-  if (typeof src !== 'string' || src.length > MAX_LENGTH || doc.output > MAX_DOC_OUTPUT) return null;
+  if (typeof src !== 'string' || src.length > MAX_LENGTH || doc.output > MAX_DOC_OUTPUT || doc.work > MAX_DOC_WORK) return null;
   src = stripComments(src);
   let labels = new Map();
   // Twice at most: a \ref before the \label it names is drawn on the
   // second pass, with the labels the first one found.
   for (let pass = 0; pass < 2; pass++) {
-    const ctx = {
-      doc, display, local: new Map(), saves: [], pending: new Map(), colors: new Map(), labels,
-      eqn: doc.eqn, expansions: 0, work: 0, inRef: false, rowTag: undefined, rowLabels: [], unresolved: false,
-    };
+    const ctx = newContext(doc, display, labels);
     let body;
     try {
       const p = new Parser(src, ctx);

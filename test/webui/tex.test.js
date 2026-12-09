@@ -123,10 +123,16 @@ test('a function name is upright and spaced from what it applies to', () => {
   assert.equal(body('\\log_2 n'), '<msub><mi>log</mi><mn>2</mn></msub><mspace width="0.1667em"></mspace><mi>n</mi>');
   assert.equal(body('\\sin\\left(x\\right)'), '<mi>sin</mi><mrow><mo fence="true" form="prefix" stretchy="true">(</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="true">)</mo></mrow>');
   assert.equal(body('\\operatorname{rank} A'), '<mrow><mi>rank</mi></mrow><mspace width="0.1667em"></mspace><mi>A</mi>');
-  // A word's limits go under in a display and beside inline, as TeX
-  // sets them: the browser moves an operator's, not a word's.
-  assert.match(body('\\operatorname*{argmax}_x f'), /^<msub><mrow><mrow><mi>argmax<\/mi><\/mrow><\/mrow><mi>x<\/mi><\/msub>/);
-  assert.match(body('\\operatorname*{argmax}_x f', true), /<munder><mrow><mrow><mi>argmax<\/mi><\/mrow><\/mrow><mi>x<\/mi><\/munder>/);
+  // A word of letters is an operator, as \lim is: the browser puts its
+  // limits under in a display and beside elsewhere, \displaystyle and
+  // fractions included. A word it cannot move keeps the rule by hand.
+  const argmax = '<munder><mo form="prefix" movablelimits="true" lspace="0em" rspace="0em">argmax</mo><mi>x</mi></munder>';
+  assert.ok(body('\\operatorname*{argmax}_x f').startsWith(argmax));
+  assert.ok(body('\\operatorname*{argmax}_x f', true).startsWith(argmax));
+  assert.match(body('\\operatorname*{arg\\,max}_x'), /<mo [^>]*>arg\u2009max<\/mo>/);
+  assert.match(body('\\mathop{\\star}_a^b'), /^<munderover><mo [^>]*movablelimits="true"[^>]*>⋆<\/mo>/);
+  assert.match(body('\\operatorname*{\\overline{x}}_a'), /^<msub>/);
+  assert.match(body('\\operatorname*{\\overline{x}}_a', true), /^<munder>/);
 });
 
 test('\\left and \\right stretch, \\middle between them, and . is no delimiter', () => {
