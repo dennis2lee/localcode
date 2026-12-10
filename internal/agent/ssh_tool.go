@@ -45,8 +45,11 @@ func (l *Loop) sshOffered(ctx context.Context) bool {
 	if !ok {
 		return false
 	}
-	_, ok = l.sshScope(id)
-	return ok
+	scope, ok := l.sshScope(id)
+	// A task's terminals end with the turn the task manager started (see
+	// withTaskTurn): a turn started in its session another way is not
+	// offered ssh.
+	return ok && (scope.owner == "" || taskTurn(ctx) == id)
 }
 
 // sshScope is where session id's SSH terminals are. A conversation's are
@@ -150,7 +153,7 @@ Actions:
 - list: this conversation's terminals and their state.
 - close {terminal}: end a connection you opened.
 
-terminal defaults to the one you used last.
+terminal defaults to the one you used or connected last.
 
 A task (a sub-agent or a background task) connects terminals of its own, in the SSH panel of the conversation that started it, and sees and uses only those; they end when the task ends. In that conversation, list shows a task's terminals too: read and wait work in them, input does not.
 
@@ -365,6 +368,11 @@ func (t SSHTool) connect(ctx context.Context, s termScope, in sshInput) tools.Re
 	if in.Port != 0 {
 		if strings.Contains(spec, ":") && !strings.HasPrefix(spec, "[") && strings.Count(spec, ":") == 1 {
 			return sshError("give the port once: in host or in port")
+		}
+		if h := spec[strings.LastIndex(spec, "@")+1:]; strings.Count(h, ":") > 1 && !strings.HasPrefix(h, "[") {
+			// A bare IPv6 address: the port goes after it in brackets,
+			// or the port is read as part of the address.
+			spec = spec[:len(spec)-len(h)] + "[" + h + "]"
 		}
 		spec += ":" + strconv.Itoa(in.Port)
 	}

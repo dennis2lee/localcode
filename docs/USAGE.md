@@ -1191,8 +1191,8 @@ A pattern is a glob: `*` matches any run of characters, `/` included, and `?` ex
 | `ssh_connect` | Where a connection goes: `<alias> user@host:port via <jump>,<jump>`, the alias only when it differs from the host, `via` only with jump hosts. A deny also keeps the model out of a terminal the person opened to that host. |
 | `ssh_input`, `powershell_input` | `type <text>` (ending in a line break when Enter is sent) or `key <keys>`. Asked every time unless a rule answers. |
 | `powershell` | A command `run` sends. Matched in any case. Never split as bash: an allow that would need the split is asked. |
-| `rdp_connect` | `user@host:port`, or `host:port` with no user named |
-| `rdp_input` | The connection's `host:port`. Clicks, keys and text are asked about by where they go; screenshots are not asked. |
+| `rdp_connect` | `user@host:port`, or `host:port` with no user named. Matched in any case, so `*prod*` covers `DB-PROD-1`. |
+| `rdp_input` | The connection's `host:port`, matched in any case. Clicks, keys and text are asked about by where they go; screenshots are not asked. |
 | `apps_input` | `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`. Matched in any case, so `TextEdit *` and `WINWORD.EXE *` cover those programs. A deny also refuses connecting and reading that program's windows, and `list` gives no title for them. |
 | Every other tool, and MCP tools | No subject. Use a flat decision, or a `*` pattern. |
 
@@ -5280,7 +5280,7 @@ The model opens SSH connections and works in them, in terminals shown in the SSH
 |---|---|
 | Open connections | 8 per conversation, 32 in all |
 | Ended terminals kept in the panel | 8 per conversation, the oldest removed first. Each keeps its last screen until it is closed. |
-| Connect timeout | 15 seconds, or `ConnectTimeout` from `~/.ssh/config` |
+| Connect timeout | 15 seconds, or `ConnectTimeout` from `~/.ssh/config`, for the handshake and again for the start of the terminal and its shell |
 | Keepalive | The connection ends after 3 missed keepalives, 30 seconds apart, or `ServerAliveCountMax` and `ServerAliveInterval` |
 | A question in the panel | Waits 5 minutes |
 | Scrollback | 5,000 lines |
@@ -5302,8 +5302,9 @@ A task (a sub-agent, a background task, an orchestration stage) opens SSH termin
 | Where a task's terminal is | In the SSH panel of the conversation at the top of the task's chain of parents. The tab reads `(task)`; its tooltip and status line name the task. |
 | What the task sees | Only the terminals it opened. `list` shows those, and naming another terminal is refused as not found. Its default terminal is the one it used last. |
 | What the conversation's model sees | Every terminal in the panel. `list` marks a task's as `opened by task <id>`. `read` and `wait` work in it; `run`, `type`, `key` and `close` are refused. Its default terminal is never a task's. |
+| Which turns | The turns the task manager runs in the task's session. A turn started there another way (a message sent to the session through the API after the task ended) is not offered `ssh`. |
 | Questions | Host keys and passwords are answered in the panel, as for any terminal. Permission questions appear in the conversation, marked `[background task <id>]`. |
-| When the task ends | Done, failed or stopped: its connections end and the tabs stay, ended, with their last screen. Reconnecting one from the panel makes it the conversation's terminal. |
+| When the task ends | Done, failed or stopped: its connections end and the tabs stay, ended, with their last screen. Reconnecting one from the panel makes it the conversation's terminal, and not the model's default. |
 | Limits | A task's terminals count toward the conversation's 8 open connections. |
 | A restart | A task's terminals are not reconnected: no task outlives a restart. |
 | Scheduled runs | A scheduled run, and any task it starts, is not offered `ssh`. |
@@ -5339,7 +5340,7 @@ A connection ends when:
 |---|---|
 | On record and matching | Connects |
 | Differs from the one on record | The connection ends, naming both fingerprints. Fix the file yourself. |
-| No key on record | A question in the panel showing the fingerprint, with **Accept** and **Reject**. An accepted key is written to `~/.localcode/ssh/known_hosts`. |
+| No key on record | A question in the panel showing the fingerprint, with **Accept** and **Reject**. An accepted key is written to `~/.localcode/ssh/known_hosts`. A host name that file would read as a pattern or a list (`*`, `?`, `!`, `,`, or a leading `\|`) ends the connection with no question. |
 | Files read | `ssh_known_hosts` and `ssh_known_hosts2` in the system SSH directory (or `GlobalKnownHostsFile`), `~/.ssh/known_hosts` and `~/.ssh/known_hosts2` (or `UserKnownHostsFile`), then `~/.localcode/ssh/known_hosts`. Hashed names, `@cert-authority` and `@revoked` lines are read. |
 | Files written | `~/.localcode/ssh/known_hosts` only. `~/.ssh` is never written. |
 
@@ -5582,7 +5583,7 @@ Anything else typed while a command runs keeps the line yours until your Enter o
 | `list` | | The conversation's terminals and their state |
 | `close` | `terminal` | Ends a connection the model opened |
 
-`terminal` defaults to the one the model used last.
+`terminal` defaults to the one the model used or opened last. A terminal you open or reconnect in the panel does not change that. With none of the model's own listed, it is the newest.
 
 #### Limits
 
@@ -5818,7 +5819,7 @@ On Windows, in the desktop window, the model works in other Windows computers th
 * The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's.
 * The client is Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol.
 * localcode never sees the password. The model answers neither Windows dialog.
-* Shared with the remote desktop: the clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices.
+* Shared with the remote desktop: the clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices. A connection whose control refuses those settings, the port or the certificate warning is not made.
 * Windows' own automatic reconnection of a dropped session is on.
 
 A connection belongs to the desktop window. It ends when:

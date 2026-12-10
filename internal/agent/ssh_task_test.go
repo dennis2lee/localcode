@@ -32,6 +32,11 @@ func taskSessions(t *testing.T, loop *Loop) {
 	}
 }
 
+// taskTurnCtx is a turn the task manager started in task id's session.
+func taskTurnCtx(id string) context.Context {
+	return withTaskTurn(WithSessionID(context.Background(), id), id)
+}
+
 // silentServer accepts TCP connections and never says anything, so a
 // terminal opened to it stays connecting until it is ended.
 func silentServer(t *testing.T) string {
@@ -71,12 +76,24 @@ func TestATaskIsOfferedSSHUnderAConversationSomebodyWatches(t *testing.T) {
 	offered := func(ctx context.Context) bool { return !loop.hiddenTools(ctx)[SSHToolName] }
 
 	for _, id := range []string{"s1", "task-1", "task-2"} {
-		if !offered(WithSessionID(context.Background(), id)) {
+		if !offered(taskTurnCtx(id)) {
 			t.Errorf("not offered to %s", id)
 		}
 	}
-	if offered(withLaunchedUnattended(WithSessionID(context.Background(), "task-1"))) {
+	if offered(withLaunchedUnattended(taskTurnCtx("task-1"))) {
 		t.Error("offered to a task a scheduled run launched")
+	}
+	// A turn in a task's session that the task manager did not start (a
+	// message sent to it after the task ended): nothing would end the
+	// terminals it opened.
+	if offered(WithSessionID(context.Background(), "task-1")) {
+		t.Error("offered to a turn in task-1's session the task manager did not start")
+	}
+	if offered(withTaskTurn(WithSessionID(context.Background(), "task-2"), "task-1")) {
+		t.Error("offered in task-2's session under task-1's turn")
+	}
+	if !offered(WithSessionID(context.Background(), "s1")) {
+		t.Error("not offered to the conversation's own turn")
 	}
 	// A chain that cannot be followed to the conversation at its top.
 	if _, err := loop.Store.CreateSessionIn("orphan", "gone", "", "", false); err != nil {
@@ -120,7 +137,7 @@ func TestATaskWorksOnlyInTerminalsItOpened(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := WithSessionID(context.Background(), "task-1")
+	ctx := taskTurnCtx("task-1")
 
 	if res := execSSH(t, loop, ctx, map[string]any{"action": "list"}); res.Content != "No SSH terminals of this task." {
 		t.Fatalf("list before connecting: %q", res.Content)
@@ -155,7 +172,7 @@ func TestATaskWorksOnlyInTerminalsItOpened(t *testing.T) {
 	}
 	// Another task's terminal is no more the task's than the
 	// conversation's is.
-	if res := execSSH(t, loop, WithSessionID(context.Background(), "task-2"), map[string]any{"action": "read", "terminal": mine.ID}); !res.IsError {
+	if res := execSSH(t, loop, taskTurnCtx("task-2"), map[string]any{"action": "read", "terminal": mine.ID}); !res.IsError {
 		t.Fatalf("task-2 read task-1's terminal: %q", res.Content)
 	}
 }
@@ -166,7 +183,7 @@ func TestAConnectFromATaskOpensInTheConversationsPanel(t *testing.T) {
 	loop.Config.SetSSHRuntime(true)
 	taskSessions(t, loop)
 	addr := silentServer(t)
-	ctx := WithSessionID(context.Background(), "task-2")
+	ctx := taskTurnCtx("task-2")
 
 	done := make(chan struct{})
 	go func() {

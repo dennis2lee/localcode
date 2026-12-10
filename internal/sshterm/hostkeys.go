@@ -292,6 +292,11 @@ func (h *hostKeys) callback(ctx context.Context, name string, ask func(context.C
 			return fmt.Errorf("%w: %s presented %s %s, but the key on record is %s. Someone may be intercepting the connection; if the host was reinstalled, remove the old key from that file",
 				ErrHostKeyChanged, name, key.Type(), ssh.FingerprintSHA256(key), strings.Join(want, "; "))
 		}
+		if strings.ContainsAny(name, "*?!,") || strings.HasPrefix(name, "|") {
+			// known_hosts reads such a name as a pattern or a list: the key
+			// accepted would be on record for other hosts too.
+			return fmt.Errorf("the host key of %q cannot be recorded: known_hosts reads that name as a pattern", name)
+		}
 		ok, err := ask(ctx, HostKeyQuestion{Host: name, KeyType: key.Type(), Fingerprint: ssh.FingerprintSHA256(key)})
 		if err != nil {
 			return err

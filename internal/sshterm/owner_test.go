@@ -100,8 +100,10 @@ func TestEndOwnerEndsATasksConnectionsAndKeepsTheirTabs(t *testing.T) {
 	if again.Owner != "" {
 		t.Fatalf("a finished task's terminal reconnected is still owned by %q", again.Owner)
 	}
-	if got := m.Default("c1"); got != again {
-		t.Fatalf("the reconnected terminal is not the conversation's default")
+	// It does not become the model's default: that stays the one the
+	// model used.
+	if got := m.Default("c1"); got != mine {
+		t.Fatalf("the person's reconnect moved the conversation's default to %v", got)
 	}
 }
 

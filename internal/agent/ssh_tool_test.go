@@ -112,7 +112,7 @@ func TestADelegatedSubAgentIsOfferedSSH(t *testing.T) {
 	if loop.hiddenTools(WithSessionID(context.Background(), "parent"))[SSHToolName] {
 		t.Fatal("hidden from the conversation")
 	}
-	if loop.hiddenTools(WithSessionID(context.Background(), "child"))[SSHToolName] {
+	if loop.hiddenTools(withTaskTurn(WithSessionID(context.Background(), "child"), "child"))[SSHToolName] {
 		t.Fatal("hidden from a sub-agent")
 	}
 }

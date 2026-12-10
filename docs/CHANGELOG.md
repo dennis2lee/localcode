@@ -126,6 +126,13 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * An `apps_input` rule matches in any case, so a deny written `TextEdit *` or `WINWORD.EXE *` refuses connecting, reading and acting in that program. It matched nothing: the program name in the subject is lower case
 * `list` in the `apps` tool gives no title for a window whose program a deny rule covers
 * A connect of a window already in the conversation, beside a disconnect, closes its target once
+* An `rdp_connect` or `rdp_input` rule matches in any case, so `*prod*` refuses `DB-PROD-1`. A host written in another case passed a deny rule
+* A remote desktop connection is not made when its control refuses the port, the certificate warning, or turning off drive, printer, port and smart card sharing. It went on without them
+* A terminal you open or reconnect in the SSH panel does not become the model's default. The model's next command with no terminal named went to it
+* An SSH server that never starts the terminal or the shell is let go after the connect timeout. The connect waited for good, and closing the terminal left the connection open
+* A host name `known_hosts` reads as a pattern or a list (`*`, `?`, `!`, `,`) is not recorded there. A key accepted for it covered other hosts
+* `ssh` `connect` with a bare IPv6 address and a `port` goes to that port. The port was read as part of the address
+* A turn in a task's session that the task manager did not start is not offered `ssh`. Nothing ended the terminals it opened
 
 ## v0.201.0
 

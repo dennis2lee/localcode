@@ -346,6 +346,22 @@ func launchedUnattended(ctx context.Context) bool {
 	return v
 }
 
+// taskTurnKey marks a turn the task manager started in a task's own
+// session, carrying that session's id. Its end ends the terminals the task
+// opened (endTaskTerminals), so ssh is offered in a task's session only
+// under it: a turn started there another way (a message sent to the
+// session after the task ended) has nothing to end them.
+type taskTurnKey struct{}
+
+func withTaskTurn(ctx context.Context, taskID string) context.Context {
+	return context.WithValue(ctx, taskTurnKey{}, taskID)
+}
+
+func taskTurn(ctx context.Context) string {
+	v, _ := ctx.Value(taskTurnKey{}).(string)
+	return v
+}
+
 // endTaskTerminals ends the SSH connections task taskID opened, when its
 // work is over: done, failed or stopped. Their tabs stay in the panel,
 // ended, so the person can read what the task did there.
@@ -459,7 +475,7 @@ func (tm *TaskManager) run(ctx context.Context, taskID, parentSessionID, agentNa
 	})
 
 	stopMirror := tm.mirrorProgress(taskID, parentSessionID)
-	err := tm.loop.SendMessage(withDelegatedTask(ctx, agentName, prompt), taskID, agentName, prompt)
+	err := tm.loop.SendMessage(withDelegatedTask(withTaskTurn(ctx, taskID), agentName, prompt), taskID, agentName, prompt)
 	stopMirror()
 	tm.loop.endTaskTerminals(taskID)
 
@@ -845,12 +861,13 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 	go func() {
 		var text string
 		var err error
+		tctx := withTaskTurn(ctx, taskID)
 		if work != nil {
-			text, err = work(ctx, taskID)
+			text, err = work(tctx, taskID)
 		} else {
 			// The task travels with the child's own turn, so the request
 			// that actually contains it is the one whose manifest names it.
-			err = tm.loop.SendMessage(withDelegatedTask(ctx, agentName, prompt), taskID, agentName, prompt)
+			err = tm.loop.SendMessage(withDelegatedTask(tctx, agentName, prompt), taskID, agentName, prompt)
 		}
 		tm.loop.endTaskTerminals(taskID)
 		if err == nil && ctx.Err() != nil {

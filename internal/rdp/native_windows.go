@@ -426,6 +426,9 @@ func (h *Native) configure(n *native, view viewRect) error {
 		return fmt.Errorf("Remote Desktop settings: %v", err)
 	}
 	defer release(adv)
+	// Where the connection goes, the certificate check and what of this
+	// computer the remote one reaches: a connection made without any of
+	// them is not made.
 	for _, s := range []struct {
 		name string
 		v    variant
@@ -434,17 +437,26 @@ func (h *Native) configure(n *native, view viewRect) error {
 		// Warn: Windows' own dialog asks the person whether to go on to
 		// a server whose certificate it cannot verify.
 		{"AuthenticationLevel", vUINT(2)},
+		// Nothing else of this computer is handed to the remote one.
+		{"RedirectDrives", vBool(false)},
+		{"RedirectPrinters", vBool(false)},
+		{"RedirectPorts", vBool(false)},
+		{"RedirectSmartCards", vBool(false)},
+	} {
+		if err := put(adv, s.name, s.v); err != nil {
+			return fmt.Errorf("Remote Desktop setting %s: %v", s.name, err)
+		}
+	}
+	for _, s := range []struct {
+		name string
+		v    variant
+	}{
 		{"SmartSizing", vBool(false)},
 		// Input arrives while the control does not have the focus: the
 		// model's, posted while the person types elsewhere.
 		{"allowBackgroundInput", vI4(1)},
 		{"GrabFocusOnConnect", vBool(false)},
 		{"RedirectClipboard", vBool(true)},
-		// Nothing else of this computer is handed to the remote one.
-		{"RedirectDrives", vBool(false)},
-		{"RedirectPrinters", vBool(false)},
-		{"RedirectPorts", vBool(false)},
-		{"RedirectSmartCards", vBool(false)},
 		{"EnableAutoReconnect", vBool(true)},
 		// The control never takes the screen for itself.
 		{"ContainerHandledFullScreen", vI4(1)},

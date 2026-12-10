@@ -211,11 +211,16 @@ func (t ToolPermission) resolveFor(subject, literal string) (Decision, bool) {
 }
 
 // foldsCase reports a tool whose rules match in any case (resolveCase):
-// powershell, which finds New-Item as new-item, and apps_input, whose
+// powershell, which finds New-Item as new-item; apps_input, whose
 // program name is in lower case while a rule names it as the system
-// shows it ("TextEdit *", "WINWORD.EXE *").
+// shows it ("TextEdit *", "WINWORD.EXE *"); and rdp_connect and
+// rdp_input, whose computer and user names Windows reads in any case.
 func foldsCase(toolName string) bool {
-	return toolName == PowerShellToolName || toolName == AppsInputToolName
+	switch toolName {
+	case PowerShellToolName, AppsInputToolName, RDPConnectToolName, RDPInputToolName:
+		return true
+	}
+	return false
 }
 
 // resolveCase is resolveFor, or, when folded, resolveFor with a glob
@@ -590,7 +595,8 @@ const (
 // keys and text sent to a remote desktop are asked about by where they
 // go, so an answer for the session covers working in that desktop. A
 // deny rule for rdp_connect also keeps the model out of a connection the
-// person opened to a host it names.
+// person opened to a host it names. Both match in any case (foldsCase):
+// "*prod*" covers DB-PROD-1.
 const (
 	RDPToolName        = "rdp"
 	RDPConnectToolName = "rdp_connect"

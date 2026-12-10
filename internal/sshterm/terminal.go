@@ -1144,10 +1144,35 @@ func (t *Terminal) dialAndStart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Recorded at once, as a jump host is: a terminal closed while its
+	// shell starts (end) closes the connection.
+	t.mu.Lock()
+	if t.state == StateEnded {
+		t.mu.Unlock()
+		client.Close()
+		return errors.New("closed while connecting")
+	}
+	t.closers = append(t.closers, client)
+	t.mu.Unlock()
+	// The session, its environment, the terminal and the shell are asked
+	// for with no context, and a server can leave each unanswered: the
+	// connection is closed after ConnectTimeout.
+	var stalled atomic.Bool
+	dog := time.AfterFunc(target.ConnectTimeout, func() {
+		stalled.Store(true)
+		client.Close()
+	})
+	fail := func(err error) error {
+		dog.Stop()
+		client.Close()
+		if stalled.Load() {
+			return fmt.Errorf("%s did not start a terminal within %s", target.Address(), target.ConnectTimeout)
+		}
+		return err
+	}
 	sess, err := client.NewSession()
 	if err != nil {
-		client.Close()
-		return err
+		return fail(err)
 	}
 	for _, kv := range o.Env {
 		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
@@ -1159,27 +1184,26 @@ func (t *Terminal) dialAndStart(ctx context.Context) error {
 	cols, rows := t.cols, t.rows
 	t.mu.Unlock()
 	if err := sess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
-		client.Close()
-		return fmt.Errorf("the server refused a terminal: %w", err)
+		return fail(fmt.Errorf("the server refused a terminal: %w", err))
 	}
 	stdin, err := sess.StdinPipe()
 	if err != nil {
-		client.Close()
-		return err
+		return fail(err)
 	}
 	stdout, err := sess.StdoutPipe()
 	if err != nil {
-		client.Close()
-		return err
+		return fail(err)
 	}
 	stderr, err := sess.StderrPipe()
 	if err != nil {
-		client.Close()
-		return err
+		return fail(err)
 	}
 	if err := sess.Shell(); err != nil {
-		client.Close()
-		return fmt.Errorf("the server refused a shell: %w", err)
+		return fail(fmt.Errorf("the server refused a shell: %w", err))
+	}
+	if !dog.Stop() {
+		// The time ran out just as the shell started.
+		return fail(errors.New("the connection closed while the shell started"))
 	}
 	t.mu.Lock()
 	if t.state == StateEnded {

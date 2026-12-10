@@ -229,7 +229,12 @@ func (m *Manager) OpenOwned(conv, owner, spec string, by Opener, approved string
 	t.Owner = owner
 	t.approved = approved
 	c.terms = append(c.terms, t)
-	c.lastUsed[owner] = t
+	if by == ByModel {
+		// A connection the person opens in the panel does not become
+		// the model's default: its next command with no terminal named
+		// would go to a host it never chose.
+		c.lastUsed[owner] = t
+	}
 	m.touchLocked(conv)
 	m.mu.Unlock()
 	go t.connect(t.ctx)
@@ -330,7 +335,11 @@ func (m *Manager) Reconnect(conv, id string, by Opener) (*Terminal, error) {
 			t.restored, t.restoreDir = true, old.restoreDir
 		}
 		c.terms[i] = t
-		c.lastUsed[t.Owner] = t
+		if c.lastUsed[t.Owner] == old {
+			// The default moves to the new connection only when it was
+			// this terminal.
+			c.lastUsed[t.Owner] = t
+		}
 		m.touchLocked(conv)
 		m.mu.Unlock()
 		go t.connect(t.ctx)
