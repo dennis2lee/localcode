@@ -232,7 +232,10 @@ func (c MCPServerConfig) Validate() error {
 		// running. Silently resolving against that would start the server
 		// in a directory the file never named, so the file is asked to say
 		// which one it means.
-		if c.Cwd != "" && !absolutePath(c.Cwd) {
+		// "C:sub" counts as absolute to absolutePath, which exists to
+		// refuse it elsewhere; here it is relative to drive C's current
+		// directory, which the file does not name. (Found by review.)
+		if c.Cwd != "" && (!absolutePath(c.Cwd) || driveRelative(c.Cwd)) {
 			return fmt.Errorf(`"cwd" %q must be an absolute path`, c.Cwd)
 		}
 		if c.Command == "" {

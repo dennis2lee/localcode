@@ -37,6 +37,12 @@ func absolutePath(p string) bool {
 	return false
 }
 
+// driveRelative reports whether p is a drive letter and a path relative to
+// that drive's current directory, as in "C:sub".
+func driveRelative(p string) bool {
+	return len(p) >= 2 && p[1] == ':' && isDriveLetter(p[0]) && (len(p) == 2 || (p[2] != '/' && p[2] != '\\'))
+}
+
 func isDriveLetter(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }

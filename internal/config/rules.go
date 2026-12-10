@@ -976,7 +976,10 @@ func PermissionRuleFor(toolName, subject string) PermissionRule {
 			if len(fields) == 1 {
 				return literalPermissionRule(fields[0])
 			}
-			if tooWideToGeneralize(fields[0]) {
+			// "CGO_ENABLED=0 go test" is go, run with a variable set.
+			// "CGO_ENABLED=0 *" allowed every command run with it set,
+			// rm included. (Found by review.)
+			if tooWideToGeneralize(fields[0]) || isAssignment(fields[0]) {
 				// The whole command, not the program plus a wildcard.
 				// See tooWideToGeneralize.
 				return literalPermissionRule(strings.TrimSpace(subject))
@@ -985,6 +988,21 @@ func PermissionRuleFor(toolName, subject string) PermissionRule {
 		}
 	}
 	return literalPermissionRule(subject)
+}
+
+// isAssignment reports whether a command's first word sets a variable
+// for it, as in NAME=value.
+func isAssignment(word string) bool {
+	name, _, ok := strings.Cut(word, "=")
+	if !ok || name == "" {
+		return false
+	}
+	for i, c := range name {
+		if c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && (i == 0 || !(c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 // literalPermissionRule preserves the subject and disables glob matching only

@@ -679,6 +679,19 @@ const echoMarker = "Received Messages="
 // as "quota" or "server error", so a conversation that happened to contain
 // one made a request that is refused every time look worth sending again.
 // The cause comes before it, so the cut keeps the cause.
+// sseData is the value of a server-sent event's data line, and whether
+// line is one. The space after the colon is optional (one is removed when
+// there), and servers built on Spring, among others, leave it out: a
+// reader that required it read their whole reply as nothing. (Found by
+// review.)
+func sseData(line string) (string, bool) {
+	data, ok := strings.CutPrefix(line, "data:")
+	if !ok {
+		return "", false
+	}
+	return strings.TrimPrefix(data, " "), true
+}
+
 func errorBody(r io.Reader) string {
 	data, _ := io.ReadAll(io.LimitReader(r, maxErrorBody+1))
 	if i := echoStart(data); i >= 0 {

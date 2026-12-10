@@ -270,8 +270,8 @@ func (p *OpenAICompat) RawChat(ctx context.Context, body []byte) (RawReply, erro
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(raw))
-		if len(msg) > 300 {
-			msg = msg[:300] + "…"
+		if r := []rune(msg); len(r) > 300 {
+			msg = string(r[:300]) + "…"
 		}
 		// The refusal hint as a turn gets it, so a canary that fails on an
 		// expired token, or on a header the gateway wants, is not read as

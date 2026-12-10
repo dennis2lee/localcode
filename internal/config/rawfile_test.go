@@ -70,8 +70,15 @@ func TestUpdateRawConfigMutateErrorLeavesFileUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
 	}
-	if len(entries) != 1 {
-		t.Errorf("dir entries = %v, want only config.json (no leftover temp file)", entries)
+	// The lock file other processes take stays; see lockConfigFile.
+	var left []string
+	for _, e := range entries {
+		if e.Name() != ".config.json.lock" {
+			left = append(left, e.Name())
+		}
+	}
+	if len(left) != 1 {
+		t.Errorf("dir entries = %v, want only config.json (no leftover temp file)", left)
 	}
 }
 

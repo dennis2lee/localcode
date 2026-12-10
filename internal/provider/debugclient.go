@@ -86,11 +86,12 @@ func refuseDowngrade(req *http.Request, via []*http.Request) error {
 // And once the chain has left the host the headers stay off, even on a
 // hop that comes back, as Go's own stripping does: the host in between
 // chose where the request went next.
+//
+// x-api-key, the Anthropic adapter's key, is withheld the same way. Go
+// strips Authorization itself, and to Go x-api-key is an ordinary
+// header, so a 307 to another host was sent the key. (Found by review.)
 func withholdOffHost(req *http.Request, via []*http.Request) {
-	names := debuglog.SecretHeaders(req.Context())
-	if len(names) == 0 {
-		return
-	}
+	names := append([]string{"x-api-key"}, debuglog.SecretHeaders(req.Context())...)
 	home := via[0].URL
 	left := !samePlace(home, req.URL)
 	for _, r := range via[1:] {

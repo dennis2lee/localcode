@@ -60,60 +60,132 @@ var fileRef = regexp.MustCompile(`\{file:[^}]*\}`)
 // into the text and produce a config file that no longer parses, or worse
 // one that parses differently.
 //
-// Numbers are decoded as json.Number so that re-encoding writes them back
-// exactly as they were written. Through float64 an integer past 2^53 comes
-// back as a different number, silently — no field here holds one today,
-// and the guarantee worth having is that this rewrites whatever it was
-// given rather than the fields this version happens to know about.
+// Objects are written back with their keys sorted, as they were when this
+// decoded into maps, except a permission object of patterns, which keeps
+// the file's order. Sorted is what settles two spellings of one key that
+// differ in case: the decoder keeps the last, and sorted, that is the one
+// in the field's own case. A pattern object is read in file order with the
+// last match winning, and sorted, {"docs/*": "allow", "*.env": "deny"}
+// came back with the deny first, so docs/.env was allowed. (Found by
+// review.)
+//
+// Numbers are written back as they were written. Through float64 an
+// integer past 2^53 comes back as a different number, silently — no field
+// here holds one today, and the guarantee worth having is that this
+// rewrites whatever it was given rather than the fields this version
+// happens to know about.
 func expandEnv(data []byte, lookup func(string) (string, bool)) ([]byte, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var doc any
-	if err := dec.Decode(&doc); err != nil {
+	var doc json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil {
 		// Not this function's error to report: the caller parses the same
 		// bytes into a Config and says what is wrong with them there.
 		return data, nil
 	}
-
-	out, err := expandValue(doc, "", lookup)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(out)
+	return expandRaw(doc, "", orderSorted, lookup)
 }
 
-func expandValue(v any, path string, lookup func(string) (string, bool)) (any, error) {
-	switch t := v.(type) {
-	case string:
-		return expandString(t, path, lookup)
-	case map[string]any:
-		// Sorted so a file with two bad placeholders reports the same one
-		// every time. An error that moves around between runs is one
-		// people learn to distrust.
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
+// keyOrder is how expandRaw writes an object's keys.
+type keyOrder int
+
+const (
+	orderSorted keyOrder = iota
+	// orderPermission is the permission block: its tools' objects keep
+	// their order.
+	orderPermission
+	orderFile
+)
+
+// expandRaw is one JSON value with its strings expanded. Members are
+// expanded in the order they are written back, so a file with two bad
+// placeholders reports the same one every time. An error that moves
+// around between runs is one people learn to distrust.
+func expandRaw(raw json.RawMessage, path string, order keyOrder, lookup func(string) (string, bool)) ([]byte, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return raw, nil
+	}
+	switch raw[0] {
+	case '{':
+		type member struct {
+			key   string
+			value json.RawMessage
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			nv, err := expandValue(t[k], joinPath(path, k), lookup)
+		var members []member
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		if _, err := dec.Token(); err != nil {
+			return nil, err
+		}
+		for dec.More() {
+			kt, err := dec.Token()
 			if err != nil {
 				return nil, err
 			}
-			t[k] = nv
+			key, _ := kt.(string)
+			var v json.RawMessage
+			if err := dec.Decode(&v); err != nil {
+				return nil, err
+			}
+			members = append(members, member{key, v})
 		}
-		return t, nil
-	case []any:
-		for i, item := range t {
-			nv, err := expandValue(item, indexPath(path, i), lookup)
+		if order != orderFile {
+			// Stable, so a key written twice keeps its last value last.
+			sort.SliceStable(members, func(a, b int) bool { return members[a].key < members[b].key })
+		}
+		var out bytes.Buffer
+		out.WriteByte('{')
+		for i, m := range members {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			inner := orderSorted
+			switch {
+			case order == orderPermission:
+				inner = orderFile
+			case path == "" && strings.EqualFold(m.key, "permission"):
+				inner = orderPermission
+			}
+			v, err := expandRaw(m.value, joinPath(path, m.key), inner, lookup)
 			if err != nil {
 				return nil, err
 			}
-			t[i] = nv
+			k, _ := json.Marshal(m.key)
+			out.Write(k)
+			out.WriteByte(':')
+			out.Write(v)
 		}
-		return t, nil
+		out.WriteByte('}')
+		return out.Bytes(), nil
+	case '[':
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return nil, err
+		}
+		var out bytes.Buffer
+		out.WriteByte('[')
+		for i, item := range items {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			v, err := expandRaw(item, indexPath(path, i), orderSorted, lookup)
+			if err != nil {
+				return nil, err
+			}
+			out.Write(v)
+		}
+		out.WriteByte(']')
+		return out.Bytes(), nil
+	case '"':
+		var str string
+		if err := json.Unmarshal(raw, &str); err != nil {
+			return nil, err
+		}
+		expanded, err := expandString(str, path, lookup)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(expanded)
 	default:
-		return v, nil
+		return raw, nil
 	}
 }
 

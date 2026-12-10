@@ -66,12 +66,29 @@ type DeviceAuth struct {
 // the user approves (or the code expires). onAuth is called exactly once,
 // before polling begins.
 func Login(ctx context.Context, startURL, ssoRegion string, onAuth func(DeviceAuth)) (Token, error) {
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(ssoRegion))
+	cfg, err := ssoConfig(ctx, ssoRegion)
 	if err != nil {
 		return Token{}, fmt.Errorf("load AWS config: %w", err)
 	}
 	client := ssooidc.NewFromConfig(cfg)
 	return login(ctx, client, startURL, onAuth)
+}
+
+// ssoConfig is the AWS config the IAM Identity Center calls are made
+// with. They take a bearer token or nothing, never a profile's
+// credentials. So when AWS_PROFILE names a profile that does not exist
+// yet (the one this login is about to write, set as the hint after a
+// failed Bedrock call says), the calls go ahead with the region alone,
+// rather than the login stopping before it starts. The SDK refuses any
+// named profile it cannot find, whichever way it is named. (Found by
+// review.)
+func ssoConfig(ctx context.Context, region string) (aws.Config, error) {
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	var missing awsconfig.SharedConfigProfileNotExistError
+	if errors.As(err, &missing) {
+		return aws.Config{Region: region, Credentials: aws.AnonymousCredentials{}}, nil
+	}
+	return cfg, err
 }
 
 func login(ctx context.Context, client oidcClient, startURL string, onAuth func(DeviceAuth)) (Token, error) {
@@ -245,7 +262,7 @@ type Role struct {
 // ListAccounts returns every AWS account the bearer token grants access
 // to.
 func ListAccounts(ctx context.Context, ssoRegion, accessToken string) ([]Account, error) {
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(ssoRegion))
+	cfg, err := ssoConfig(ctx, ssoRegion)
 	if err != nil {
 		return nil, fmt.Errorf("load AWS config: %w", err)
 	}
@@ -271,7 +288,7 @@ func ListAccounts(ctx context.Context, ssoRegion, accessToken string) ([]Account
 // ListAccountRoles returns every SSO role the bearer token can assume in
 // accountID.
 func ListAccountRoles(ctx context.Context, ssoRegion, accessToken, accountID string) ([]Role, error) {
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(ssoRegion))
+	cfg, err := ssoConfig(ctx, ssoRegion)
 	if err != nil {
 		return nil, fmt.Errorf("load AWS config: %w", err)
 	}
@@ -308,8 +325,13 @@ func WriteProfile(home, name, startURL, ssoRegion, accountID, roleName, region s
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 	header := "[profile " + name + "]"
-	if strings.Contains(string(existing), header) {
-		return nil // don't clobber an existing profile
+	// A line that is the header, not the header anywhere: one in a
+	// comment is not a profile, and matching it wrote nothing. (Found by
+	// review.)
+	for _, line := range strings.Split(string(existing), "\n") {
+		if strings.TrimSpace(line) == header {
+			return nil // don't clobber an existing profile
+		}
 	}
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

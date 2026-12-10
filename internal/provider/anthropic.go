@@ -574,7 +574,8 @@ func (p *AnthropicDirect) Chat(ctx context.Context, req ChatRequest) (<-chan Str
 		defer resp.Body.Close()
 		// The hint an openai-compat refusal gets: a gateway in front of
 		// the Anthropic API can want a header of its own just the same.
-		body := errorBody(resp.Body)
+		// Without what it was sent, as there (OpenAICompat.Chat).
+		body := p.RedactSecrets(errorBody(resp.Body))
 		return nil, wrapVisionRefusal(fmt.Errorf("anthropic API returned %d: %s%s",
 			resp.StatusCode, body, anthropicRefusalHint(resp.StatusCode, p.APIKey, p.Headers, body)), req.Model)
 	}
@@ -623,11 +624,10 @@ func (p *AnthropicDirect) Chat(ctx context.Context, req ChatRequest) (<-chan Str
 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 		for scanner.Scan() {
-			line := scanner.Text()
-			if !strings.HasPrefix(line, "data: ") {
+			data, ok := sseData(scanner.Text())
+			if !ok {
 				continue
 			}
-			data := strings.TrimPrefix(line, "data: ")
 
 			var ev anthStreamEvent
 			if err := json.Unmarshal([]byte(data), &ev); err != nil {
@@ -732,7 +732,7 @@ func (p *AnthropicDirect) Chat(ctx context.Context, req ChatRequest) (<-chan Str
 			case "error":
 				msg := "anthropic stream error"
 				if ev.Error != nil {
-					msg = fmt.Sprintf("anthropic stream error (%s): %s", ev.Error.Type, ev.Error.Message)
+					msg = fmt.Sprintf("anthropic stream error (%s): %s", ev.Error.Type, p.RedactSecrets(ev.Error.Message))
 				}
 				send(StreamEvent{Type: EventError, Err: wrapVisionRefusal(fmt.Errorf("%s", msg), req.Model)})
 				return

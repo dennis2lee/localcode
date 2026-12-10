@@ -49,14 +49,23 @@ func RedactEcho(text, secret, mark string) string {
 // headers out of text an endpoint wrote, which can quote what it was sent:
 // "[the key]" for the key, "[the <name> value]" for a header.
 func (p *OpenAICompat) RedactSecrets(text string) string {
-	text = RedactEcho(text, p.APIKey, "[the key]")
-	names := make([]string, 0, len(p.Headers))
-	for name := range p.Headers {
+	return redactSecrets(text, p.APIKey, p.Headers)
+}
+
+// RedactSecrets is OpenAICompat's, for the Anthropic adapter.
+func (p *AnthropicDirect) RedactSecrets(text string) string {
+	return redactSecrets(text, p.APIKey, p.Headers)
+}
+
+func redactSecrets(text, key string, headers map[string]string) string {
+	text = RedactEcho(text, key, "[the key]")
+	names := make([]string, 0, len(headers))
+	for name := range headers {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		text = RedactEcho(text, p.Headers[name], "[the "+name+" value]")
+		text = RedactEcho(text, headers[name], "[the "+name+" value]")
 	}
 	return text
 }

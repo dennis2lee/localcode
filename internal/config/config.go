@@ -464,7 +464,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	if aux.Permissions != nil {
 		c.Permissions = aux.Permissions
 	}
-	if len(aux.AutoUpdate) > 0 {
+	// null is unset, as for every other key. Read as false, it turned
+	// updates off. (Found by review.)
+	if len(aux.AutoUpdate) > 0 && !isJSONNull(aux.AutoUpdate) {
 		v, err := readAutoupdate(aux.AutoUpdate)
 		if err != nil {
 			return err
@@ -477,6 +479,9 @@ func (c *Config) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
+
+// isJSONNull reports whether raw is the JSON null.
+func isJSONNull(raw []byte) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
 
 // readAutoupdate reads opencode's spelling of auto_update.
 //
@@ -1114,7 +1119,7 @@ func (a *AgentConfig) UnmarshalJSON(data []byte) error {
 		}
 	}
 
-	if len(aux.ToolsRaw) > 0 {
+	if len(aux.ToolsRaw) > 0 && !isJSONNull(aux.ToolsRaw) {
 		trimmed := bytes.TrimSpace(aux.ToolsRaw)
 		switch {
 		case len(trimmed) > 0 && trimmed[0] == '[':
@@ -1135,7 +1140,7 @@ func (a *AgentConfig) UnmarshalJSON(data []byte) error {
 	}
 
 	var stepsVal *int
-	if len(aux.StepsRaw) > 0 {
+	if len(aux.StepsRaw) > 0 && !isJSONNull(aux.StepsRaw) {
 		var n int
 		if err := json.Unmarshal(aux.StepsRaw, &n); err != nil {
 			return fmt.Errorf("steps must be an integer: %w", err)
@@ -1143,7 +1148,7 @@ func (a *AgentConfig) UnmarshalJSON(data []byte) error {
 		stepsVal = &n
 	}
 	var maxStepsVal *int
-	if len(aux.MaxSteps) > 0 {
+	if len(aux.MaxSteps) > 0 && !isJSONNull(aux.MaxSteps) {
 		var n int
 		if err := json.Unmarshal(aux.MaxSteps, &n); err != nil {
 			return fmt.Errorf("maxSteps must be an integer: %w", err)
@@ -1289,8 +1294,12 @@ func (c *Config) Validate() error {
 				v.add(at, "network.egress.allow has an empty entry")
 			case strings.Contains(r, "/"), strings.Contains(r, ":"):
 				v.add(at, "network.egress.allow entry %q looks like a URL; it takes host names, as in api.example.com or *.example.com", rule)
-			case strings.Contains(r, "*") && !strings.HasPrefix(r, "*."):
-				v.add(at, "network.egress.allow entry %q: the only wildcard is a leading \"*.\"", rule)
+			case strings.Contains(r, "*") && !strings.HasPrefix(r, "*."),
+				// "*.*.example.com", "*.", "*..example.com": past the
+				// leading "*." a host name, or the entry matches nothing.
+				// (Found by review.)
+				strings.HasPrefix(r, "*.") && (strings.Contains(r[2:], "*") || r[2:] == "" || strings.HasPrefix(r[2:], ".")):
+				v.add(at, "network.egress.allow entry %q: the only wildcard is a leading \"*.\" before a host name", rule)
 			}
 		}
 		if c.Network.Egress.Enforced && len(c.Network.Egress.Allow) == 0 {

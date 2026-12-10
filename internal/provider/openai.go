@@ -149,6 +149,27 @@ type oaStreamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
+// streamErrorText is what an in-stream error says: its message, or the
+// error itself when it is a string or has no message. "" when there is
+// none.
+func streamErrorText(raw json.RawMessage) string {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
+		return obj.Message
+	}
+	return string(raw)
+}
+
 type oaStreamChunk struct {
 	Choices []struct {
 		Delta struct {
@@ -173,7 +194,9 @@ type oaStreamChunk struct {
 			ReasoningContent string `json:"reasoning_content"`
 			Reasoning        string `json:"reasoning"`
 			ToolCalls        []struct {
-				Index    int    `json:"index"`
+				// A pointer, because some servers leave it out. See
+				// callIndex.
+				Index    *int   `json:"index"`
 				ID       string `json:"id"`
 				Function struct {
 					Name      string `json:"name"`
@@ -183,6 +206,10 @@ type oaStreamChunk struct {
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
+
+	// Error is a failure the server reports after the stream began,
+	// which vLLM, LiteLLM and OpenAI itself send as a chunk of its own.
+	Error json.RawMessage `json:"error"`
 
 	// Usage arrives on its own final chunk with empty Choices, only when
 	// the request set stream_options.include_usage.
@@ -444,7 +471,10 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
-		body := errorBody(resp.Body)
+		// Without what it was sent: an endpoint's refusal can quote the
+		// key, and the error is shown and kept in the conversation's log,
+		// which is pasted into chats and issues. (Found by review.)
+		body := p.RedactSecrets(errorBody(resp.Body))
 		return nil, wrapVisionRefusal(fmt.Errorf("openai-compat endpoint returned %d: %s%s",
 			resp.StatusCode, body, p.refusalHint(resp.StatusCode, body)), req.Model)
 	}
@@ -536,6 +566,28 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 			return p.id
 		}
 
+		// callIndex is the call a delta belongs to: its index, or, from a
+		// server that leaves the index out, a new call for an id not seen
+		// on the call before, and that call for a delta without an id.
+		// Every call such a server sent was read as call 0, so two calls
+		// became one, with both names and both arguments run together.
+		// (Found by review.)
+		lastIndex := -1
+		callIndex := func(given *int, id string) int {
+			if given != nil {
+				lastIndex = *given
+				return lastIndex
+			}
+			if lastIndex < 0 || (id != "" && calls[lastIndex] != nil && calls[lastIndex].id != "" && calls[lastIndex].id != id) {
+				next := 0
+				for i := range calls {
+					next = max(next, i+1)
+				}
+				lastIndex = next
+			}
+			return lastIndex
+		}
+
 		// startCall announces a tool call once, with its whole name.
 		//
 		// Deferred until the name can be known to be complete, which in
@@ -604,11 +656,10 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 		}
 
 		for scanner.Scan() {
-			line := scanner.Text()
-			if !strings.HasPrefix(line, "data: ") {
+			data, ok := sseData(scanner.Text())
+			if !ok {
 				continue
 			}
-			data := strings.TrimPrefix(line, "data: ")
 			if data == "[DONE]" {
 				break
 			}
@@ -616,6 +667,14 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 			var chunk oaStreamChunk
 			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
 				continue // ignore malformed keep-alive/comment lines
+			}
+			// Read as the failure it is. Skipped as a chunk with no
+			// choices, the stream then ended with nothing said and no
+			// error, so the turn ended empty and nothing was retried or
+			// reported. (Found by review.)
+			if msg := streamErrorText(chunk.Error); msg != "" {
+				emitErr(fmt.Errorf("openai-compat stream error: %s", p.RedactSecrets(msg)))
+				return
 			}
 			// Usage first, and outside the no-choices branch: the OpenAI
 			// API sends it on a final chunk of its own, but vLLM and
@@ -685,10 +744,11 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 			}
 
 			for _, tc := range choice.Delta.ToolCalls {
-				p, ok := calls[tc.Index]
+				index := callIndex(tc.Index, tc.ID)
+				p, ok := calls[index]
 				if !ok {
 					p = &pending{}
-					calls[tc.Index] = p
+					calls[index] = p
 				}
 				if tc.ID != "" {
 					p.id = tc.ID
@@ -697,12 +757,12 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 					p.name.WriteString(tc.Function.Name)
 				}
 				if tc.Function.Arguments != "" {
-					if !startCall(tc.Index, p) {
+					if !startCall(index, p) {
 						return
 					}
 					p.args.WriteString(tc.Function.Arguments)
 					select {
-					case out <- StreamEvent{Type: EventToolUseInputDelta, ToolUseID: callID(tc.Index, p), InputDelta: tc.Function.Arguments}:
+					case out <- StreamEvent{Type: EventToolUseInputDelta, ToolUseID: callID(index, p), InputDelta: tc.Function.Arguments}:
 					case <-ctx.Done():
 						return
 					}

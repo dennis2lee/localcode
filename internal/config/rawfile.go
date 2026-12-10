@@ -1,10 +1,16 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
+
+	"localcode/internal/filelock"
 )
 
 // This file is the package's one "surgical config.json writer" primitive
@@ -22,7 +28,22 @@ import (
 // The write is temp-file + rename so a crash or full disk can never leave a
 // truncated config.json, and the file is created 0o600 because it can hold
 // provider API keys and headers, and MCP auth headers.
+//
+// The read and the write are one step, under a lock in this process and a
+// lock file beside the config that other processes take too. Without
+// them, two settings changed at once each read the file before either
+// wrote it, both answered "saved", and the second write dropped the
+// first change, in one daemon or across two on one home. (Found by
+// review.)
 func updateRawConfig(path string, mutate func(raw map[string]json.RawMessage) error) error {
+	configWriteMu.Lock()
+	defer configWriteMu.Unlock()
+	release, err := lockConfigFile(path)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	raw := map[string]json.RawMessage{}
 	data, err := os.ReadFile(path)
 	switch {
@@ -94,6 +115,32 @@ func updateRawConfig(path string, mutate func(raw map[string]json.RawMessage) er
 // a crash or a full disk can never leave a truncated config.json, and the
 // file is created 0o600 because it can hold provider API keys and
 // headers, and MCP auth headers.
+// configWriteMu serializes this process's config writes. See
+// updateRawConfig.
+var configWriteMu sync.Mutex
+
+// configLockWait is how long a write waits for another process's.
+var configLockWait = 2 * time.Second
+
+// lockConfigFile takes the lock other processes writing path take: a file
+// of its own beside it, which stays, because the write renames a new file
+// over path and a lock on path would be a lock on the old one.
+//
+// Busy past the wait is an error, so nothing is written and the change is
+// reported as not saved. Any other failure to lock (a directory not made
+// yet, a file system without locks) leaves the in-process lock as all
+// there is, rather than refusing every settings change.
+func lockConfigFile(path string) (func(), error) {
+	release, err := filelock.Hold(filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".lock"), 0o600, configLockWait)
+	if errors.Is(err, filelock.ErrBusy) {
+		return nil, fmt.Errorf("could not write %s: another localcode was writing it for over %s", path, configLockWait)
+	}
+	if err != nil {
+		return func() {}, nil
+	}
+	return release, nil
+}
+
 func writeFileAtomic(path string, out []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -130,7 +177,20 @@ func updateRawSection(path, key string, update func(block map[string]json.RawMes
 	return updateRawConfig(path, func(raw map[string]json.RawMessage) error {
 		block := map[string]json.RawMessage{}
 		var order []string
-		if rawBlock, ok := raw[key]; ok {
+		rawBlock, ok := raw[key]
+		var decision string
+		switch {
+		case !ok || bytes.Equal(bytes.TrimSpace(rawBlock), []byte("null")):
+			// null is no block. Decoded, it left block nil, and the
+			// first write into it panicked. (Found by review.)
+		case key == "permission" && json.Unmarshal(rawBlock, &decision) == nil:
+			// "permission": "ask" is {"*": "ask"} (see
+			// Config.UnmarshalJSON), written out as that so a rule can
+			// be added to it. Refused before, so "always" on a file in
+			// that form failed to save. (Found by review.)
+			block["*"] = rawBlock
+			order = []string{"*"}
+		default:
 			if err := json.Unmarshal(rawBlock, &block); err != nil {
 				return fmt.Errorf("parse %s in %s: %w", key, path, err)
 			}

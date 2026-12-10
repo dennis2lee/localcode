@@ -315,8 +315,17 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				decision = "deny"
 			}
 
-			targetTool := switched[0]
-			if other := colliding(targetTool); other != "" {
+			// Every one of them, for the same reason: checking the first
+			// alone let "read" write allow over a permission deny of
+			// view_image. (Found by review.)
+			targetTool, other := switched[0], ""
+			for _, name := range switched {
+				if other = colliding(name); other != "" {
+					targetTool = name
+					break
+				}
+			}
+			if other != "" {
 				// Overlap, not the same spelling. "tools": {"write": false}
 				// becomes edit, which covers write_file as well, so a
 				// permission block naming write_file is talking about the
