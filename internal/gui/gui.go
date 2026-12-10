@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -130,17 +131,8 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 		reload := func() {
 			w.Dispatch(func() { w.Eval("location.reload()") })
 		}
-		handler, err := start(progress, setVersion, reload)
-		if err != nil {
-			startErr = err
-			// Left on screen rather than exiting: a window that appears
-			// and vanishes is indistinguishable from a crash, and the
-			// message is the only copy of the reason this build produces.
-			w.Dispatch(func() { w.Eval(jsCall("lcFailed", err.Error())) })
-			return
-		}
-
-		// The port the window last used, then any free one.
+		// With no address set: the port the window last used, then any
+		// free one.
 		//
 		// Port 0 alone was the whole of this, and it made every launch a
 		// different origin. Browser storage is partitioned by origin
@@ -162,10 +154,26 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 		// measured to bring the settings back at their defaults. The page
 		// now keeps them in a file as well (internal/daemon/windowstate.go),
 		// so this is only what keeps the address the same when it can be.
+		//
+		// Bound before the daemon starts, not after: an address somebody
+		// set is often taken (a localcode --headless already on it), and a
+		// daemon started first would run behind the error screen, beside
+		// the one on the port and over the same ~/.localcode, with any
+		// successor a startup update had spawned for it.
 		lns, origin, lerr := bindWindow(listen)
 		if lerr != nil {
 			startErr = lerr
 			w.Dispatch(func() { w.Eval(jsCall("lcFailed", startErr.Error())) })
+			return
+		}
+		handler, err := start(progress, setVersion, reload)
+		if err != nil {
+			closeListeners(lns)
+			startErr = err
+			// Left on screen rather than exiting: a window that appears
+			// and vanishes is indistinguishable from a crash, and the
+			// message is the only copy of the reason this build produces.
+			w.Dispatch(func() { w.Eval(jsCall("lcFailed", err.Error())) })
 			return
 		}
 		for _, ln := range lns {
@@ -230,6 +238,18 @@ func windowPortFile() string {
 	return filepath.Join(home, ".localcode", "window-port")
 }
 
+// loopbackBesideWildcard says whether this system lets a socket bind
+// 127.0.0.1 on a port a wildcard socket holds. Measured on CI runners
+// (2026-12-10): macOS and Windows yes, Linux no, in one process and
+// across two.
+const loopbackBesideWildcard = runtime.GOOS != "linux"
+
+func closeListeners(lns []net.Listener) {
+	for _, ln := range lns {
+		ln.Close()
+	}
+}
+
 // bindWindow binds where the window serves and says where it loads its
 // page from. Only the loopback port it picked itself is remembered: an
 // address somebody set is in their config already, and writing it down
@@ -252,15 +272,19 @@ func bindWindow(listen string) ([]net.Listener, string, error) {
 //
 // A wildcard address (0.0.0.0, ::, or no host) is bound on 127.0.0.1 as
 // well, the same port, which is where the window loads its page
-// (windowOrigin). A wildcard bind does not keep another program off
-// 127.0.0.1 on the same port, and the more specific bind is the one that
-// gets this computer's connections: measured on macOS, a terminal
-// localcode on its default 127.0.0.1:4096 bound beside a window on
-// 0.0.0.0:4096, and the window would have reloaded into that daemon.
-// Held here, that bind fails, and the terminal attaches or moves to
-// another port as it does for any daemon in its way. Already held by
+// (windowOrigin). On macOS and Windows a wildcard bind does not keep
+// another program off 127.0.0.1 on the same port, and the more specific
+// bind is the one that gets this computer's connections: measured on
+// macOS, a terminal localcode on its default 127.0.0.1:4096 bound beside
+// a window on 0.0.0.0:4096, and the window would have reloaded into that
+// daemon. Held here, that bind fails, and the terminal attaches or moves
+// to another port as it does for any daemon in its way. Already held by
 // another program, the window's page would be that program's, so the
 // window does not start.
+//
+// Linux refuses 127.0.0.1 on a port a wildcard socket holds, to this
+// process as to any other, and refuses the wildcard when 127.0.0.1 is
+// held, so there the wildcard bind is the whole of it.
 func listenWindow(listen string) ([]net.Listener, error) {
 	if listen == "" {
 		ln, err := listenRemembered()
@@ -273,11 +297,12 @@ func listenWindow(listen string) ([]net.Listener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", listen, err)
 	}
-	host, _, _ := net.SplitHostPort(listen)
-	if ip := net.ParseIP(host); host != "" && (ip == nil || !ip.IsUnspecified()) {
+	// The address bound, not the one written: "0:4096", or a name that
+	// resolves to 0.0.0.0, is a wildcard too.
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	if ip := net.ParseIP(host); !loopbackBesideWildcard || ip == nil || !ip.IsUnspecified() {
 		return []net.Listener{ln}, nil
 	}
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	lo, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {
 		ln.Close()
@@ -299,7 +324,13 @@ func windowOrigin(bound string) string {
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "127.0.0.1"
 	}
-	return "http://" + net.JoinHostPort(host, port)
+	// As the page's location.origin says it, which clipboardInit compares
+	// with: no :80, and an IPv6 zone escaped as %25.
+	hostport := net.JoinHostPort(host, port)
+	if port == "80" {
+		hostport = strings.TrimSuffix(hostport, ":80")
+	}
+	return (&url.URL{Scheme: "http", Host: hostport}).String()
 }
 
 // listenRemembered binds the port the window used last, or any free one.

@@ -148,7 +148,7 @@ func handoffFailed(coming, own string, progress, setVersion func(string)) {
 	setVersion(own)
 }
 
-func runGUI(configPath, flagListen string) error {
+func runGUI(configPath string, flagListen *string) error {
 	configPath = enterGUIWorkspace(configPath)
 	home, _ := os.UserHomeDir()
 	listen, listenErr := windowListen(configPath, home, flagListen)

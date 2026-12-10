@@ -39,6 +39,14 @@ func TestDefaultWorkspaceIn(t *testing.T) {
 	if _, err := DefaultWorkspaceIn(write(`{`)); err == nil {
 		t.Error("a broken file read as no setting")
 	}
+	t.Setenv("LC_TEST_WORKSPACE", "/srv/w")
+	if v, err := DefaultWorkspaceIn(write(`{"default_workspace": "{env:LC_TEST_WORKSPACE}"}`)); v != "/srv/w" || err != nil {
+		t.Errorf("{env:}: %q, %v", v, err)
+	}
+	unset := write("{\n  \"default_workspace\": \"{env:LC_TEST_UNSET_WS}\"\n}")
+	if _, err := DefaultWorkspaceIn(unset); err == nil || !strings.HasPrefix(err.Error(), "config "+unset+":2:24: LC_TEST_UNSET_WS is not set") {
+		t.Errorf("an unset variable: %v", err)
+	}
 }
 
 func TestWindowListenIn(t *testing.T) {
@@ -67,7 +75,8 @@ func TestWindowListenIn(t *testing.T) {
 			t.Errorf("%s: %q, %v; want %q", body, v, err, want)
 		}
 	}
-	for _, value := range []string{`"4096"`, `"0.0.0.0"`, `"0.0.0.0:0"`, `"0.0.0.0:65536"`, `"0.0.0.0:http"`, `"0.0.0.0:-1"`, `4096`, `true`} {
+	for _, value := range []string{`"4096"`, `"0.0.0.0"`, `"0.0.0.0:0"`, `"0.0.0.0:65536"`, `"0.0.0.0:http"`, `"0.0.0.0:-1"`,
+		`"127.0.0.1:+4096"`, `"127.0.0.1:04096"`, `" 127.0.0.1:4096"`, `"127.0.0.1\t:4096"`, `"127.0.0.1\u0000:4096"`, `4096`, `true`} {
 		p := write("{\n  \"window_listen\": " + value + "\n}")
 		_, err := WindowListenIn(p)
 		if err == nil || !strings.HasPrefix(err.Error(), "config "+p+":2:20: window_listen is an address and port in a string") {
@@ -76,6 +85,21 @@ func TestWindowListenIn(t *testing.T) {
 	}
 	if _, err := WindowListenIn(write(`{`)); err == nil {
 		t.Error("a broken file read as no setting")
+	}
+
+	// {env:NAME}, as in every other string value of the file.
+	t.Setenv("LC_TEST_WINDOW_LISTEN", "0.0.0.0:4096")
+	for body, want := range map[string]string{
+		`{"window_listen": "{env:LC_TEST_WINDOW_LISTEN}"}`:            "0.0.0.0:4096",
+		`{"window_listen": "0.0.0.0:{env:LC_TEST_UNSET_PORT:-5000}"}`: "0.0.0.0:5000",
+	} {
+		if v, err := WindowListenIn(write(body)); v != want || err != nil {
+			t.Errorf("%s: %q, %v; want %q", body, v, err, want)
+		}
+	}
+	p := write("{\n  \"window_listen\": \"{env:LC_TEST_UNSET_ADDR}\"\n}")
+	if _, err := WindowListenIn(p); err == nil || !strings.HasPrefix(err.Error(), "config "+p+":2:20: LC_TEST_UNSET_ADDR is not set") {
+		t.Errorf("an unset variable: %v", err)
 	}
 }
 

@@ -207,7 +207,7 @@ localcode-gui                               # desktop window (gui build)
 
 * Workspaces are compared as resolved physical paths. A symlink and its target are the same directory, `/tmp` and `/private/tmp` on macOS included.
 * Before attaching, the TUI checks `GET /api/version` and `GET /api/workspace`. A server that is not localcode counts as another program. A localcode server that does not report its workspace counts as a different workspace.
-* The desktop window uses a port of its own and never meets this conflict.
+* The desktop window uses a port of its own and never meets this conflict, unless `window_listen` or `--listen` sets its address. An address that is taken keeps it on an error screen.
 
 </details>
 
@@ -276,7 +276,7 @@ localcode run "/review staged"          # a slash command, skill or custom comma
 
 ### Desktop window (experimental)
 
-The Web UI in a native window, on a private loopback port, with its own daemon.
+The Web UI in a native window, with its own daemon, on a private loopback port unless [`window_listen`](#serving-other-devices-from-the-window) sets another address.
 
 | Platform | How you get it | Engine |
 |---|---|---|
@@ -332,7 +332,7 @@ Set `window_listen` in `~/.localcode/config.json` and open the window again. A b
 |---|---|
 | Address | `host:port`. `0.0.0.0` serves on every network this computer is on. One address, such as a VPN's, serves on that network alone. The window itself loads its page from `127.0.0.1` for `0.0.0.0`, `::` or no host, and from the address otherwise. |
 | Where it is read | `~/.localcode/config.json`, or the file `--config` names. A project's `.localcode/config.json` cannot set it. `--listen` given with `--gui` wins over it. |
-| Not offered beyond loopback | The install button, the folder picker, the folder icon that opens the workspace in Finder or Explorer, apps on this computer, and remote desktops, in the window as in the browser. Startup updates still run, and the daemon a startup update starts behind the window keeps the same rules. Type the workspace path in the workspace dialog. |
+| Not offered beyond loopback | The install button and `/update`, the folder picker, the folder icon that opens the workspace in Finder or Explorer, apps on this computer, and remote desktops, in the window as in the browser. Startup updates still run, and the daemon a startup update starts behind the window keeps the same rules. Type the workspace path in the workspace dialog. |
 | Address taken | The window stays on an error screen naming the address. It does not move to another port, where the other devices would not find it. A `localcode --headless` already on the port is the usual cause. |
 | `127.0.0.1` on the same port | For `0.0.0.0`, `::` or no host, the window holds `127.0.0.1` on that port as well, where it loads its page. A program already there stops the window. A terminal `localcode` started later on that address finds the window's daemon there and attaches to it, or starts on another port, as with any daemon in its way. |
 | Firewall | If the macOS firewall is on, allow LocalCode to accept incoming connections. |
@@ -358,7 +358,7 @@ The desktop window can serve other devices too: see [Serving other devices from 
 | Protection | Rule |
 |---|---|
 | Requests from web pages | Refused with `403` and the reason: a page from another site or port, and a page on a name pointed at this machine. |
-| Names it answers to | An address, `localhost`, a name under `.localhost`, this machine's own name (with or without `.local`), and the host in `--listen`. Start with `--listen <name>:<port>` to be reached by another name. |
+| Names it answers to | An address, `localhost`, a name under `.localhost`, this machine's own name (with or without `.local`), and the host in `--listen` or `window_listen`. Start with `--listen <name>:<port>` to be reached by another name. |
 | Routes | Every route, its inputs, answers and errors, and the event stream: [docs/API.md](API.md#read-this-first-no-auth-no-stability). |
 
 ## Part 2. Configuration

@@ -19,7 +19,10 @@ func TestWindowOriginIsAnAddressTheSocketAnswers(t *testing.T) {
 		"[::]:4096":          "http://127.0.0.1:4096",
 		":4096":              "http://127.0.0.1:4096",
 		"192.168.1.20:4096":  "http://192.168.1.20:4096",
-		"[fe80::1%en0]:4096": "http://[fe80::1%en0]:4096",
+		"[fe80::1%en0]:4096": "http://[fe80::1%25en0]:4096",
+		"127.0.0.1:80":       "http://127.0.0.1",
+		"0.0.0.0:80":         "http://127.0.0.1",
+		"[2001:db8::7]:80":   "http://[2001:db8::7]",
 		"[2001:db8::7]:4096": "http://[2001:db8::7]:4096",
 	} {
 		if got := windowOrigin(bound); got != want {
@@ -42,7 +45,7 @@ func TestBindWindowKeepsTheAddressItWasGiven(t *testing.T) {
 	}
 	defer held.Close()
 	if lns, _, err := bindWindow(held.Addr().String()); err == nil {
-		closeAll(lns)
+		closeListeners(lns)
 		t.Fatalf("bound %s although it is taken", held.Addr())
 	} else if !strings.Contains(err.Error(), held.Addr().String()) {
 		t.Errorf("the error does not name the address: %v", err)
@@ -53,7 +56,7 @@ func TestBindWindowKeepsTheAddressItWasGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, port, _ := net.SplitHostPort(lns[0].Addr().String())
-	closeAll(lns)
+	closeListeners(lns)
 	if origin != "http://127.0.0.1:"+port {
 		t.Errorf("origin %q for a wildcard bind on port %s", origin, port)
 	}
@@ -65,7 +68,7 @@ func TestBindWindowKeepsTheAddressItWasGiven(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	closeAll(lns)
+	closeListeners(lns)
 	data, err := os.ReadFile(portFile)
 	if err != nil {
 		t.Fatalf("the window's own port was not remembered: %v", err)
@@ -79,19 +82,22 @@ func TestBindWindowKeepsTheAddressItWasGiven(t *testing.T) {
 // loads its page, so no other program can take this computer's
 // connections to it. One that already has that address stops the window.
 func TestAWildcardWindowHoldsItsLoopbackAddress(t *testing.T) {
-	lns, origin, err := bindWindow("0.0.0.0:0")
-	if err != nil {
-		t.Fatal(err)
+	var port string
+	for _, listen := range []string{"0.0.0.0:0", "0:0", ":0", "[::]:0"} {
+		lns, origin, err := bindWindow(listen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, port, _ = net.SplitHostPort(lns[0].Addr().String())
+		if origin != "http://127.0.0.1:"+port {
+			t.Errorf("%s: origin %q", listen, origin)
+		}
+		if other, err := net.Listen("tcp", "127.0.0.1:"+port); err == nil {
+			other.Close()
+			t.Errorf("%s: another program could bind 127.0.0.1:%s beside the window", listen, port)
+		}
+		closeListeners(lns)
 	}
-	_, port, _ := net.SplitHostPort(lns[0].Addr().String())
-	if origin != "http://127.0.0.1:"+port {
-		t.Errorf("origin %q", origin)
-	}
-	if other, err := net.Listen("tcp", "127.0.0.1:"+port); err == nil {
-		other.Close()
-		t.Errorf("another program could bind 127.0.0.1:%s beside the window", port)
-	}
-	closeAll(lns)
 
 	held, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -100,25 +106,19 @@ func TestAWildcardWindowHoldsItsLoopbackAddress(t *testing.T) {
 	defer held.Close()
 	_, port, _ = net.SplitHostPort(held.Addr().String())
 	if lns, _, err := bindWindow("0.0.0.0:" + port); err == nil {
-		closeAll(lns)
+		closeListeners(lns)
 		t.Fatalf("the window started with 127.0.0.1:%s held by another program", port)
 	} else if !strings.Contains(err.Error(), "0.0.0.0:"+port) {
 		t.Errorf("the error does not name the address: %v", err)
 	}
 
 	// An address of one interface is that address alone.
-	lns, origin, err = bindWindow("127.0.0.1:0")
+	lns, origin, err := bindWindow("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeAll(lns)
+	defer closeListeners(lns)
 	if len(lns) != 1 || !strings.HasPrefix(origin, "http://127.0.0.1:") {
 		t.Errorf("%d listeners, origin %q", len(lns), origin)
-	}
-}
-
-func closeAll(lns []net.Listener) {
-	for _, ln := range lns {
-		ln.Close()
 	}
 }

@@ -45,13 +45,13 @@ func takeTakeoverListenEnv() string {
 }
 
 // windowListen is where the desktop window serves: flagListen when --listen
-// was given, else window_listen from the person's own config file
+// was given, "" included, else window_listen from the person's own config file
 // (configPath, or ~/.localcode/config.json), else "" for a loopback port
 // of the window's own. Never from a project's config, which is read in a
 // directory somebody else's repository may have chosen.
-func windowListen(configPath, home, flagListen string) (string, error) {
-	if flagListen != "" {
-		return flagListen, nil
+func windowListen(configPath, home string, flagListen *string) (string, error) {
+	if flagListen != nil {
+		return *flagListen, nil
 	}
 	file := configPath
 	if file == "" {
@@ -94,6 +94,12 @@ func windowRules(d *daemon.Daemon, listen string) {
 	}
 }
 
+// servesBeyond reports whether this process serves beyond loopback as a
+// window or as a daemon started behind one.
+func servesBeyond() bool {
+	return windowExposed || windowServesBeyond(takeoverListen)
+}
+
 // listenSuccessorEnv is the environment entry a daemon started in this
 // one's place gets: the window's address, or the one this process was
 // given in turn.
@@ -110,9 +116,11 @@ func listenSuccessorEnv() []string {
 
 // successorListen is the address a daemon started by a handoff applies its
 // rules to: the window's, when it was started behind one that has an
-// address, else the listener it was handed.
+// address, else the listener it was handed. A handed listener that already
+// serves beyond loopback is what the daemon serves on whatever the
+// environment says, so the environment can only narrow the rules.
 func successorListen(handed string) string {
-	if takeoverListen != "" {
+	if takeoverListen != "" && loopbackOnly(handed) {
 		return takeoverListen
 	}
 	return handed

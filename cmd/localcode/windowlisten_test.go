@@ -34,24 +34,27 @@ func TestWindowListenReadsOnlyThePersonsOwnConfig(t *testing.T) {
 	write(filepath.Join(project, ".localcode", "config.json"), `{"window_listen": "0.0.0.0:4096"}`)
 	t.Chdir(project)
 
-	if got, err := windowListen("", home, ""); got != "" || err != nil {
+	if got, err := windowListen("", home, nil); got != "" || err != nil {
 		t.Errorf("with only the project's config: %q, %v", got, err)
 	}
 	own := filepath.Join(home, ".localcode", "config.json")
 	write(own, `{"window_listen": "0.0.0.0:5000"}`)
-	if got, err := windowListen("", home, ""); got != "0.0.0.0:5000" || err != nil {
+	if got, err := windowListen("", home, nil); got != "0.0.0.0:5000" || err != nil {
 		t.Errorf("from the person's own config: %q, %v", got, err)
 	}
 	named := filepath.Join(home, "named.json")
 	write(named, `{"window_listen": "127.0.0.1:6000"}`)
-	if got, err := windowListen(named, home, ""); got != "127.0.0.1:6000" || err != nil {
+	if got, err := windowListen(named, home, nil); got != "127.0.0.1:6000" || err != nil {
 		t.Errorf("from the --config file: %q, %v", got, err)
 	}
-	if got, err := windowListen(named, home, "0.0.0.0:7000"); got != "0.0.0.0:7000" || err != nil {
+	if got, err := windowListen(named, home, new("")); got != "" || err != nil {
+		t.Errorf(`--listen "" gave %q, %v; want the window's own port`, got, err)
+	}
+	if got, err := windowListen(named, home, new("0.0.0.0:7000")); got != "0.0.0.0:7000" || err != nil {
 		t.Errorf("--listen did not win: %q, %v", got, err)
 	}
 	write(own, `{"window_listen": "4096"}`)
-	if _, err := windowListen("", home, ""); err == nil || !strings.Contains(err.Error(), "window_listen") {
+	if _, err := windowListen("", home, nil); err == nil || !strings.Contains(err.Error(), "window_listen") {
 		t.Errorf("a bad value: %v", err)
 	}
 }
@@ -215,13 +218,21 @@ func TestTheSuccessorAppliesTheWindowsAddress(t *testing.T) {
 	if env := listenSuccessorEnv(); len(env) != 1 || env[0] != envTakeoverListen+"=0.0.0.0:4096" {
 		t.Errorf("passed on as %v", env)
 	}
+
+	// A loopback address in the environment does not loosen the rules of a
+	// daemon handed a listener that serves beyond loopback.
+	takeoverListen = "127.0.0.1:9"
+	if got := successorListen("0.0.0.0:4096"); got != "0.0.0.0:4096" {
+		t.Errorf("a daemon handed 0.0.0.0:4096 applies its rules to %q", got)
+	}
 }
 
 // Remote desktops are the person's own connections, and a window that
 // serves other devices does not give them to the daemon or its successor.
 func TestAnExposedWindowHasNoRemoteDesktops(t *testing.T) {
-	saveExposed, saveEnv := windowExposed, rdpHostEnv
-	t.Cleanup(func() { windowExposed, rdpHostEnv = saveExposed, saveEnv })
+	saveExposed, saveEnv, saveTakeover := windowExposed, rdpHostEnv, takeoverListen
+	t.Cleanup(func() { windowExposed, rdpHostEnv, takeoverListen = saveExposed, saveEnv, saveTakeover })
+	takeoverListen = ""
 	rdpHostEnv = "127.0.0.1:1234 " + strings.Repeat("a", 64)
 	windowExposed = false
 	if h := rdpHost(); h == nil {
@@ -237,5 +248,18 @@ func TestAnExposedWindowHasNoRemoteDesktops(t *testing.T) {
 	windowExposed = false
 	if env := rdpSuccessorEnv(); env == nil {
 		t.Error("a window on loopback stopped passing its remote desktops on")
+	}
+
+	// Nor does a daemon started behind one, whatever it was given.
+	takeoverListen = "0.0.0.0:4096"
+	if h := rdpHost(); h != nil {
+		t.Errorf("behind an exposed window, rdpHost = %v", h)
+	}
+	if env := rdpSuccessorEnv(); env != nil {
+		t.Errorf("behind an exposed window, rdpSuccessorEnv = %v", env)
+	}
+	takeoverListen = "127.0.0.1:4096"
+	if h := rdpHost(); h == nil {
+		t.Error("behind a window on loopback, rdpHost = nil")
 	}
 }

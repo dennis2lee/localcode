@@ -30,7 +30,7 @@ func takeRDPHostEnv() string {
 // and not behind one that serves other devices, whose browsers would
 // drive the person's remote desktops through a conversation.
 func rdpHost() rdp.Host {
-	if windowExposed {
+	if servesBeyond() {
 		return nil
 	}
 	if h := gui.RDPHost(); h != nil {
@@ -45,7 +45,7 @@ func rdpHost() rdp.Host {
 // rdpSuccessorEnv is the environment entry a daemon started in this one's
 // place gets, so it can reach the same window's connections.
 func rdpSuccessorEnv() []string {
-	if windowExposed {
+	if servesBeyond() {
 		return nil
 	}
 	v := gui.RDPHostEnv()

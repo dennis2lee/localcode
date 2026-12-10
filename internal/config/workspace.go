@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // DefaultWorkspaceIn reads default_workspace from one config file, the
@@ -43,16 +44,16 @@ func DefaultWorkspaceIn(path string) (string, error) {
 	if err := json.Unmarshal(*doc.DefaultWorkspace, &dir); err != nil {
 		return "", valueError(path, data, clean, "default_workspace", "default_workspace is a path in a string")
 	}
-	return dir, nil
+	return expandIn(path, data, clean, "default_workspace", dir)
 }
 
 // WindowListenIn reads window_listen from one config file, the person's
 // own or the one --config names, the way DefaultWorkspaceIn reads
 // default_workspace: only that key, so the rest of the file is the
 // loader's to report on. A missing file or key, or an empty value, is "".
-// A value that is not host:port with a port from 1 to 65535 is refused
-// at its place in the file: a window that cannot say where it serves has
-// nowhere to serve.
+// A value that is not host:port with a port from 1 to 65535, written as a
+// plain number, is refused at its place in the file: a window that cannot
+// say where it serves has nowhere to serve.
 func WindowListenIn(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -79,15 +80,28 @@ func WindowListenIn(path string) (string, error) {
 	if err := json.Unmarshal(*doc.WindowListen, &addr); err != nil {
 		return "", valueError(path, data, clean, "window_listen", msg)
 	}
-	if addr == "" {
-		return "", nil
+	addr, err = expandIn(path, data, clean, "window_listen", addr)
+	if err != nil || addr == "" {
+		return "", err
 	}
-	_, port, err := net.SplitHostPort(addr)
+	host, port, err := net.SplitHostPort(addr)
 	n, perr := strconv.Atoi(port)
-	if err != nil || perr != nil || n < 1 || n > 65535 {
+	if err != nil || perr != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port ||
+		strings.ContainsFunc(host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return "", valueError(path, data, clean, "window_listen", fmt.Sprintf("%s, not %q", msg, addr))
 	}
 	return addr, nil
+}
+
+// expandIn is value with its {env:NAME} placeholders substituted, as Load
+// substitutes them in every string value, or the reason it cannot be,
+// placed at key's value in the file.
+func expandIn(path string, data, clean []byte, key, value string) (string, error) {
+	out, err := expandString(value, key, osLookup)
+	if err != nil {
+		return "", valueError(path, data, clean, key, err.Error())
+	}
+	return out, nil
 }
 
 // valueError is msg placed at key's value in the file, or said of the

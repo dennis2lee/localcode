@@ -145,9 +145,9 @@ func run() error {
 		// --listen only when it was given: its default is the terminal's
 		// 127.0.0.1:4096, and the window keeps a port of its own unless
 		// told otherwise, here or by window_listen.
-		flagListen := ""
+		var flagListen *string
 		if listenExplicit {
-			flagListen = *listen
+			flagListen = listen
 		}
 		return runGUI(*configPath, flagListen)
 	}
