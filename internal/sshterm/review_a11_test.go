@@ -232,3 +232,29 @@ func TestThePersonsOpenAndReconnectLeaveTheModelsDefault(t *testing.T) {
 		t.Errorf("after the person reconnected %s, the task's default is %s, want %s", first.ID, got.ID, second.ID)
 	}
 }
+
+// Final review of the fixes: when the terminal the model used last is
+// removed, the default is the newest the model opened, not a newer one
+// the person opened.
+func TestTheModelsDefaultAfterItsLastIsRemovedIsItsOwn(t *testing.T) {
+	s := startServer(t)
+	m := testManager(t, testHome(t, s, true))
+	first := connected(t, m, s)
+	second := connected(t, m, s)
+	person, err := m.Open("c1", spec(s), ByPerson)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Default("c1"); got != second {
+		t.Fatalf("default before the remove is %v, want %s", got, second.ID)
+	}
+	m.Remove("c1", second.ID, "closed by the model")
+	if got := m.Default("c1"); got != first {
+		t.Fatalf("after the model closed %s its default is %v, want its own %s, not the person's %s", second.ID, got, first.ID, person.ID)
+	}
+	// With none of the model's own left, the newest.
+	m.Remove("c1", first.ID, "closed by the model")
+	if got := m.Default("c1"); got != person {
+		t.Fatalf("with none of the model's own, the default is %v, want %s", got, person.ID)
+	}
+}

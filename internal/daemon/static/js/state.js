@@ -26,10 +26,12 @@ export const app = {
   // per conversation, a switch during the handover cleared it, and the page
   // went on running the replaced daemon's interface. Found by review.
   daemonReplaced: false,
-  // How many deletes this page has under way: while one is, the page
-  // moves off a deleted conversation itself, and session.deleted leaves
-  // it alone. See the session.deleted handler.
-  deletingHere: 0,
+  // The conversations this page is deleting, '*' for delete all: the page
+  // moves off one of those itself, and session.deleted leaves it alone.
+  // Ids rather than a count, because a delete of another conversation
+  // under way left the page on its own conversation deleted elsewhere.
+  // See the session.deleted handler.
+  deletingHere: new Set(),
   agents: [],           // [{name, description, model}]
   customCommands: [],   // [{name, description}]
   skills: [],            // [{name, description}], for completing "/<skill name>"

@@ -112,7 +112,7 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * An image alone does not answer the model's question in the Web UI. It sent an empty answer and dropped the image
 * Find in the Web UI marks a match after `İ` where it is. Each later match was one letter off
 * The prompt of a `/rewind` comes back to the box only in the client that ran it. Opening the conversation later put an old rewind's prompt in the box, for the next Enter to send
-* The TUI shows escape sequences in tool lines, command output, reasoning, the model's questions, the busy line and errors as their escapes, as a permission prompt does. Concealed text and links under other words reached the terminal
+* The TUI shows escape sequences and bidirectional marks in tool lines, command output, reasoning, the model's questions, the busy line and errors as their escapes. An emoji's joiners and variation selectors stay. Concealed text and links under other words reached the terminal
 * The TUI drops a lone carriage return in a reply. The text after it was drawn over the text before it
 * A TUI error shows ahead of the background tasks' line, and goes at the next Enter. A failed send said nothing while a task ran, and an old error came back after later turns
 * A TUI answer to the model's question that could not be sent puts the question back, with a typed answer in the box. Both were lost, and the turn waited until **Esc**
@@ -133,6 +133,18 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * A host name `known_hosts` reads as a pattern or a list (`*`, `?`, `!`, `,`) is not recorded there. A key accepted for it covered other hosts
 * `ssh` `connect` with a bare IPv6 address and a `port` goes to that port. The port was read as part of the address
 * A turn in a task's session that the task manager did not start is not offered `ssh`. Nothing ended the terminals it opened
+* A review's verdict and a stage's answer are read from the call that ran when a server reuses tool call ids (`call_0` in every reply). A Verdict cut off by the output limit approved the work after an earlier `read_file` under the same id, and a stage stayed unanswered after a refused Answer
+* Resuming after an update that did not start leaves a scheduled run still going alone. It was recorded failed, counted, and finished again when it ended
+* An orchestration unit that runs out of its time is recorded failed. It was recorded cancelled
+* `/mcps off a` hides server `a`'s own tools when another server is named `a__b`. A tool of `a` whose name starts `b__` stayed on
+* An SSE MCP server reconnected by a tool call stays connected after the call. It was dialled again on every call
+* With the terminal the model used last removed, its default is the newest terminal it opened, not a newer one you opened
+* A failed answer to the model's question in the TUI does not bring back a question already settled
+* The TUI draws an emoji's joiners and variation selectors as part of the emoji in reasoning, tool lines and sent lines, and escapes a pasted picker filter
+* "Load the whole conversation" in the Web UI gives prompt recall the earlier prompts
+* A conversation on screen deleted in another window while this page deletes another one moves the page on
+* The Web UI puts the undone prompt back only after a `/rewind` the daemon read as one
+* A `"*"` rule matches `apps_input`, `rdp_connect`, `rdp_input` and `powershell` subjects in any case, as their own keys do
 
 ## v0.201.0
 

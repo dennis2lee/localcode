@@ -560,9 +560,14 @@ func (m *Model) applyEvent(ev events.Event) {
 	case events.TypeInputResolved:
 		// Same replay problem the permission modal has: both halves are
 		// in the log, and resume replays it from the start.
-		if id, _ := ev.Data["id"].(string); m.asking != nil && m.asking.id == id {
+		id, _ := ev.Data["id"].(string)
+		if m.asking != nil && m.asking.id == id {
 			m.asking = nil
 		}
+		if m.resolvedAsks == nil {
+			m.resolvedAsks = map[string]bool{}
+		}
+		m.resolvedAsks[id] = true
 	case events.TypePlanUpdated:
 		// The whole list, every time. A plan is read to see what is left,
 		// and a diff of it ("step 3 is now done") answers a different

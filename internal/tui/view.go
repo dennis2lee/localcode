@@ -6,8 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-
-	"localcode/internal/events"
 )
 
 // turnLabel is what the separator above a user turn says. One word, and
@@ -102,7 +100,7 @@ func renderTranscript(entries []transcriptEntry, width int) string {
 			// character a terminal would act on as its escape, as a
 			// permission prompt is. Concealed text and a link under other
 			// words reached the terminal from here. Found by review.
-			parts = append(parts, toolStyle.Render(events.VisibleText(text)))
+			parts = append(parts, toolStyle.Render(screenText(text)))
 		case entryThinking:
 			parts = append(parts, renderThinking(e, width))
 		default: // entryModel: markdown, rendered here at display time
@@ -283,7 +281,7 @@ func (m Model) statusBand() []string {
 	switch {
 	case m.asking != nil:
 		// The model's own words, escaped as a permission prompt's are.
-		ask := events.VisibleText(m.asking.prompt(strings.TrimSpace(m.input.Value()) != ""))
+		ask := screenText(m.asking.prompt(strings.TrimSpace(m.input.Value()) != ""))
 		// One line of it while a permission question is on screen: the turn
 		// is waiting on the permission first, and the model's question is
 		// answered after it, in full.
@@ -299,9 +297,9 @@ func (m Model) statusBand() []string {
 	case m.busy() && (m.waiting || m.errMsg == ""):
 		// A tool's name and a task's progress are a model's or a server's
 		// text.
-		second = statusStyle.Render(events.VisibleText(m.busyLine()))
+		second = statusStyle.Render(screenText(m.busyLine()))
 	case m.errMsg != "":
-		msg := events.VisibleText(m.errMsg)
+		msg := screenText(m.errMsg)
 		// One line of it while a question is on screen: an error of many
 		// lines would otherwise take the rows the question's keys need.
 		if m.pending != nil {

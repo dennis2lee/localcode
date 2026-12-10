@@ -1090,6 +1090,17 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 			if e == nil {
 				continue
 			}
+			// A run going in this process is its own to finish: Rearm
+			// after an update that did not start (Disarm stops timers, not
+			// runs) read its "running" as a crash, failed it, and counted
+			// it twice.
+			s.mu.Lock()
+			cur := s.entries[key(sessionID, id)]
+			going := cur != nil && cur.Status == ScheduleRunning
+			s.mu.Unlock()
+			if going {
+				continue
+			}
 			// A turn that was running when the process ended did not
 			// finish, and nothing will finish it.
 			crashed := e.Status == ScheduleRunning

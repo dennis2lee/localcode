@@ -33,6 +33,9 @@ type IntegrationState struct {
 	// Detail is the last error, when there is one. It is the half of
 	// "disconnected" somebody can act on.
 	Detail string
+	// Tools is the registry names of an MCP server's tools, as its
+	// listing registered them; nil when that is not known.
+	Tools []string
 }
 
 // routeStatus answers "/status".

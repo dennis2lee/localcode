@@ -1201,11 +1201,11 @@ export async function renameSessionPrompt(s) {
 export async function deleteSessionConfirm(s) {
   const ok = await askConfirm('Delete session', `Delete session "${s.title || s.id}"? This cannot be undone.`, { okLabel: 'Delete', danger: true });
   if (!ok) return;
-  app.deletingHere++;
+  app.deletingHere.add(s.id);
   try {
     await deleteSessionNow(s);
   } finally {
-    app.deletingHere--;
+    app.deletingHere.delete(s.id);
   }
 }
 
@@ -1348,7 +1348,7 @@ export async function deleteAllSessions() {
   // ten conversations away and then cleared the list is entitled to know
   // that before the click, not after it.
   if (!await askConfirm('Delete ALL sessions', 'Delete ALL sessions, including archived ones? This cannot be undone.', { okLabel: 'Delete', danger: true })) return;
-  app.deletingHere++;
+  app.deletingHere.add('*');
   try {
     try {
       await apiClient.deleteAllSessions();
@@ -1361,7 +1361,7 @@ export async function deleteAllSessions() {
     await loadArchived();
     await createNewSession();
   } finally {
-    app.deletingHere--;
+    app.deletingHere.delete('*');
   }
 }
 

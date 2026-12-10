@@ -389,7 +389,7 @@ func (m *Manager) Default(conv string) *Terminal { return m.DefaultFor(conv, "")
 
 // DefaultFor is Default for one owner (see Terminal.Owner): the terminal
 // it used or opened last while that is listed, else the newest of its
-// own.
+// own the model opened, else the newest of its own.
 func (m *Manager) DefaultFor(conv, owner string) *Terminal {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -402,6 +402,14 @@ func (m *Manager) DefaultFor(conv, owner string) *Terminal {
 			if t == last {
 				return t
 			}
+		}
+	}
+	// The newest the model opened, before one the person opened: the
+	// model's last one removed or evicted, its next command with no
+	// terminal named went to the person's. (Found by review.)
+	for i := len(c.terms) - 1; i >= 0; i-- {
+		if c.terms[i].Owner == owner && c.terms[i].Opener == ByModel {
+			return c.terms[i]
 		}
 	}
 	for i := len(c.terms) - 1; i >= 0; i-- {

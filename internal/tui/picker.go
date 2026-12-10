@@ -280,7 +280,8 @@ func (m Model) pickerView(width, height int) string {
 	lines := make([]string, 0, height)
 	title := p.title
 	if p.filter != "" {
-		title += "  /" + p.filter
+		// A paste reaches the filter as it is. (Found by review.)
+		title += "  /" + screenText(p.filter)
 	}
 	lines = append(lines, modalStyle.Render(title))
 	hint := "↑/↓ to choose, Enter to select, type to filter, Esc to cancel"
@@ -306,7 +307,7 @@ func (m Model) pickerView(width, height int) string {
 		lines = append(lines, "")
 	}
 	if len(p.items) == 0 {
-		lines = append(lines, statusStyle.Render("  nothing matches "+p.filter))
+		lines = append(lines, statusStyle.Render("  nothing matches "+screenText(p.filter)))
 		for len(lines) < height {
 			lines = append(lines, "")
 		}

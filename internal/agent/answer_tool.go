@@ -208,11 +208,13 @@ func (l *Loop) readAnswer(childID string, stage Stage) map[string]any {
 		if ev.Type == events.TypeToolStart {
 			// Matched as runTools matches it, so a decorated name that
 			// ran as Answer still counts.
+			// Set for every start: a server that sends no ids has its
+			// calls named call_0, call_1, ... in every reply, so a later
+			// call of another tool reuses an Answer's id.
 			name, _ := ev.Data["name"].(string)
-			if match, _, _ := tools.Nearest([]string{answerToolName}, name); match == answerToolName {
-				id, _ := ev.Data["tool_use_id"].(string)
-				answers[id] = true
-			}
+			match, _, _ := tools.Nearest([]string{answerToolName}, name)
+			id, _ := ev.Data["tool_use_id"].(string)
+			answers[id] = match == answerToolName
 			continue
 		}
 		if ev.Type != events.TypeToolEnd {

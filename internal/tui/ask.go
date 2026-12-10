@@ -29,13 +29,14 @@ type pendingAsk struct {
 // typed answer goes back in an empty box. The question and the answer
 // were both gone, and the turn waited until Esc. Not when the daemon says
 // nobody is waiting, nor once the conversation was left or another
-// question took the place. Found by review.
+// question took the place, nor once its resolution arrived (the request
+// failed after the daemon took the answer). Found by review.
 func (m Model) handleQuestionAnswered(msg questionAnsweredMsg) (tea.Model, tea.Cmd) {
 	if msg.err == nil {
 		return m, nil
 	}
 	m.errMsg = msg.err.Error()
-	if msg.session != m.sessionID || client.IsNotPending(msg.err) || m.asking != nil {
+	if msg.session != m.sessionID || client.IsNotPending(msg.err) || m.asking != nil || m.resolvedAsks[msg.ask.id] {
 		return m, nil
 	}
 	ask := msg.ask

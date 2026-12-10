@@ -25,11 +25,20 @@ import (
 
 // mcpToolsOf names the registered tools belonging to one server.
 //
-// By the name's prefix, minus the names a longer server name claims: a
-// server named "a" is not "a__b", whose tools also start "mcp__a__".
+// From the server's listing when its state carries one. Otherwise by the
+// name's prefix, minus the names a longer server name claims: a server
+// named "a" is not "a__b", whose tools also start "mcp__a__".
 func (l *Loop) mcpToolsOf(server string) []string {
 	if l.Tools == nil {
 		return nil
+	}
+	for _, s := range l.mcpStates() {
+		if s.Name == server && s.Tools != nil {
+			// The names its listing registered: "mcp__a__b__z" is server
+			// a's tool "b__z" or server a__b's "z", and only the listing
+			// says which. (Found by review.)
+			return slices.Clone(s.Tools)
+		}
 	}
 	prefix := mcpToolPrefix + server + "__"
 	var longer []string

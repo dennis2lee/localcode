@@ -1196,6 +1196,8 @@ A pattern is a glob: `*` matches any run of characters, `/` included, and `?` ex
 | `apps_input` | `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`. Matched in any case, so `TextEdit *` and `WINWORD.EXE *` cover those programs. A deny also refuses connecting and reading that program's windows, and `list` gives no title for them. |
 | Every other tool, and MCP tools | No subject. Use a flat decision, or a `*` pattern. |
 
+A rule under the `"*"` key matches a tool's subject as that tool's own key does: in any case for the four tools above that say so.
+
 <details>
 <summary>Details: decisions, rule-only keys, older rules</summary>
 
@@ -2996,7 +2998,7 @@ The TUI draws replies as markdown: CommonMark with GitHub's tables, strikethroug
 * Prose wraps to the window. A word wider than the window gets its own line and is not cut.
 * An indented line straight after prose continues the paragraph, as in CommonMark. Code keeps its lines in a fence, or after a blank line.
 * A control character in a reply is dropped, so the terminal never obeys an escape sequence a model wrote. A carriage return is dropped too, after `\r\n` becomes a line end.
-* Tool lines, command output, reasoning, the model's questions, the busy line and errors show such characters as their escapes (`\x1b`, `\r`), as a permission prompt does.
+* Tool lines, command output, reasoning, the model's questions, the busy line and errors show such characters as their escapes (`\x1b`, `\r`), and the bidirectional marks too (`\u202e`). An emoji's joiners and variation selectors stay, so it is drawn as one. A permission prompt escapes those as well.
 * An error under the prompt box shows ahead of the background tasks' line, and goes at your next **Enter**.
 
 ### Sampling: `temperature`, `top_p`, `top_k`
@@ -5583,7 +5585,7 @@ Anything else typed while a command runs keeps the line yours until your Enter o
 | `list` | | The conversation's terminals and their state |
 | `close` | `terminal` | Ends a connection the model opened |
 
-`terminal` defaults to the one the model used or opened last. A terminal you open or reconnect in the panel does not change that. With none of the model's own listed, it is the newest.
+`terminal` defaults to the one the model used or opened last. A terminal you open or reconnect in the panel does not change that. When that one is gone, it is the newest the model opened, and with none of those, the newest.
 
 #### Limits
 

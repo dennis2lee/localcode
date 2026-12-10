@@ -316,14 +316,7 @@ func New(loop *agent.Loop, broker *agent.PermissionBroker, tasks *agent.TaskMana
 		if m == nil {
 			return nil
 		}
-		states := m.States()
-		out := make([]agent.IntegrationState, 0, len(states))
-		for _, s := range states {
-			out = append(out, agent.IntegrationState{
-				Name: s.Name, Status: string(s.Status), Detail: s.Detail,
-			})
-		}
-		return out
+		return integrationStates(m.States())
 	}
 	if mcpManager != nil {
 		d.watchMCP(mcpManager)
@@ -736,4 +729,17 @@ func logAppend(sessionID string, typ events.Type, err error) {
 	if err != nil {
 		log.Printf("session %s: could not record %s: %v", sessionID, typ, err)
 	}
+}
+
+// integrationStates is the manager's server states as the loop reads them,
+// each with the tool names its listing registered: "/mcps off" hides
+// those and no others.
+func integrationStates(states []mcp.ServerState) []agent.IntegrationState {
+	out := make([]agent.IntegrationState, 0, len(states))
+	for _, s := range states {
+		out = append(out, agent.IntegrationState{
+			Name: s.Name, Status: string(s.Status), Detail: s.Detail, Tools: s.Tools,
+		})
+	}
+	return out
 }

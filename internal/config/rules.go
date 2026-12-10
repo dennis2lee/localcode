@@ -815,8 +815,10 @@ func resolveRules(perms map[string]ToolPermission, toolName, subject, literal st
 	if hasAliasMatch {
 		return aliasDecision, true
 	}
+	// In any case for a tool whose own key is, as powershellNamedDeny
+	// reads "*" for powershell.
 	if fallback, hasFallback := perms["*"]; hasFallback {
-		if d, matched := fallback.resolveFor(subject, literal); matched {
+		if d, matched := fallback.resolveCase(subject, literal, foldsCase(toolName)); matched {
 			return d, true
 		}
 	}

@@ -128,6 +128,16 @@ export function recordHistoryEntry(text, seq = 0) {
   if (composing) session.historyIdx = h.length;
 }
 
+// restartHistory empties the recall list for a replay of the whole
+// conversation, which then fills it in order. A list taken from the tail
+// noted the tail's newest prompt, and every earlier one the whole replay
+// carried was skipped as already taken. Found by review.
+export function restartHistory() {
+  session.history.length = 0;
+  session.historyIdx = 0;
+  noteHistorySeq(session.sessionID, 0);
+}
+
 // navigatingHistory is true from the first Up until the walk ends (Down
 // past the newest entry, or a new prompt sent). While it is true, Up and
 // Down keep walking wherever the caret happens to be.
@@ -839,7 +849,9 @@ export async function sendMessage() {
   // daemon spends starting a turn (hooks, delegation, the first request),
   // and an Enter that leaves the screen unchanged for seconds reads as an
   // Enter that did not register.
-  session.rewindAsked = /^\/rewind(\s|$)/i.test(text);
+  // As the daemon reads it (matchToggleCommand): the name alone, or a
+  // space and an argument. Found by review.
+  session.rewindAsked = /^\/rewind( |$)/i.test(text);
   const parts = appendPendingUser(text, false, images);
   setWaiting(true);
   const sid = session.sessionID;

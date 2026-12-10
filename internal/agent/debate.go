@@ -684,15 +684,22 @@ func readVerdict(l *Loop, reviewSession string, since uint64, reply string) verd
 			// Only a call that ran. One cut off by the output limit, denied
 			// by a rule or a hook, or stopped is in the log as a start with
 			// an error after it, and it approved the work. (Found by
-			// review.)
-			ran := map[string]bool{}
-			for _, ev := range evs {
-				if ev.Type != events.TypeToolEnd {
-					continue
-				}
-				if isErr, _ := ev.Data["is_error"].(bool); !isErr {
-					id, _ := ev.Data["tool_use_id"].(string)
-					ran[id] = true
+			// review.) An end belongs to the latest start with its id: a
+			// server that sends no ids has its calls named call_0, call_1,
+			// ... in every reply, so a later call reuses an earlier one's.
+			ran := map[int]bool{}
+			latest := map[string]int{}
+			for i, ev := range evs {
+				id, _ := ev.Data["tool_use_id"].(string)
+				switch ev.Type {
+				case events.TypeToolStart:
+					latest[id] = i
+				case events.TypeToolEnd:
+					if at, ok := latest[id]; ok {
+						if isErr, _ := ev.Data["is_error"].(bool); !isErr {
+							ran[at] = true
+						}
+					}
 				}
 			}
 			for i := len(evs) - 1; i >= 0; i-- {
@@ -703,7 +710,7 @@ func readVerdict(l *Loop, reviewSession string, since uint64, reply string) verd
 				if name, _ := ev.Data["name"].(string); name != verdictToolName {
 					continue
 				}
-				if id, _ := ev.Data["tool_use_id"].(string); !ran[id] {
+				if !ran[i] {
 					continue
 				}
 				raw, _ := ev.Data["input"].(string)

@@ -8,7 +8,7 @@ import {
 } from './transcript.js';
 import { findRefresh } from './find.js';
 import { renderStatusBar, renderTasks, renderTaskProgress, setCurrentAgent, renderAutoDelegate, renderMCPServers, renderPermissionStatus, renderWorkspace } from './render.js';
-import { setWaiting, setConnected, setInputLocked, renderCommDot, recordHistoryEntry, askNobodyWaiting } from './composer.js';
+import { setWaiting, setConnected, setInputLocked, renderCommDot, recordHistoryEntry, restartHistory, askNobodyWaiting } from './composer.js';
 import {
   refreshDelegatePanelIfOpen, refreshPermissionSettingsIfOpen,
   enqueuePermissionRequest, settlePermissionRequest,
@@ -823,7 +823,7 @@ const handlers = {
     const gone = d.session;
     if (!gone) return;
     loadSessions().then(async () => {
-      if (gone !== session.sessionID || app.deletingHere > 0) return;
+      if (gone !== session.sessionID || app.deletingHere.has(gone) || app.deletingHere.has('*')) return;
       const next = (app.sessions || [])[0];
       if (next) selectSession(next.id, next.agent, next.workspace);
       else await createNewSession();
@@ -982,6 +982,7 @@ export function openWholeTranscript(before) {
   }
   wantWholeTranscript = true;
   clearTranscript();
+  restartHistory();
   connectEvents();
 }
 

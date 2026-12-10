@@ -171,6 +171,10 @@ type Model struct {
 	// is in flight, keyed by id, so a failed POST can put its own request
 	// back even when several questions were answered in a row.
 	answering map[string]*pendingPermission
+	// resolvedAsks is the model's questions this client has seen
+	// resolved, so an answer whose request reports a failure after the
+	// daemon took it does not put the question back.
+	resolvedAsks map[string]bool
 	// asking is the model's own question, waiting on an answer. Its own
 	// field rather than a mode on pending: the two can be on screen for
 	// different reasons and take different keys.

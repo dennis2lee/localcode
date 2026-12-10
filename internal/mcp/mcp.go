@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -54,6 +55,9 @@ type ServerState struct {
 	// so "disconnected" isn't the end of the story for someone trying to
 	// fix it.
 	Detail string `json:"detail,omitempty"`
+	// Tools is the registry names of the tools the server's last listing
+	// produced (serverEntry.tools): nil while none is registered.
+	Tools []string `json:"-"`
 }
 
 type serverEntry struct {
@@ -170,7 +174,7 @@ func (m *Manager) States() []ServerState {
 	out := make([]ServerState, 0, len(names))
 	for _, name := range names {
 		e := m.servers[name]
-		out = append(out, ServerState{Name: name, Status: e.status, Detail: e.detail})
+		out = append(out, ServerState{Name: name, Status: e.status, Detail: e.detail, Tools: slices.Clone(e.tools)})
 	}
 	return out
 }
@@ -912,8 +916,21 @@ func (m *Manager) reconnect(ctx context.Context, server string, dead *mcpsdk.Cli
 		_ = old.Close()
 	}
 
-	session, err := connectOne(ctx, sc)
+	// Dialled under a context the call's end does not cancel, as dial's
+	// is: the SSE transport reads its event stream under it, and the
+	// session died when the call that reconnected it returned. The call
+	// ending first still abandons the dial. (Found by review.)
+	dctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, cancel)
+	session, err := connectOne(dctx, sc)
+	if !stop() {
+		if err == nil {
+			_ = session.Close()
+			err = ctx.Err()
+		}
+	}
 	if err != nil {
+		cancel()
 		m.mu.Lock()
 		if e.session != nil {
 			// Connected by someone else while this dial failed: a retry,

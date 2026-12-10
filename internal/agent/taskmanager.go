@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"localcode/internal/config"
@@ -744,6 +745,9 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 	// carries on as an ordinary background task.
 	parentCtx := ctx
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Set when the parent's deadline passed (a stage unit's time): the
+	// child then failed rather than being stopped.
+	var timedOut atomic.Bool
 	// Still under the manager's own context, as a background task is: let
 	// go, the child had no link left to anything that ends. (Found by
 	// review.)
@@ -821,6 +825,7 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 				// Let go first. The parent's turn ending is no longer
 				// anything to do with this child.
 			default:
+				timedOut.Store(errors.Is(parentCtx.Err(), context.DeadlineExceeded))
 				cancel()
 			}
 		case <-detached:
@@ -877,11 +882,17 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 			// reuse it and a stage would keep it.
 			err = ctx.Err()
 		}
+		if err != nil && ctx.Err() != nil && timedOut.Load() {
+			// The parent's deadline, as the record says it: "context
+			// canceled" is the stop that ended the child.
+			err = parentCtx.Err()
+		}
 		if err != nil {
 			status := map[string]any{"task_id": taskID, "status": "failed", "error": err.Error()}
-			if ctx.Err() != nil {
+			if ctx.Err() != nil && !timedOut.Load() {
 				// Stopped on purpose, as run records it. (Found by
-				// review.)
+				// review.) A unit that ran out of its time was stopped by
+				// nobody: it failed.
 				status = map[string]any{"task_id": taskID, "status": "cancelled"}
 			}
 			end(status)
