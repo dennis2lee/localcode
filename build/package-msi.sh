@@ -85,13 +85,15 @@ if command -v osslsigncode >/dev/null 2>&1; then
 		exit 1
 	fi
 	# Every reported digest pair has to agree. A mismatch means the file
-	# was changed after it was signed.
+	# was changed after it was signed. And there has to be one: with no
+	# digest lines, an output osslsigncode words differently, nothing
+	# was compared and the check passed. (Found by review.)
 	if printf '%s' "$sig" | awk '
 		/Current message digest/    { cur = $NF }
-		/Calculated message digest/ { if ($NF != cur) bad = 1 }
-		END { exit bad ? 0 : 1 }
+		/Calculated message digest/ { n++; if ($NF != cur) bad = 1 }
+		END { exit (bad || n == 0) ? 0 : 1 }
 	'; then
-		echo "error: the WebView2 bootstrapper does not match its own signature" >&2
+		echo "error: the WebView2 bootstrapper does not match its own signature, or osslsigncode reported no digest to compare" >&2
 		echo "       it is embedded in the MSI and run elevated; refusing to ship it" >&2
 		printf '%s\n' "$sig" >&2
 		exit 1

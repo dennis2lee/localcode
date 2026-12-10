@@ -390,6 +390,31 @@ func (s *Scheduler) Disarm() int {
 	return n
 }
 
+// Rearm undoes Disarm, for a daemon that stood down for a new version
+// that then did not start, and goes on serving.
+//
+// The books are read again from the logs, as Reread reads them, and a
+// moment that passed while nothing was armed is marked missed with the
+// reason: nothing fired it, and firing it late would be doing something
+// at a moment nobody chose.
+func (s *Scheduler) Rearm(now time.Time) {
+	s.mu.Lock()
+	s.disarmed = false
+	seen := map[string]bool{}
+	var sessions []string
+	for _, e := range s.entries {
+		if !seen[e.SessionID] {
+			seen[e.SessionID] = true
+			sessions = append(sessions, e.SessionID)
+		}
+	}
+	s.mu.Unlock()
+	sort.Strings(sessions)
+	s.restore(sessions, now, false, true, func(at time.Time) string {
+		return "localcode was being updated at " + at.Format("2006-01-02 15:04")
+	})
+}
+
 // Cancel removes a booked task. Reports whether there was one.
 func (s *Scheduler) Cancel(sessionID, id string) bool {
 	k := key(sessionID, id)

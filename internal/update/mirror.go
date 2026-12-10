@@ -258,7 +258,7 @@ func resolve(base *url.URL, href string) (string, error) {
 // The file is "<asset>.sha256", the shape sha256sum writes: a hex digest,
 // optionally followed by the filename.
 func (c Checker) DigestFor(ctx context.Context, assetURL string) string {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, assetURL+".sha256", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sidecarURL(assetURL), nil)
 	if err != nil {
 		return ""
 	}
@@ -288,4 +288,16 @@ func (c Checker) DigestFor(ctx context.Context, assetURL string) string {
 		}
 	}
 	return "sha256:" + hex
+}
+
+// sidecarURL is where the checksum beside an asset is: ".sha256" on the
+// path, ahead of any query. A Bitbucket raw directory keeps its ref in
+// the query ("?at=refs/heads/master"), and appended after it the suffix
+// went into the ref, the server answered 404, and a checksum the mirror
+// did publish was never used. (Found by review.)
+func sidecarURL(assetURL string) string {
+	if i := strings.IndexByte(assetURL, '?'); i >= 0 {
+		return assetURL[:i] + ".sha256" + assetURL[i:]
+	}
+	return assetURL + ".sha256"
 }

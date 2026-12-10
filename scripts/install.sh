@@ -228,6 +228,12 @@ if [ "$MAC_APP" = 1 ]; then
 	echo "    $DIR/localcode is a link to the program inside it"
 else
 	tar $TAR_QUIET -xzf "$TMP/$ASSET" -C "$TMP" localcode || die "the archive has no localcode binary in it"
+	# Run before it replaces anything, as the app is above: a download
+	# that passed its checksum and does not run here would otherwise be
+	# installed over one that does. (Found by review.)
+	chmod 0755 "$TMP/localcode"
+	"$TMP/localcode" version >/dev/null 2>&1 ||
+		die "the downloaded localcode does not run on this computer"
 	# Written beside the target and renamed into place: rename is atomic,
 	# so a localcode that is running right now keeps the file it started
 	# from instead of being replaced halfway through.

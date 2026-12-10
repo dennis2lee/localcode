@@ -222,12 +222,23 @@ func runGUI(configPath string, flagListen *string) error {
 			if lerr != nil {
 				return nil, fmt.Errorf("bind a port for the new localcode: %w", lerr)
 			}
+			// This daemon's bookings stand down before the new one arms
+			// its own: both armed while the new one starts, a booking
+			// due in those seconds ran in each. Re-armed if the new one
+			// does not start, since this one then goes on serving.
+			// (Found by review.)
+			if d.Loop.Schedules != nil {
+				d.Loop.Schedules.Disarm()
+			}
 			// spawnAndWatch, not spawnSuccessor: this branch used to throw
 			// the exit channel away, so a window that updated at startup
 			// could never say why its daemon died — every 502 took the
 			// "still running, as far as this process knows" branch, which
 			// was exactly the case it was not.
 			if _, serr := spawnAndWatch(binary, ln, alive.r); serr != nil {
+				if d.Loop.Schedules != nil {
+					d.Loop.Schedules.Rearm(time.Now())
+				}
 				ln.Close()
 				serr = undoUpdate(binary, serr)
 				// On the splash, not only on a stderr nobody is reading:
