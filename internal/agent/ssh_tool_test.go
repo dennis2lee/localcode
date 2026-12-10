@@ -98,7 +98,9 @@ func TestADenyRuleKeepsTheModelOffAHostByEitherName(t *testing.T) {
 	}
 }
 
-func TestADelegatedSubAgentIsNotOfferedSSH(t *testing.T) {
+// A sub-agent is offered ssh: its terminals open in the conversation's
+// panel (ssh_task_test.go).
+func TestADelegatedSubAgentIsOfferedSSH(t *testing.T) {
 	loop := sshLoop(t)
 	loop.Config.SetSSHRuntime(true)
 	if _, err := loop.Store.CreateSession("parent", "", "general-purpose", true); err != nil {
@@ -110,8 +112,8 @@ func TestADelegatedSubAgentIsNotOfferedSSH(t *testing.T) {
 	if loop.hiddenTools(WithSessionID(context.Background(), "parent"))[SSHToolName] {
 		t.Fatal("hidden from the conversation")
 	}
-	if !loop.hiddenTools(WithSessionID(context.Background(), "child"))[SSHToolName] {
-		t.Fatal("offered to a sub-agent, whose terminals no panel shows")
+	if loop.hiddenTools(WithSessionID(context.Background(), "child"))[SSHToolName] {
+		t.Fatal("hidden from a sub-agent")
 	}
 }
 

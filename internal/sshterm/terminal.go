@@ -117,6 +117,13 @@ type Terminal struct {
 	Conv   string
 	Spec   string
 	Opener Opener
+	// Owner is the session of the task that opened this terminal in
+	// conversation Conv's panel, "" for one the conversation's own model
+	// or the person opened. Set before the terminal is listed and never
+	// changed.
+	Owner string
+	// ownerDone is set when Owner's task has ended (Manager.EndOwner).
+	ownerDone atomic.Bool
 	// approved is the subject a permission question approved for this
 	// connection, "" when none was asked.
 	approved string
@@ -1420,6 +1427,7 @@ type Info struct {
 	Alt         bool      `json:"alt"`
 	Held        bool      `json:"held"`
 	Opener      Opener    `json:"opener"`
+	Owner       string    `json:"owner,omitempty"`
 	Question    *Question `json:"question,omitempty"`
 	Title       string    `json:"title,omitempty"`
 	Cols        int       `json:"cols"`
@@ -1472,7 +1480,7 @@ func (t *Terminal) infoLocked() Info {
 	in := Info{
 		ID: t.ID, Epoch: t.Epoch, Spec: t.Spec, State: t.state, Reason: t.reason, Server: t.server, Shell: t.shell,
 		Integrated: t.integrated, Running: t.running, Alt: t.emu.IsAltScreen(), Held: t.hold,
-		Opener: t.Opener, Title: t.title, Cols: t.cols, Rows: t.rows,
+		Opener: t.Opener, Owner: t.Owner, Title: t.title, Cols: t.cols, Rows: t.rows,
 		ScrollFirst: t.scrollFirst, ScrollNext: t.scrollFirst + len(t.scroll),
 		Dir: t.Dir(), Restored: t.restored, RestoreDir: t.restoreDir, RestoreResult: t.restoreResult,
 	}

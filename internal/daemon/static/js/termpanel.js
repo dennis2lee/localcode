@@ -540,8 +540,9 @@ export function createTerminalPanel(cfg) {
       // What was asked for: an alias reads better than the address it
       // resolved to, which the status line and the tooltip give.
       const label = document.createElement('span');
-      label.textContent = t.spec || t.target;
-      open.title = `${t.id}: ${t.target || t.spec}, ${t.question ? 'waiting for you' : t.state}${t.held ? ', held' : ''}`;
+      // A task's terminal says so on its tab: the task types in it.
+      label.textContent = (t.spec || t.target) + (t.owner ? ' (task)' : '');
+      open.title = `${t.id}: ${t.target || t.spec}, ${t.question ? 'waiting for you' : t.state}${t.held ? ', held' : ''}${t.owner ? `, opened by task ${t.owner}` : ''}`;
       open.append(dot, label);
       open.addEventListener('click', () => show(t.id));
       const close = document.createElement('button');
@@ -576,6 +577,7 @@ export function createTerminalPanel(cfg) {
     else if (t.state === 'ended') status = `ended: ${t.reason || 'closed'}`;
     else {
       const parts = [where];
+      if (t.owner) parts.push(`opened by task ${t.owner}`);
       if (t.shell) parts.push(t.shell);
       if (t.held) parts.push('held: the model can neither see nor type here');
       else if (t.running) parts.push('a command is running');

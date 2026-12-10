@@ -84,9 +84,12 @@ type Manager struct {
 }
 
 type convTerms struct {
-	terms    []*Terminal
-	next     int
-	lastUsed *Terminal
+	terms []*Terminal
+	next  int
+	// lastUsed is the terminal each owner (Terminal.Owner) used or opened
+	// last: "" for the conversation's own model, a task's session id for
+	// a task's. A task's terminal is never the conversation's default.
+	lastUsed map[string]*Terminal
 	changed  chan struct{}
 	// wants is set when a terminal asks something of the person, and
 	// cleared when a panel has shown it.
@@ -110,7 +113,7 @@ func NewManager(o Options) *Manager {
 func (m *Manager) conv(id string) *convTerms {
 	c := m.convs[id]
 	if c == nil {
-		c = &convTerms{changed: make(chan struct{})}
+		c = &convTerms{changed: make(chan struct{}), lastUsed: map[string]*Terminal{}}
 		m.convs[id] = c
 	}
 	return c
@@ -179,6 +182,12 @@ func (m *Manager) Open(conv, spec string, by Opener) (*Terminal, error) {
 // with where the connection resolves when it is made, so a change to
 // ~/.ssh/config in between cannot send it somewhere else.
 func (m *Manager) OpenApproved(conv, spec string, by Opener, approved string) (*Terminal, error) {
+	return m.OpenOwned(conv, "", spec, by, approved)
+}
+
+// OpenOwned is OpenApproved for a terminal a task opens in the panel of
+// conversation conv: owner is the task's session id (see Terminal.Owner).
+func (m *Manager) OpenOwned(conv, owner, spec string, by Opener, approved string) (*Terminal, error) {
 	if m.opts.Local == nil {
 		if _, err := ParseSpec(spec); err != nil {
 			return nil, err
@@ -206,15 +215,21 @@ func (m *Manager) OpenApproved(conv, spec string, by Opener, approved string) (*
 		for i, old := range c.terms {
 			if old.ended() {
 				c.terms = append(c.terms[:i:i], c.terms[i+1:]...)
+				// Nothing keeps a terminal off the list alive: each
+				// holds its scrollback.
+				if c.lastUsed[old.Owner] == old {
+					delete(c.lastUsed, old.Owner)
+				}
 				break
 			}
 		}
 	}
 	c.next++
 	t := newTerminal(m, conv, fmt.Sprintf("t%d", c.next), spec, by)
+	t.Owner = owner
 	t.approved = approved
 	c.terms = append(c.terms, t)
-	c.lastUsed = t
+	c.lastUsed[owner] = t
 	m.touchLocked(conv)
 	m.mu.Unlock()
 	go t.connect(t.ctx)
@@ -302,6 +317,12 @@ func (m *Manager) Reconnect(conv, id string, by Opener) (*Terminal, error) {
 			return nil, errors.New("that terminal is still connected")
 		}
 		t := newTerminal(m, conv, id, old.Spec, by)
+		if !old.ownerDone.Load() {
+			// A task's terminal that dropped while the task works is
+			// still the task's. Once the task has ended (EndOwner), the
+			// person's reconnect makes it the conversation's.
+			t.Owner = old.Owner
+		}
 		if old.restored && old.dir.Load() == nil {
 			// A restart's reconnect that never reached a shell (the
 			// network was not up yet): this one finishes it, back to the
@@ -309,7 +330,7 @@ func (m *Manager) Reconnect(conv, id string, by Opener) (*Terminal, error) {
 			t.restored, t.restoreDir = true, old.restoreDir
 		}
 		c.terms[i] = t
-		c.lastUsed = t
+		c.lastUsed[t.Owner] = t
 		m.touchLocked(conv)
 		m.mu.Unlock()
 		go t.connect(t.ctx)
@@ -353,24 +374,31 @@ func (m *Manager) Get(conv, id string) *Terminal {
 	return nil
 }
 
-// Default is the terminal the model used or opened last, while it is
-// still listed.
-func (m *Manager) Default(conv string) *Terminal {
+// Default is the terminal the conversation's model used or opened last,
+// while it is still listed. A task's terminal is never it.
+func (m *Manager) Default(conv string) *Terminal { return m.DefaultFor(conv, "") }
+
+// DefaultFor is Default for one owner (see Terminal.Owner): the terminal
+// it used or opened last while that is listed, else the newest of its
+// own.
+func (m *Manager) DefaultFor(conv, owner string) *Terminal {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := m.convs[conv]
 	if c == nil {
 		return nil
 	}
-	if c.lastUsed != nil {
+	if last := c.lastUsed[owner]; last != nil {
 		for _, t := range c.terms {
-			if t == c.lastUsed {
+			if t == last {
 				return t
 			}
 		}
 	}
-	if len(c.terms) > 0 {
-		return c.terms[len(c.terms)-1]
+	for i := len(c.terms) - 1; i >= 0; i-- {
+		if c.terms[i].Owner == owner {
+			return c.terms[i]
+		}
 	}
 	return nil
 }
@@ -395,8 +423,8 @@ func (m *Manager) Remove(conv, id string, reason string) bool {
 			if t.ID == id {
 				gone = t
 				c.terms = append(c.terms[:i:i], c.terms[i+1:]...)
-				if c.lastUsed == t {
-					c.lastUsed = nil
+				if c.lastUsed[t.Owner] == t {
+					delete(c.lastUsed, t.Owner)
 				}
 				break
 			}
@@ -423,6 +451,33 @@ func (m *Manager) CloseConversation(conv, reason string) {
 	m.mu.Unlock()
 	for _, t := range terms {
 		t.Close(reason)
+	}
+}
+
+// EndOwner ends every connection owner opened (a task, at its end), in
+// whichever conversation's panel it is, and leaves the terminals listed,
+// ended with reason, so the person can still read them. A person's later
+// reconnect of one makes it the conversation's, not owner's.
+func (m *Manager) EndOwner(owner, reason string) {
+	if owner == "" {
+		return
+	}
+	m.mu.Lock()
+	var mine []*Terminal
+	for _, c := range m.convs {
+		delete(c.lastUsed, owner)
+		for _, t := range c.terms {
+			if t.Owner == owner {
+				t.ownerDone.Store(true)
+				mine = append(mine, t)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, t := range mine {
+		if !t.ended() {
+			t.Close(reason)
+		}
 	}
 }
 
@@ -473,7 +528,7 @@ func (m *Manager) touched(conv string) {
 func (m *Manager) used(t *Terminal) {
 	m.mu.Lock()
 	if c := m.convs[t.Conv]; c != nil {
-		c.lastUsed = t
+		c.lastUsed[t.Owner] = t
 	}
 	m.mu.Unlock()
 }

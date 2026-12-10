@@ -129,13 +129,14 @@ func (t PowerShellTool) Execute(ctx context.Context, input json.RawMessage) tool
 	if t.loop == nil || !t.loop.powershellOffered(ctx) {
 		return tools.Result{Content: "powershell is not available: it is off, this is not Windows, or this turn has nobody to watch it", IsError: true, Refused: true}
 	}
+	scope := termScope{panel: sessionID}
 	switch in.Action {
 	case "open":
 		return t.open(ctx, sessionID)
 	case "list":
-		return t.list(sessionID)
+		return t.list(scope)
 	}
-	term := t.terminal(sessionID, in.Terminal)
+	term := t.terminal(scope, in.Terminal)
 	if term == nil {
 		if in.Terminal != "" {
 			return sshError("no terminal %q in this conversation; list shows them", in.Terminal)
@@ -159,7 +160,7 @@ func (t PowerShellTool) Execute(ctx context.Context, input json.RawMessage) tool
 	case "wait":
 		return t.wait(ctx, term, in)
 	case "close":
-		return t.close(sessionID, term)
+		return t.close(scope, term)
 	}
 	return sshError("unknown action %q", in.Action)
 }

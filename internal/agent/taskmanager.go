@@ -323,7 +323,36 @@ func (tm *TaskManager) childContext(launchCtx context.Context, traceID string) c
 	// roster follows orchestration, and a task queued as a read-only
 	// specialist must start as one even if the switch moved meanwhile.
 	ctx = config.WithOrchestrate(ctx, config.OrchestrateFor(launchCtx, tm.loop.Config))
+	// A task a scheduled run launched has nobody to answer an SSH host
+	// key or password either (see sshOffered).
+	if Unattended(launchCtx) || launchedUnattended(launchCtx) {
+		ctx = withLaunchedUnattended(ctx)
+	}
 	return config.WithSmartAgent(ctx, tm.loop.Config.SmartAgentFor(launchCtx))
+}
+
+// launchedUnattendedKey marks a background task launched, at any depth,
+// from a turn nobody watches. The task runs under a context of its own
+// (childContext), so Unattended does not reach it; the ssh tool reads
+// this instead.
+type launchedUnattendedKey struct{}
+
+func withLaunchedUnattended(ctx context.Context) context.Context {
+	return context.WithValue(ctx, launchedUnattendedKey{}, true)
+}
+
+func launchedUnattended(ctx context.Context) bool {
+	v, _ := ctx.Value(launchedUnattendedKey{}).(bool)
+	return v
+}
+
+// endTaskTerminals ends the SSH connections task taskID opened, when its
+// work is over: done, failed or stopped. Their tabs stay in the panel,
+// ended, so the person can read what the task did there.
+func (l *Loop) endTaskTerminals(taskID string) {
+	if l.SSH != nil {
+		l.SSH.EndOwner(taskID, "task "+taskID+" ended")
+	}
 }
 
 // childWorkspace is the directory a task works in: the one its parent is
@@ -432,6 +461,7 @@ func (tm *TaskManager) run(ctx context.Context, taskID, parentSessionID, agentNa
 	stopMirror := tm.mirrorProgress(taskID, parentSessionID)
 	err := tm.loop.SendMessage(withDelegatedTask(ctx, agentName, prompt), taskID, agentName, prompt)
 	stopMirror()
+	tm.loop.endTaskTerminals(taskID)
 
 	// Recorded before the status event goes out, so anything woken by that
 	// event finds the answer already there rather than racing it.
@@ -822,6 +852,7 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 			// that actually contains it is the one whose manifest names it.
 			err = tm.loop.SendMessage(withDelegatedTask(ctx, agentName, prompt), taskID, agentName, prompt)
 		}
+		tm.loop.endTaskTerminals(taskID)
 		if err == nil && ctx.Err() != nil {
 			// A turn cut off part way through its answer ends without an
 			// error and with the half it had written. That is not an

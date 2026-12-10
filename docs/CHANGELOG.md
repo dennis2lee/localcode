@@ -6,6 +6,7 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 
 **Changed**
 
+* A task (a sub-agent, a background task, an orchestration stage) is offered `ssh`, and opens terminals of its own in the SSH panel of the conversation that started it. It sees only those. The conversation's model reads a task's terminals and does not type in them. They end when the task ends and stay in the panel, ended. A task was not offered `ssh`. See [Tasks and the SSH panel](USAGE.md#tasks-and-the-ssh-panel)
 * A project's `AGENTS.md` or `CLAUDE.md` imports only from inside its repository, or from its own directory and those below it outside one. Only regular files are read, and all imports share a 192 KiB cap. `@` starts an import at the start of a line or after whitespace. Any path was read, a FIFO included, with no limit. See [AGENTS.md project rules](USAGE.md#agentsmd-project-rules)
 * Apps on this computer turn on only from this computer, and only while localcode serves this computer alone. See [Apps on this computer](USAGE.md#apps-on-this-computer)
 * `subagent_depth` bounds `Orchestrate` as it bounds `Task`, and a sub-agent's plan cannot name an agent above it in the chain. With `0` a plan still ran up to 32 agents. See [Subagent delegation depth](USAGE.md#subagent-delegation-depth)

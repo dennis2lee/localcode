@@ -38,21 +38,57 @@ const SSHToolName = config.SSHToolName
 
 // sshOffered reports whether this turn is offered the ssh tool.
 func (l *Loop) sshOffered(ctx context.Context) bool {
-	if l.Config == nil || !l.Config.SSHLive() || l.SSH == nil || Unattended(ctx) {
+	if l.Config == nil || !l.Config.SSHLive() || l.SSH == nil || Unattended(ctx) || launchedUnattended(ctx) {
 		return false
 	}
 	id, ok := SessionIDFromContext(ctx)
 	if !ok {
 		return false
 	}
-	// A delegated sub-agent works in a session of its own, which no panel
-	// shows: its questions would go unseen and its terminals unwatched.
-	if l.Store != nil {
-		if sess, err := l.Store.Get(id); err == nil && sess.ParentID != "" {
-			return false
-		}
+	_, ok = l.sshScope(id)
+	return ok
+}
+
+// sshScope is where session id's SSH terminals are. A conversation's are
+// in its own panel. A task's (a sub-agent, a background task, an
+// orchestration stage, at any depth) are in the panel of the
+// conversation at the top of its chain of parents, owned by the task:
+// no panel shows a task's own session, and the conversation's terminals
+// are another worker's screen. False when that chain cannot be followed
+// to its top.
+func (l *Loop) sshScope(id string) (termScope, bool) {
+	if l.Store == nil {
+		return termScope{panel: id}, true
 	}
-	return true
+	sess, err := l.Store.Get(id)
+	if err != nil || sess.ParentID == "" {
+		return termScope{panel: id}, true
+	}
+	seen := map[string]bool{id: true}
+	at := sess.ParentID
+	for range maxParentWalk {
+		if seen[at] {
+			return termScope{}, false
+		}
+		seen[at] = true
+		up, err := l.Store.Get(at)
+		if err != nil {
+			return termScope{}, false
+		}
+		if up.ParentID == "" {
+			return termScope{panel: at, owner: id}, true
+		}
+		at = up.ParentID
+	}
+	return termScope{}, false
+}
+
+// termScope is where a turn's terminals are, and whose: the conversation
+// whose panel shows them, and the task that opened them ("" for the
+// conversation's own model, and for the person).
+type termScope struct {
+	panel string
+	owner string
 }
 
 // SSHTool drives the conversation's SSH terminals.
@@ -115,6 +151,8 @@ Actions:
 - close {terminal}: end a connection you opened.
 
 terminal defaults to the one you used last.
+
+A task (a sub-agent or a background task) connects terminals of its own, in the SSH panel of the conversation that started it, and sees and uses only those; they end when the task ends. In that conversation, list shows a task's terminals too: read and wait work in them, input does not.
 
 Never ask the user for a password, passphrase or one-time code in the conversation, and never type one: when a command waits for one, tell the user to type it in the SSH panel. When the user is typing in a terminal or holds it, your input there is refused; say what you need and wait. In a shell where run reports exit statuses, history expansion is off: "!" and "^" are typed as they are.`
 }
@@ -191,18 +229,35 @@ func (t SSHTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	if t.loop == nil || !t.loop.sshOffered(ctx) {
 		return tools.Result{Content: "ssh is not available: it is off, or this turn has nobody to answer its questions", IsError: true, Refused: true}
 	}
+	scope, ok := t.loop.sshScope(sessionID)
+	if !ok {
+		return tools.Result{Content: "ssh is not available: the conversation that started this task cannot be found", IsError: true, Refused: true}
+	}
 	switch in.Action {
 	case "connect":
-		return t.connect(ctx, sessionID, in)
+		return t.connect(ctx, scope, in)
 	case "list":
-		return t.list(sessionID)
+		return t.list(scope)
 	}
-	term := t.terminal(sessionID, in.Terminal)
+	term := t.terminal(scope, in.Terminal)
 	if term == nil {
-		if in.Terminal != "" {
+		switch {
+		case in.Terminal != "" && scope.owner != "":
+			return sshError("no terminal %q of this task; a task works only in terminals it opened (connect opens one); list shows them", in.Terminal)
+		case in.Terminal != "":
 			return sshError("no terminal %q in this conversation; list shows them", in.Terminal)
+		case scope.owner != "":
+			return sshError("this task has no SSH terminal; connect first")
 		}
 		return sshError("this conversation has no SSH terminal; connect first")
+	}
+	if term.Owner != scope.owner {
+		// Only the conversation's own model reaches here (a task sees only
+		// its own): the terminal is a task's, which may be typing in it.
+		switch in.Action {
+		case "run", "type", "key", "close":
+			return tools.Result{Content: fmt.Sprintf("terminal %s was opened by task %s and is its to type in: read and wait work there, run, type, key and close do not. Connect a terminal of your own instead.", term.ID, term.Owner), IsError: true, Refused: true}
+		}
 	}
 	if refusal := t.hostDenied(term); refusal != "" {
 		return tools.Result{Content: refusal, IsError: true, Refused: true}
@@ -224,17 +279,23 @@ func (t SSHTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	case "wait":
 		return t.wait(ctx, term, in)
 	case "close":
-		return t.close(sessionID, term)
+		return t.close(scope, term)
 	}
 	return sshError("unknown action %q", in.Action)
 }
 
-func (t termTool) terminal(sessionID, id string) *sshterm.Terminal {
+// terminal is the terminal id, or the scope's default, among those the
+// scope may see: a task sees only the ones it opened.
+func (t termTool) terminal(s termScope, id string) *sshterm.Terminal {
 	m := t.manager()
 	if id == "" {
-		return m.Default(sessionID)
+		return m.DefaultFor(s.panel, s.owner)
 	}
-	return m.Get(sessionID, id)
+	term := m.Get(s.panel, id)
+	if term != nil && s.owner != "" && term.Owner != s.owner {
+		return nil
+	}
+	return term
 }
 
 // SSHConnectSubject is connectSubject, for the daemon's check just before
@@ -289,7 +350,7 @@ func printableHost(s string) error {
 	return nil
 }
 
-func (t SSHTool) connect(ctx context.Context, sessionID string, in sshInput) tools.Result {
+func (t SSHTool) connect(ctx context.Context, s termScope, in sshInput) tools.Result {
 	host := strings.TrimSpace(in.Host)
 	if host == "" {
 		return sshError("connect needs a host")
@@ -316,13 +377,13 @@ func (t SSHTool) connect(ctx context.Context, sessionID string, in sshInput) too
 	if ok, why := t.loop.Tools.PermitNamed(ctx, config.SSHConnectToolName, subject, describe, false); !ok {
 		return tools.Result{Content: why, IsError: true, Refused: true}
 	}
-	term, err := t.loop.SSH.OpenApproved(sessionID, spec, sshterm.ByModel, subject)
+	term, err := t.loop.SSH.OpenOwned(s.panel, s.owner, spec, sshterm.ByModel, subject)
 	if err != nil {
 		return sshError("%v", err)
 	}
 	if err := term.WaitConnected(ctx); err != nil {
 		if ctx.Err() != nil {
-			t.loop.SSH.Remove(sessionID, term.ID, "the turn was stopped while connecting")
+			t.loop.SSH.Remove(s.panel, term.ID, "the turn was stopped while connecting")
 			return tools.CancelledResult()
 		}
 		return sshError("%s: %v", spec, err)
@@ -553,7 +614,7 @@ func (t termTool) wait(ctx context.Context, term *sshterm.Terminal, in sshInput)
 	return tools.Result{Content: head + "\n\n" + t.kind.formatRead(r)}
 }
 
-func (t termTool) close(sessionID string, term *sshterm.Terminal) tools.Result {
+func (t termTool) close(s termScope, term *sshterm.Terminal) tools.Result {
 	info := term.Info()
 	if info.Held {
 		return sshRefused(sshterm.ErrHeld)
@@ -561,18 +622,27 @@ func (t termTool) close(sessionID string, term *sshterm.Terminal) tools.Result {
 	if info.Opener == sshterm.ByPerson {
 		return sshRefused(fmt.Errorf("terminal %s was opened by the user; ask them to close it", term.ID))
 	}
-	t.manager().Remove(sessionID, term.ID, "closed by the model")
+	t.manager().Remove(s.panel, term.ID, "closed by the model")
 	return tools.Result{Content: "Closed terminal " + term.ID + "."}
 }
 
-func (t termTool) list(sessionID string) tools.Result {
-	terms := t.manager().List(sessionID)
-	if len(terms) == 0 {
-		return tools.Result{Content: "No " + t.kind.label() + " terminals in this conversation."}
-	}
+func (t termTool) list(s termScope) tools.Result {
 	var b strings.Builder
-	for _, term := range terms {
-		b.WriteString(t.kind.describe(term.Info()) + "\n")
+	for _, term := range t.manager().List(s.panel) {
+		if s.owner != "" && term.Owner != s.owner {
+			continue
+		}
+		line := t.kind.describe(term.Info())
+		if term.Owner != s.owner {
+			line += ", opened by task " + term.Owner + ": read and wait work in it, input does not"
+		}
+		b.WriteString(line + "\n")
+	}
+	if b.Len() == 0 {
+		if s.owner != "" {
+			return tools.Result{Content: "No " + t.kind.label() + " terminals of this task."}
+		}
+		return tools.Result{Content: "No " + t.kind.label() + " terminals in this conversation."}
 	}
 	return tools.Result{Content: strings.TrimRight(b.String(), "\n")}
 }

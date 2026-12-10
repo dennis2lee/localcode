@@ -53,11 +53,13 @@ func (m *Manager) Restorable() map[string]SavedConv {
 	for id, c := range m.convs {
 		var sc SavedConv
 		for _, t := range c.terms {
-			if t.ended() {
+			// A task's terminal is not restored: no task outlives a
+			// restart to work in it.
+			if t.ended() || t.Owner != "" {
 				continue
 			}
 			sc.Terminals = append(sc.Terminals, t.saved())
-			if t == c.lastUsed {
+			if t == c.lastUsed[""] {
 				sc.Last = t.ID
 			}
 		}
@@ -132,7 +134,7 @@ func (m *Manager) Restore(conv string, sc SavedConv) ([]*Terminal, error) {
 		t.restoreDir = s.Dir
 		c.terms = append(c.terms, t)
 		if s.ID == sc.Last {
-			c.lastUsed = t
+			c.lastUsed[""] = t
 		}
 		started = append(started, t)
 	}

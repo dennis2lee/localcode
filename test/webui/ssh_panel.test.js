@@ -615,3 +615,17 @@ test('a closed right-click menu leaves no listener to swallow the next Escape', 
   await settle();
   escapeReachesTheShell('opened twice');
 });
+
+test('a task\'s terminal says so on its tab, its tooltip and its status line', async () => {
+  const app = await withTerminal({ owner: 'task-1-2' });
+  const open = app.el('ssh-tab-list').children[0].children[0];
+  assert.equal(open.textContent, 'devbox (task)');
+  assert.match(open.title, /, opened by task task-1-2$/);
+  assert.match(app.el('ssh-status').textContent, /^me@10\.0\.0\.5:22 · opened by task task-1-2 · bash/);
+
+  const own = await withTerminal();
+  const ownTab = own.el('ssh-tab-list').children[0].children[0];
+  assert.equal(ownTab.textContent, 'devbox');
+  assert.doesNotMatch(ownTab.title, /task/);
+  assert.doesNotMatch(own.el('ssh-status').textContent, /task/);
+});

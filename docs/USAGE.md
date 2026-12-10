@@ -4099,7 +4099,7 @@ Every tool the model can call, and when it is offered. A tool that is not offere
 | `Skill` | Load a skill's body by name | At least one skill exists | No |
 | `check` | Run this project's `verify_command` and report its output and exit status. 5 minutes per run | `verify_command` is set | No |
 | `browser` | Work a page in the desktop window's browser panel: `navigate`, `back`, `forward`, `reload`, `read`, `screenshot`, `click`, `type`, `key`, `scroll`, `wait`. See [Browser](#browser) | Browser setting on, and a desktop window shows this conversation's browser panel. Not in a turn nobody watches | No. A `browser` deny rule matching the URL refuses. A file outside the workspace asks the `read_file` question |
-| `ssh` | Work on other machines in the SSH panel: `connect`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [SSH](#ssh) | SSH setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `ssh_connect`, `ssh` and `ssh_input` |
+| `ssh` | Work on other machines in the SSH panel: `connect`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [SSH](#ssh) | SSH setting on. Not in a turn nobody watches. A task works in terminals of its own: see [Tasks and the SSH panel](#tasks-and-the-ssh-panel) | Inside the tool, under `ssh_connect`, `ssh` and `ssh_input` |
 | `powershell` | Work in PowerShell on this computer in the PowerShell panel: `open`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [PowerShell](#powershell) | Windows, PowerShell setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `powershell` and `powershell_input` |
 | `rdp` | Work in remote desktops in the remote desktop panel: `connect`, `list`, `screenshot`, `click`, `drag`, `move`, `scroll`, `type`, `key`, `wait`, `close`. See [Remote desktop](#remote-desktop) | Desktop window on Windows, Remote desktop setting on, and that window shows this conversation. Not in a sub-agent or a turn nobody watches | Inside the tool, under `rdp_connect` and `rdp_input` |
 | `apps` | Read and work in application windows you connected: `list`, `read`, `find`, `text`, `screenshot`, `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value`, `click`, `drag`, `scroll`, `type`, `key`, `wait`. See [Apps on this computer](#apps-on-this-computer) | Windows, Apps setting on and available, and a client on this computer shows this conversation. Not in a sub-agent or a turn nobody watches, and never in `localcode run` | Inside the tool, under `apps_input` |
@@ -5290,8 +5290,24 @@ The model opens SSH connections and works in them, in terminals shown in the SSH
 #### Where it works and how long a connection lasts
 
 * The panel is in the desktop window and in the Web UI.
-* The model is offered the `ssh` tool while the setting is on, in any turn but a scheduled run (nobody would answer a host key or a password) and a delegated sub-agent's (its terminals would be in a session no panel shows).
+* The model is offered the `ssh` tool while the setting is on, in any turn but a scheduled run and a task a scheduled run started (nobody would answer a host key or a password).
 * The panel need not be on screen. A turn started from the TUI has the tool; its questions are answered in the panel of a desktop window or Web UI.
+
+#### Tasks and the SSH panel
+
+A task (a sub-agent, a background task, an orchestration stage) opens SSH terminals of its own in the panel of the conversation that started it. It never types in the conversation's terminals, and the conversation's model never types in a task's.
+
+| Item | Behavior |
+|---|---|
+| Where a task's terminal is | In the SSH panel of the conversation at the top of the task's chain of parents. The tab reads `(task)`; its tooltip and status line name the task. |
+| What the task sees | Only the terminals it opened. `list` shows those, and naming another terminal is refused as not found. Its default terminal is the one it used last. |
+| What the conversation's model sees | Every terminal in the panel. `list` marks a task's as `opened by task <id>`. `read` and `wait` work in it; `run`, `type`, `key` and `close` are refused. Its default terminal is never a task's. |
+| Questions | Host keys and passwords are answered in the panel, as for any terminal. Permission questions appear in the conversation, marked `[background task <id>]`. |
+| When the task ends | Done, failed or stopped: its connections end and the tabs stay, ended, with their last screen. Reconnecting one from the panel makes it the conversation's terminal. |
+| Limits | A task's terminals count toward the conversation's 8 open connections. |
+| A restart | A task's terminals are not reconnected: no task outlives a restart. |
+| Scheduled runs | A scheduled run, and any task it starts, is not offered `ssh`. |
+| PowerShell and remote desktop | Unchanged: a sub-agent is not offered `powershell` or `rdp`. |
 
 A connection ends when:
 
@@ -5666,7 +5682,7 @@ What differs from SSH:
 
 A terminal ends when you close it, when the model closes one it opened, when the shell exits (`exit`), when the conversation is archived or deleted, when the setting is turned off, or when localcode stops. An ended terminal stays in the panel with its last screen until it is closed.
 
-The model is offered the `powershell` tool while the setting is on, in any turn but a scheduled run and a delegated sub-agent's, as for `ssh`.
+The model is offered the `powershell` tool while the setting is on, in any turn but a scheduled run and a delegated sub-agent's (its terminals would be in a session no panel shows).
 
 #### How `run` reads PowerShell output
 
