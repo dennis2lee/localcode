@@ -93,24 +93,28 @@ func jsonText(raw json.RawMessage) string {
 	return strings.TrimSpace(string(raw))
 }
 
-// collidingPermissionKey is the key in an existing permission block that
-// stands for any of the same tools as target, or "" when none does.
-func collidingPermissionKey(perms map[string]json.RawMessage, target string) string {
-	if len(perms) == 0 {
-		return ""
-	}
-	want := make(map[string]bool)
-	for _, t := range ToolsCoveredBy(target) {
-		want[t] = true
-	}
+// collidingPermissionKey is, for a target, the first key in sorted order
+// of an existing permission block that stands for any of the same tools,
+// or "" when none does. The block is read once: asking it for each of
+// five thousand "tools" entries read all five thousand keys each time.
+func collidingPermissionKey(perms map[string]json.RawMessage) func(target string) string {
+	first := map[string]string{}
 	for _, key := range sortedKeys(perms) {
 		for _, t := range ToolsCoveredBy(key) {
-			if want[t] {
-				return key
+			if _, ok := first[t]; !ok {
+				first[t] = key
 			}
 		}
 	}
-	return ""
+	return func(target string) string {
+		found, best := false, ""
+		for _, t := range ToolsCoveredBy(target) {
+			if k, ok := first[t]; ok && (!found || k < best) {
+				found, best = true, k
+			}
+		}
+		return best
+	}
 }
 
 // reservedProfilePrefix marks a profile localcode wrote for itself out of
@@ -292,6 +296,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 		}
 
 		mappedPerms := make(map[string]string)
+		colliding := collidingPermissionKey(existingPerms)
 		for _, k := range sortedKeys(toolsMap) {
 			rawVal := toolsMap[k]
 			var val bool
@@ -320,7 +325,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			}
 
 			targetTool := switched[0]
-			if other := collidingPermissionKey(existingPerms, targetTool); other != "" {
+			if other := colliding(targetTool); other != "" {
 				// Overlap, not the same spelling. "tools": {"write": false}
 				// becomes edit, which covers write_file as well, so a
 				// permission block naming write_file is talking about the

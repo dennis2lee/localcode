@@ -30,6 +30,12 @@ func TestDefaultWorkspaceIn(t *testing.T) {
 	if _, err := DefaultWorkspaceIn(write(`{"default_workspace": 5}`)); err == nil || !strings.Contains(err.Error(), "default_workspace") {
 		t.Errorf("a number: %v", err)
 	}
+	// Of two spellings, encoding/json keeps the later, and that is the one
+	// said.
+	twice := write("{\n  \"default_workspace\": \"/tmp\",\n  \"Default_Workspace\": 5\n}")
+	if _, err := DefaultWorkspaceIn(twice); err == nil || err.Error() != "config "+twice+":3:24: default_workspace is a path in a string" {
+		t.Errorf("two spellings: %v", err)
+	}
 	if _, err := DefaultWorkspaceIn(write(`{`)); err == nil {
 		t.Error("a broken file read as no setting")
 	}

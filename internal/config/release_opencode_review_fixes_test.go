@@ -143,6 +143,13 @@ func TestOverlappingToolsAndPermissionAreRefused(t *testing.T) {
 		}
 	}
 
+	// Of two keys that overlap it, the message names the first in order.
+	_, _, err := Load(writeAt(t, t.TempDir(), "config.json",
+		`{`+base+`,"tools":{"write":false},"permission":{"edit":"allow","write_file":"ask"}}`))
+	if want := `tools "write" and permission "edit" are the same tools (write_file)`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("got %v, want %s", err, want)
+	}
+
 	// Rules about different tools still merge.
 	cfg, _, err := Load(writeAt(t, t.TempDir(), "config.json",
 		`{`+base+`,"tools":{"bash":false},"permission":{"read_file":"allow"}}`))

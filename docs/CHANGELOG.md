@@ -18,6 +18,7 @@ A mistake in config.json is reported with the file, the line, the column and wha
 * A key written twice in one object stops startup, naming both lines. Only the last was read, so under `permission` a `deny` written first was lost. Keys that start with `//` may repeat
 * Content after the closing `}` of config.json, such as a stray `}` or a second object, stops startup at its line. It was dropped without a word
 * A provider whose `type` is written and unknown is reported at its line when the file is read, with the three types there are. It stopped startup before too, when the providers were built, with no line
+* A message about an MCP server's `url` names its scheme and no longer quotes the url, whose query can hold a token: `url must be http or https (it is "ftp")`
 
 ## v0.198.0
 

@@ -41,7 +41,16 @@ func DefaultWorkspaceIn(path string) (string, error) {
 	if err := json.Unmarshal(*doc.DefaultWorkspace, &dir); err != nil {
 		const msg = "default_workspace is a path in a string"
 		if idx, _ := checkJSON(path, data, clean); idx != nil {
-			return "", &configError{kind: "config", problems: []problem{idx.placeValue("default_workspace", msg)}}
+			// Of two spellings ("Default_Workspace"), encoding/json kept
+			// the one later in the file. Load reads the file another way;
+			// this is where the value read here is.
+			at, last := "default_workspace", -1
+			for k, off := range idx.keys {
+				if strings.EqualFold(k, at) && off > last {
+					at, last = k, off
+				}
+			}
+			return "", &configError{kind: "config", problems: []problem{idx.placeValue(at, msg)}}
 		}
 		return "", fmt.Errorf("config %s: %s", path, msg)
 	}

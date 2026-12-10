@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 )
@@ -250,12 +251,18 @@ func (c MCPServerConfig) Validate() error {
 		if c.Cwd != "" {
 			return fmt.Errorf(`%s server must not set "cwd"`, t)
 		}
+		// Neither message quotes the url: a token in its query is a
+		// natural place for an {env:NAME}, and these are printed.
 		u, err := url.Parse(c.URL)
 		if err != nil {
-			return fmt.Errorf("invalid url %q: %w", c.URL, err)
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			return fmt.Errorf("url is not a URL: %w", err)
 		}
 		if u.Scheme != "http" && u.Scheme != "https" {
-			return fmt.Errorf("url %q must be http or https", c.URL)
+			return fmt.Errorf("url must be http or https (it is %q)", u.Scheme)
 		}
 	default:
 		return fmt.Errorf("unknown type %q (want stdio, http, sse, local, or remote)", c.Type)

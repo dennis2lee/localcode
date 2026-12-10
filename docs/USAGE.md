@@ -425,10 +425,10 @@ invalid config /Users/me/.localcode/config.json:7:31: providers.local.max_concur
 
 * All values of the wrong kind are reported together, one per line, in the order of the file. When there are none, all problems the checks after them find are reported together. Past 20, the rest are counted (`and 5 more`).
 * A syntax mistake is reported alone: the rest of the file cannot be read past it.
-* A key written in another case (`"Shell"`), which localcode reads, or in opencode's spelling (`"provider"`, `"agent"`, `"mcp"`) is reported where it is written.
+* A key written in another case (`"Shell"`), which localcode reads, or in opencode's spelling (`"provider"`, `"agent"`, `"mode"`, `"mcp"`) is reported where it is written. So is a value read under another key: `options.apiKey` read as `api_key`, a `"tools"` entry read as a `permission` entry, `maxSteps` read as `steps`. A profile made from a `"model"` is reported at that `"model"`.
 * A key path writes a name that has `.`, `[`, `]` or `"` in it in brackets: `providers["my.p"].max_concurrent_tasks`.
-* A file listed under `"include"` with any of these mistakes is set aside, and the note that says so carries the same `path:line:column`. A key written twice, or content after the closing `}`, sets such a file aside from v0.199.0.
-* No message shows the line it points at, and none quotes an `api_key`, a header value or the value of an `{env:NAME}` variable. A line can hold an API key, and these messages are shown in the desktop window and pasted into issues. A message about a setting such as a profile name, a model or a provider type names the value it refuses.
+* A file listed under `"include"` with any of these mistakes but a refused value is set aside, and the note that says so carries the same `path:line:column`. A key written twice, or content after the closing `}`, sets such a file aside from v0.199.0. A refused value stops startup, at its place in that file: values are checked on the configuration all the files make together.
+* No message shows the line it points at, and none quotes an `api_key`, a header value or an MCP server's `url` (a message about a `url` names its scheme). A line can hold an API key, and these messages are shown in the desktop window and pasted into issues. An `{env:NAME}` that is not set is named, never its value. A message about a setting such as a profile name, a model or a provider type names the value it refuses, also when that value came from an `{env:NAME}` variable.
 
 A key localcode does not read is not an error. Startup goes on, and a note names the key's place and the key it most likely meant:
 

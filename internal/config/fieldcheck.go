@@ -126,6 +126,15 @@ func typeIssues(v any, t reflect.Type, path string, out *[]pathIssue) {
 						break
 					}
 				}
+				// A sentence about two keys at once ("auto_update is
+				// false and autoupdate is true, which disagree") is
+				// refused for neither alone: it is at the key it names
+				// first.
+				for _, k := range sortedKeys(m) {
+					if at == path && strings.HasPrefix(msg, k+" ") {
+						at = joinPath(path, k)
+					}
+				}
 			}
 			*out = append(*out, pathIssue{path: at, msg: describe(path, msg)})
 		}

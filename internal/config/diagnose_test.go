@@ -305,6 +305,12 @@ func TestTypeErrorsSayWhichKeyAndLine(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 
+	// And one about two keys, at the one it names first.
+	got = loadErr(t, "{\n  \"shell\": \"bash\",\n  \"auto_update\": false,\n  \"autoupdate\": true\n}")
+	if want := `invalid config config.json:3:18: auto_update is false and autoupdate is true, which disagree; keep one of them`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
 	// And one it writes about a key that is not its first word.
 	got = loadErr(t, "{\n  \"agents\": {\n    \"a\": {\n      \"tools\": 42\n    }\n  }\n}")
 	if want := `invalid config config.json:4:16: agents.a: agent tools must be an array of tool names or an object of booleans`; got != want {
@@ -397,10 +403,16 @@ func TestValidationNamesTheFileThatSuppliedTheValue(t *testing.T) {
 		{`"memory_retire_days": -1`, `"memory_retire_days": null`, global + `:2:3: memory_retire_days is -1, which is negative (0 turns retirement off)`},
 		{`"shell": " "`, `"Shell": ""`, global + ":2:3: shell is blank; leave it out to use the default"},
 		{`"shell": "bash"`, `"Shell": " "`, project + ":2:3: shell is blank; leave it out to use the default"},
+		// What merge sees is the value after {env:} is expanded.
+		{`"shell": " "`, `"Shell": "{env:LOCALCODE_DIAG_TEST_UNSET:-}"`, global + ":2:3: shell is blank; leave it out to use the default"},
 		// A provider "my" in one file is not the provider "my.p" of another.
 		{`"providers": {"my": {"type": "openai-compat", "base_url": "http://x"}}`,
 			`"providers": {"my.p": {"type": "openai-compat", "base_url": "http://x", "max_concurrent_tasks": -1}}`,
 			project + `:2:75: provider "my.p": max_concurrent_tasks is -1, outside 0..64 (0 means no per-provider limit)`},
+		{`"permission": {"bash": "allow"}`, `"Permission": {"bash": "nope"}`,
+			project + `:2:18: permission "bash": unknown decision "nope" (want one of allow, ask, deny)`},
+		{okProvider + `, "profiles": {"p": {"provider": "a", "model": "m"}}, "default_profile": "p", "agents": {"a": {"steps": 2}}`,
+			`"mode": {"a": {"steps": -1}}`, project + `:2:18: agent "a": steps is -1, which is negative`},
 		{`"providers": {"a": {"type": "anthropic", "max_concurrent_tasks": 1}}`,
 			`"provider": {"a": {"type": "anthropic", "max_concurrent_tasks": -1}}`,
 			project + `:2:43: provider "a": max_concurrent_tasks is -1, outside 0..64 (0 means no per-provider limit)`},
@@ -583,6 +595,21 @@ func TestPlacesFollowTheFilesSpelling(t *testing.T) {
 			`invalid config config.json:2:99: providers["my.p"].max_concurrent_tasks is a string; it takes a whole number`},
 		{"opencode's provider", "{\n  \"provider\": {\n    \"a\": {\"type\": \"anthropic\", \"max_concurrent_tasks\": -1}\n  }\n}",
 			`invalid config config.json:3:32: provider "a": max_concurrent_tasks is -1, outside 0..64 (0 means no per-provider limit)`},
+		{"a null spelling leaves the other's value", "{\n  \"Shell\": \" \",\n  \"shell\": null\n}",
+			"invalid config config.json:2:3: shell is blank; leave it out to use the default"},
+		// The profile opencode's reader makes out of a top-level model.
+		{"opencode's model", "{\n  \"model\": \"missing/model\"\n}",
+			`invalid config config.json:2:3: model "missing/model" names provider "missing", which no configuration file defines. ` +
+				`opencode resolves that name against its own catalogue; localcode never reaches one, so it has no endpoint, no credential and no limits for it — write a providers."missing" block giving its type, base_url and key`},
+		// ſ folds to s, so "ſhell" is read as shell, and sorts after it.
+		{"the spelling that is read", "{\n  \"shell\": \"bash\",\n  \"ſhell\": \" \"\n}",
+			"invalid config config.json:3:3: shell is blank; leave it out to use the default"},
+		// A problem the {env:} pass finds is at the key it read.
+		{"the spelling written", "{\n  \"shell\": \"{env:LOCALCODE_DIAG_TEST_UNSET}\",\n  \"ſhell\": \"bash\"\n}",
+			"config config.json:2:12: LOCALCODE_DIAG_TEST_UNSET is not set in the environment, and shell asks for it as {env:LOCALCODE_DIAG_TEST_UNSET} (use {env:LOCALCODE_DIAG_TEST_UNSET:-fallback} if it is meant to be optional)"},
+		{"opencode's agent model", "{\n  \"agent\": {\"w\": {\"model\": \"missing/m\"}},\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\"\n}",
+			`invalid config config.json:2:19: model "missing/m" names provider "missing", which no configuration file defines. ` +
+				`opencode resolves that name against its own catalogue; localcode never reaches one, so it has no endpoint, no credential and no limits for it — write a providers."missing" block giving its type, base_url and key`},
 		{"opencode's agent", "{\n  \"agent\": {\"a\": {\"steps\": -1}},\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\"\n}",
 			`invalid config config.json:2:19: agent "a": steps is -1, which is negative`},
 	} {
@@ -629,9 +656,108 @@ func TestSuppliesIsMergesRule(t *testing.T) {
 		if perr != nil {
 			t.Fatal(perr)
 		}
+		idx.cfg = &one
 		if got := idx.supplies(c.key, false); got != took {
 			t.Errorf("%s: supplies says %v, merge took it: %v", body, got, took)
 		}
+	}
+}
+
+// A value read under another key than the one written, or below a key
+// written in another case, is said where the file writes it.
+func TestPlacesFollowWhereTheValueIsWritten(t *testing.T) {
+	const rest = ",\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\"\n}"
+	for _, c := range []struct{ name, body, want string }{
+		{"an entry below a key in another case", "{\n  \"Permission\": {\n    \"bash\": \"nope\"\n  }\n}",
+			`invalid config config.json:3:5: permission "bash": unknown decision "nope"`},
+		{"an item below a key in another case", "{\n  \"Instructions\": [\n    \"ok.md\",\n    \"/abs/path.md\"\n  ]\n}",
+			`invalid config config.json:4:5: instructions entry "/abs/path.md" is an absolute path`},
+		{"an item below an entry", "{\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\",\n    \"Fallback\": [\n      \"p\"\n    ]}}\n}",
+			`invalid config config.json:5:7: profile "p" lists itself in fallback`},
+		{"a key in another case in opencode's block", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"Max_Concurrent_Tasks\": \"4\"\n    }\n  }\n}",
+			`invalid config config.json:5:31: providers.a.Max_Concurrent_Tasks is a string`},
+		{"opencode's older spelling of agent", "{\n  \"mode\": {\n    \"a\": {\"steps\": -1}\n  }" + rest,
+			`invalid config config.json:3:11: agent "a": steps is -1, which is negative`},
+		{"a refusal in it", "{\n  \"mode\": {\n    \"a\": {\"disable\": true}\n  }\n}",
+			`config config.json:3:11: agent "a": disable is true`},
+		// With both, the reader reads "agent".
+		{"agent beside mode", "{\n  \"agent\": {\"a\": {\"steps\": -1}},\n  \"mode\": {\"a\": {\"steps\": -1}}" + rest,
+			`invalid config config.json:2:19: agent "a": steps is -1, which is negative`},
+		{"a tools entry", "{\n  \"tools\": {\n    \"unknown_tool\": false\n  }\n}",
+			`invalid config config.json:3:5: permission "unknown_tool": unknown tool`},
+		{"maxSteps", "{\n  \"agents\": {\n    \"a\": {\n      \"maxSteps\": -1\n    }\n  }" + rest,
+			`invalid config config.json:4:7: agent "a": steps is -1, which is negative`},
+		// Both, with one value: the decoder reads either, and steps is the
+		// one named.
+		{"Steps beside maxSteps", "{\n  \"agents\": {\n    \"a\": {\n      \"Steps\": -1,\n      \"maxSteps\": -1\n    }\n  }" + rest,
+			`invalid config config.json:4:7: agent "a": steps is -1, which is negative`},
+		{"options.headers", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"options\": {\n        \"headers\": {\n          \"Host\": \"x\"\n        }\n      }\n    }\n  }\n}",
+			`invalid config config.json:6:9: provider "a": header "Host" is written by the HTTP client`},
+		{"options.apiKey", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"options\": {\n        \"apiKey\": []\n      }\n    }\n  }\n}",
+			`invalid config config.json:6:19: providers.a.api_key is a list`},
+		{"a permission in opencode's agent", "{\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\",\n  \"agent\": {\n    \"a\": {\n      \"permission\": {\n        \"bash\": \"nope\"\n      }\n    }\n  }\n}",
+			`invalid config config.json:8:9: agent "a" permission "bash": unknown decision "nope"`},
+	} {
+		if got := loadErr(t, c.body); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s:\ngot  %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}
+
+// A message about an MCP server's url does not quote it: its query is
+// where a token from {env:NAME} goes.
+func TestMCPURLMessagesDoNotQuoteTheURL(t *testing.T) {
+	for _, c := range []struct{ url, want string }{
+		{"ftp://example.com/?token=SECRET", `url must be http or https (it is "ftp")`},
+		{"http://exa mple.com/?token=SECRET", `url is not a URL: invalid character " " in host name`},
+	} {
+		err := MCPServerConfig{Type: MCPTransportHTTP, URL: c.url}.Validate()
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: got %v, want %s", c.url, err, c.want)
+		}
+	}
+}
+
+// Past maxListed, a problem is counted and its sentence is not written.
+func TestValidationCountsPastTheList(t *testing.T) {
+	var v validation
+	written := 0
+	for range maxListed + 5 {
+		v.add("shell", "%v", countedString{&written})
+	}
+	if written != maxListed {
+		t.Errorf("%d sentences written, want %d", written, maxListed)
+	}
+	if got, want := v.err().Error(), strings.Repeat("x\n", maxListed)+"and 5 more"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	err := locateIssues(v.err(), []*docIndex{{file: "f", keys: map[string]int{}, values: map[string]int{"shell": 0}, data: []byte("{}"), clean: []byte("{}"), cfg: &Config{Shell: " "}}}, "f")
+	if got := err.Error(); !strings.HasPrefix(got, "invalid config: 25 problems\n") || !strings.HasSuffix(got, "\n  and 5 more") {
+		t.Errorf("got %s", got)
+	}
+}
+
+type countedString struct{ n *int }
+
+func (c countedString) String() string {
+	*c.n++
+	return "x"
+}
+
+// A note is at the key the file writes, also when another spelling of its
+// block ("networK", with a Kelvin sign) is the one the configuration reads.
+func TestNotesStayAtTheirOwnSpelling(t *testing.T) {
+	p := writeDiagConfig(t, "{\n  \"network\": {\"zz\": 1},\n  \"networ\u212a\": {\"zz\": 1}\n}")
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		p + `:2:15: "zz" is not a key localcode reads in network, so it is ignored`,
+		p + ":3:15: \"zz\" is not a key localcode reads in networ\u212a, so it is ignored",
+	}
+	if !reflect.DeepEqual(notes, want) {
+		t.Errorf("got  %q\nwant %q", notes, want)
 	}
 }
 

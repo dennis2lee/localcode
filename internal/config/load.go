@@ -345,6 +345,7 @@ func loadOptional(path string, own bool) (*Config, []string, *docIndex, error) {
 	if err := json.Unmarshal(norm.JSON, &cfg); err != nil {
 		return nil, nil, nil, idx.typeError(norm.JSON, err)
 	}
+	idx.cfg = &cfg
 	// And the one thing the substitution above could not do, because the
 	// file did not ask for it in localcode's spelling: opencode names the
 	// variable holding a provider's key rather than the key. Applied here,

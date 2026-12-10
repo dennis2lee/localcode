@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -46,6 +47,8 @@ func (p problem) String() string {
 type configError struct {
 	kind     string
 	problems []problem
+	// more is how many problems past these were counted and not kept.
+	more int
 }
 
 // maxListed is how many problems one error, or one file's notes, lists
@@ -54,18 +57,21 @@ type configError struct {
 const maxListed = 20
 
 func (e *configError) Error() string {
-	if len(e.problems) == 1 {
+	n := len(e.problems) + e.more
+	if n == 1 {
 		return e.kind + " " + e.problems[0].String()
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s: %d problems", e.kind, len(e.problems))
+	fmt.Fprintf(&b, "%s: %d problems", e.kind, n)
 	for i, p := range e.problems {
 		if i == maxListed {
-			fmt.Fprintf(&b, "\n  and %d more", len(e.problems)-maxListed)
 			break
 		}
 		b.WriteString("\n  ")
 		b.WriteString(p.String())
+	}
+	if listed := min(len(e.problems), maxListed); n > listed {
+		fmt.Fprintf(&b, "\n  and %d more", n-listed)
 	}
 	return b.String()
 }
@@ -83,6 +89,7 @@ func (p *pathIssue) Error() string { return p.msg }
 // sentence alone, as every caller has always read it.
 type validationError struct {
 	issues []pathIssue
+	more   int
 }
 
 func (e *validationError) Error() string {
@@ -90,19 +97,33 @@ func (e *validationError) Error() string {
 	for i, is := range e.issues {
 		msgs[i] = is.msg
 	}
+	if e.more > 0 {
+		msgs = append(msgs, fmt.Sprintf("and %d more", e.more))
+	}
 	return strings.Join(msgs, "\n")
 }
 
-// validation collects problems for a validationError.
+// validation collects problems for a validationError. Past maxListed it
+// counts them and keeps nothing: no error lists more, and a file of fifty
+// thousand refused entries spent seconds writing sentences nobody saw.
 type validation struct {
 	issues []pathIssue
+	more   int
 }
 
 func (v *validation) add(path, format string, args ...any) {
+	if len(v.issues) == maxListed {
+		v.more++
+		return
+	}
 	v.issues = append(v.issues, pathIssue{path: path, msg: fmt.Sprintf(format, args...)})
 }
 
 func (v *validation) addErr(path string, err error) {
+	if len(v.issues) == maxListed {
+		v.more++
+		return
+	}
 	v.issues = append(v.issues, pathIssue{path: path, msg: err.Error()})
 }
 
@@ -110,7 +131,7 @@ func (v *validation) err() error {
 	if len(v.issues) == 0 {
 		return nil
 	}
-	return &validationError{issues: v.issues}
+	return &validationError{issues: v.issues, more: v.more}
 }
 
 // lineCol is the 1-based line and column of byte offset off in data. The
@@ -202,6 +223,8 @@ type docIndex struct {
 	// spelled is, for each path of the configuration this file writes,
 	// the path it writes it at. See raw.
 	spelled map[string]string
+	// cfg is what the file decoded to, before it was merged with others.
+	cfg *Config
 }
 
 // raw is the path in d's file that encoding/json reads into path p of the
@@ -214,10 +237,18 @@ func (d *docIndex) raw(p string) string {
 		d.spelled = map[string]string{}
 		if v, ok := decodeDoc(d.clean); ok {
 			d.spell(v, reflect.TypeFor[Config](), "", "")
+			d.spellMade(v)
 		}
 	}
 	if r, ok := d.spelled[p]; ok {
 		return r
+	}
+	// A path below one the file spells otherwise is spelled the same way
+	// down to it: "Permission.bash", "Instructions[1]".
+	for q := parentPath(p); q != ""; q = parentPath(q) {
+		if r, ok := d.spelled[q]; ok {
+			return r + p[len(q):]
+		}
 	}
 	return p
 }
@@ -225,7 +256,14 @@ func (d *docIndex) raw(p string) string {
 // otherSpellings are the top-level keys the opencode reader takes for
 // localcode's own.
 var otherSpellings = map[string]string{
-	"provider": "providers", "agent": "agents", "mcp": "mcp_servers", "mcpServers": "mcp_servers",
+	"provider": "providers", "agent": "agents", "mode": "agents", "mcp": "mcp_servers", "mcpServers": "mcp_servers",
+}
+
+// aliases are keys a decoder reads into another key's field, when the
+// other is not written: what a message says about the value names the
+// other.
+var aliases = map[reflect.Type]map[string]string{
+	reflect.TypeFor[AgentConfig](): {"maxSteps": "steps"},
 }
 
 // spell records where d's file writes (raw) each path of the
@@ -246,15 +284,26 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 		for _, k := range sortedKeys(m) {
 			name, ft, known := fields.lookup(k)
 			if lc, ok := otherSpellings[k]; !known && ok && canon == "" {
+				if k == "mode" && m["agent"] != nil {
+					// The opencode reader reads "agent" when both are there.
+					continue
+				}
 				name, ft, known = lc, fields[lc], true
 			}
 			if !known {
-				// Not read, so not renamed: the note about it names it
-				// under its parent's other spelling.
-				d.spellAs(joinPath(canon, k), joinPath(raw, k))
+				continue
+			}
+			if _, read := d.spelled[joinPath(canon, name)]; read && m[k] == nil {
+				// null leaves a field as it was, so another spelling's
+				// value is the one read.
 				continue
 			}
 			d.spellAs(joinPath(canon, name), joinPath(raw, k))
+			if to, ok := aliases[t][name]; ok {
+				if _, written := d.spelled[joinPath(canon, to)]; !written {
+					d.spellAs(joinPath(canon, to), joinPath(raw, k))
+				}
+			}
 			if ft != nil {
 				d.spell(m[k], ft, joinPath(raw, k), joinPath(canon, name))
 			}
@@ -268,6 +317,51 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 		a, _ := v.([]any)
 		for i, item := range a {
 			d.spell(item, t.Elem(), indexPath(raw, i), indexPath(canon, i))
+		}
+	}
+}
+
+// spellMade records where the values come from that the opencode reader
+// writes under keys a message can name:
+//
+//   - a provider's api_key, headers, region and profile from its options,
+//     over the key written in the provider's block, as the reader does;
+//   - a permission entry from the "tools" entry that switches it, which
+//     the reader also writes over the permission block's;
+//   - the profile "opencode:default" from a top-level "model", and
+//     "opencode:agent:<name>" from that agent's "model", or the agent.
+//
+// What else it moves (a type from npm, base_url from baseURL, compaction's
+// auto) it takes only when the value is good, and nothing names it.
+func (d *docIndex) spellMade(v any) {
+	root, _ := v.(map[string]any)
+	providers, _ := root["provider"].(map[string]any)
+	for _, name := range sortedKeys(providers) {
+		p, _ := providers[name].(map[string]any)
+		opts, _ := p["options"].(map[string]any)
+		for from, key := range map[string]string{"apiKey": "api_key", "headers": "headers", "region": "region", "profile": "profile"} {
+			if opts[from] != nil {
+				d.spellAs(joinPath(joinPath("providers", name), key), joinPath(joinPath(joinPath("provider", name), "options"), from))
+			}
+		}
+	}
+	tools, _ := root["tools"].(map[string]any)
+	for _, k := range sortedKeys(tools) {
+		for _, name := range ToolsSwitchedBy(k) {
+			d.spellAs(joinPath("permission", name), joinPath("tools", k))
+		}
+	}
+	if _, ok := root["model"].(string); ok {
+		d.spellAs(joinPath("profiles", "opencode:default"), "model")
+	}
+	for _, block := range []string{"agent", "mode", "agents"} {
+		agents, _ := root[block].(map[string]any)
+		for _, name := range sortedKeys(agents) {
+			at := joinPath(block, name)
+			if a, _ := agents[name].(map[string]any); a != nil && a["model"] != nil {
+				at = joinPath(at, "model")
+			}
+			d.spellAs(joinPath("profiles", "opencode:agent:"+name), at)
 		}
 	}
 }
@@ -290,19 +384,49 @@ func (d *docIndex) spellAs(canon, raw string) {
 // The opencode reader names a problem by opencode's own path
 // ("provider.a.npm"), which in a file that spells the block localcode's
 // way is "providers.a", so that spelling is tried too.
+//
+// path is the file's own path to a value, as the {env:} pass, the opencode
+// reader and the walks over the decoded file name it: it is looked for as
+// written, and then as a path of the configuration (see raw), which is
+// how a key opencode's reader renamed is found. A value the reader moved
+// to another key (options.apiKey to api_key) is reported at the nearest
+// key the file writes, its provider's block.
 func (d *docIndex) place(path, msg string) problem {
+	return d.placeAs(path, msg, false)
+}
+
+// placeRead is place for a path of the configuration as Validate names
+// it, which is looked for where the file writes the value that was read.
+func (d *docIndex) placeRead(path, msg string) problem {
+	return d.placeAs(path, msg, true)
+}
+
+func (d *docIndex) placeAs(path, msg string, read bool) problem {
 	for _, cand := range []string{path, localSpelling(path)} {
 		for p := cand; p != ""; p = parentPath(p) {
-			r := d.raw(p)
-			if off, ok := d.keys[r]; ok {
-				return d.at(off, msg)
-			}
-			if off, ok := d.values[r]; ok {
+			if off, ok := d.find(p, read); ok {
 				return d.at(off, msg)
 			}
 		}
 	}
 	return problem{file: d.file, msg: msg}
+}
+
+// find is the offset of p's key, or else of its value.
+func (d *docIndex) find(p string, read bool) (int, bool) {
+	cands := []string{d.raw(p)}
+	if !read {
+		cands = []string{p, d.raw(p)}
+	}
+	for _, c := range cands {
+		if off, ok := d.keys[c]; ok {
+			return off, true
+		}
+		if off, ok := d.values[c]; ok {
+			return off, true
+		}
+	}
+	return 0, false
 }
 
 // localSpelling is an opencode path with its top-level key spelled the
@@ -321,44 +445,63 @@ func localSpelling(path string) string {
 func (d *docIndex) placeValue(path, msg string) problem {
 	// The root is a value too: "the file is a list" is about the first
 	// thing in it.
-	if off, ok := d.values[d.raw(path)]; ok {
-		return d.at(off, msg)
+	for _, c := range []string{path, d.raw(path)} {
+		if off, ok := d.values[c]; ok {
+			return d.at(off, msg)
+		}
 	}
 	return d.place(path, msg)
 }
 
 // supplies reports whether d's file supplies unit, a part of the
-// configuration Config.merge takes from the last file that writes it. An
-// entry of a map is replaced by whatever a later file writes for it. A
-// top-level key is left as it was by null, and, where it is not a
-// pointer, by "" or 0.
+// configuration Config.merge takes from the last file that writes it: an
+// entry of a map (entry), which any value replaces, or a top-level key,
+// which merge takes when the file's value is not the zero one. It asks the
+// Config the file decoded to, so the answer is merge's own, after
+// {env:NAME} is expanded and opencode's spellings are read.
 func (d *docIndex) supplies(unit string, entry bool) bool {
-	off, ok := d.values[d.raw(unit)]
+	if d.cfg == nil {
+		return false
+	}
+	top := unit
+	if entry {
+		top = parentPath(unit)
+	}
+	f, ok := topFields()[top]
 	if !ok {
 		return false
 	}
-	if entry {
-		return true
+	v := reflect.ValueOf(d.cfg).Elem().FieldByIndex(f)
+
+	if !entry {
+		return !v.IsZero()
 	}
-	v := d.clean[off:]
-	if bytes.HasPrefix(v, []byte("null")) {
+	if v.Kind() != reflect.Map {
 		return false
 	}
-	ft := fieldsOf(reflect.TypeFor[Config]())[unit]
-	switch {
-	case ft == nil:
-		return true
-	case ft.Kind() == reflect.String:
-		return !bytes.HasPrefix(v, []byte(`""`))
-	case ft.Kind() >= reflect.Int && ft.Kind() <= reflect.Float64:
-		end := bytes.IndexAny(v, ",} \t\r\n")
-		if end < 0 {
-			end = len(v)
+	return v.MapIndex(reflect.ValueOf(lastKey(unit)).Convert(v.Type().Key())).IsValid()
+}
+
+// topFields is the index of each top-level key's field in Config.
+var topFields = sync.OnceValue(func() map[string][]int {
+	m := map[string][]int{}
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[Config]()) {
+		if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); f.IsExported() && name != "" && name != "-" {
+			m[name] = f.Index
 		}
-		f, err := strconv.ParseFloat(string(v[:end]), 64)
-		return err != nil || f != 0
 	}
-	return true
+	return m
+})
+
+// lastKey is the last key of a path, as the file writes it.
+func lastKey(p string) string {
+	k := strings.TrimPrefix(p[len(parentPath(p)):], ".")
+	if strings.HasPrefix(k, `["`) {
+		if u, err := strconv.Unquote(k[1 : len(k)-1]); err == nil {
+			return u
+		}
+	}
+	return k
 }
 
 // parentPath drops the last key or index of a path.
@@ -1040,7 +1183,7 @@ func locateIssues(err error, docs []*docIndex, file string) error {
 	if !found {
 		return nil
 	}
-	return &configError{kind: "invalid config", problems: sortedProblems(ps)}
+	return &configError{kind: "invalid config", problems: sortedProblems(ps), more: ve.more}
 }
 
 func placeInDocs(docs []*docIndex, path, msg string) (problem, bool) {
@@ -1058,7 +1201,7 @@ func placeInDocs(docs []*docIndex, path, msg string) (problem, bool) {
 	}
 	for i := len(docs) - 1; i >= 0; i-- {
 		if docs[i] != nil && docs[i].supplies(unit, entry) {
-			return docs[i].place(path, msg), true
+			return docs[i].placeRead(path, msg), true
 		}
 	}
 	return problem{}, false
