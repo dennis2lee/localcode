@@ -223,6 +223,9 @@ type docIndex struct {
 	// spelled is, for each path of the configuration this file writes,
 	// the path it writes it at. See raw.
 	spelled map[string]string
+	// moved is, for each value the opencode reader moved to another key,
+	// where the file writes it. See spellMade.
+	moved map[string]string
 	// cfg is what the file decoded to, before it was merged with others.
 	cfg *Config
 }
@@ -233,20 +236,36 @@ type docIndex struct {
 // as the same field, or names a top-level block the way opencode or
 // Claude Code does ("provider").
 func (d *docIndex) raw(p string) string {
+	d.spellings()
+	return below(d.spelled, p)
+}
+
+// movedFrom is where the file writes the value at p of the document the
+// opencode reader wrote, which is p unless the reader moved it there.
+func (d *docIndex) movedFrom(p string) string {
+	d.spellings()
+	return below(d.moved, p)
+}
+
+func (d *docIndex) spellings() {
 	if d.spelled == nil {
-		d.spelled = map[string]string{}
+		d.spelled, d.moved = map[string]string{}, map[string]string{}
 		if v, ok := decodeDoc(d.clean); ok {
 			d.spell(v, reflect.TypeFor[Config](), "", "")
 			d.spellMade(v)
 		}
 	}
-	if r, ok := d.spelled[p]; ok {
+}
+
+// below is p as m writes it: m's own entry for p, or for the nearest
+// ancestor of p, which a path below it follows ("Permission.bash",
+// "Instructions[1]"), or else p.
+func below(m map[string]string, p string) string {
+	if r, ok := m[p]; ok {
 		return r
 	}
-	// A path below one the file spells otherwise is spelled the same way
-	// down to it: "Permission.bash", "Instructions[1]".
 	for q := parentPath(p); q != ""; q = parentPath(q) {
-		if r, ok := d.spelled[q]; ok {
+		if r, ok := m[q]; ok {
 			return r + p[len(q):]
 		}
 	}
@@ -281,6 +300,14 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 	switch {
 	case t.Kind() == reflect.Struct && isObject:
 		fields := fieldsOf(t)
+		// The fields this object writes under their own key, which an
+		// alias does not take the place of.
+		own := map[string]bool{}
+		for _, k := range sortedKeys(m) {
+			if name, _, known := fields.lookup(k); known && m[k] != nil {
+				own[name] = true
+			}
+		}
 		for _, k := range sortedKeys(m) {
 			name, ft, known := fields.lookup(k)
 			if lc, ok := otherSpellings[k]; !known && ok && canon == "" {
@@ -289,6 +316,11 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 					continue
 				}
 				name, ft, known = lc, fields[lc], true
+			}
+			if known && name == "agents" && canon == "" && otherSpellings[k] == "" && (m["agent"] != nil || m["mode"] != nil) {
+				// And it reads "agent" or "mode" over "agents": the two
+				// hold the same, or the file is refused.
+				continue
 			}
 			if !known {
 				continue
@@ -299,10 +331,8 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 				continue
 			}
 			d.spellAs(joinPath(canon, name), joinPath(raw, k))
-			if to, ok := aliases[t][name]; ok {
-				if _, written := d.spelled[joinPath(canon, to)]; !written {
-					d.spellAs(joinPath(canon, to), joinPath(raw, k))
-				}
+			if to, ok := aliases[t][name]; ok && !own[to] {
+				d.spellAs(joinPath(canon, to), joinPath(raw, k))
 			}
 			if ft != nil {
 				d.spell(m[k], ft, joinPath(raw, k), joinPath(canon, name))
@@ -324,24 +354,38 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 // spellMade records where the values come from that the opencode reader
 // writes under keys a message can name:
 //
-//   - a provider's api_key, headers, region and profile from its options,
-//     over the key written in the provider's block, as the reader does;
+//   - a provider's api_key and profile from its options, its region from
+//     options.region on bedrock, and its headers from options.headers
+//     elsewhere, each over the key written in the provider's block, as
+//     the reader does (it tells bedrock by npm, else id, else type);
 //   - a permission entry from the "tools" entry that switches it, which
 //     the reader also writes over the permission block's;
 //   - the profile "opencode:default" from a top-level "model", and
-//     "opencode:agent:<name>" from that agent's "model", or the agent.
+//     "opencode:agent:<name>" from that agent's "model", or the agent, in
+//     the block the reader reads: "agent", or else "mode".
 //
 // What else it moves (a type from npm, base_url from baseURL, compaction's
 // auto) it takes only when the value is good, and nothing names it.
 func (d *docIndex) spellMade(v any) {
 	root, _ := v.(map[string]any)
-	providers, _ := root["provider"].(map[string]any)
-	for _, name := range sortedKeys(providers) {
-		p, _ := providers[name].(map[string]any)
-		opts, _ := p["options"].(map[string]any)
-		for from, key := range map[string]string{"apiKey": "api_key", "headers": "headers", "region": "region", "profile": "profile"} {
-			if opts[from] != nil {
-				d.spellAs(joinPath(joinPath("providers", name), key), joinPath(joinPath(joinPath("provider", name), "options"), from))
+	for _, block := range []string{"provider", "providers"} {
+		providers, _ := root[block].(map[string]any)
+		for _, name := range sortedKeys(providers) {
+			p, _ := providers[name].(map[string]any)
+			opts, _ := p["options"].(map[string]any)
+			bedrock := p["type"] == "bedrock"
+			if npm, ok := p["npm"]; ok {
+				bedrock = npm == "@ai-sdk/amazon-bedrock"
+			} else if id, ok := p["id"]; ok {
+				bedrock = id == "amazon-bedrock"
+			}
+			for from, key := range map[string]string{"apiKey": "api_key", "headers": "headers", "region": "region", "profile": "profile"} {
+				if opts[from] == nil || from == "headers" && bedrock || from == "region" && !bedrock {
+					continue
+				}
+				at := joinPath(joinPath(joinPath(block, name), "options"), from)
+				d.spellAs(joinPath(joinPath("providers", name), key), at)
+				d.moved[joinPath(joinPath("providers", name), key)] = at
 			}
 		}
 	}
@@ -354,15 +398,17 @@ func (d *docIndex) spellMade(v any) {
 	if _, ok := root["model"].(string); ok {
 		d.spellAs(joinPath("profiles", "opencode:default"), "model")
 	}
-	for _, block := range []string{"agent", "mode", "agents"} {
-		agents, _ := root[block].(map[string]any)
-		for _, name := range sortedKeys(agents) {
-			at := joinPath(block, name)
-			if a, _ := agents[name].(map[string]any); a != nil && a["model"] != nil {
-				at = joinPath(at, "model")
-			}
-			d.spellAs(joinPath("profiles", "opencode:agent:"+name), at)
+	block := "agent"
+	if root[block] == nil {
+		block = "mode"
+	}
+	agents, _ := root[block].(map[string]any)
+	for _, name := range sortedKeys(agents) {
+		at := joinPath(block, name)
+		if a, _ := agents[name].(map[string]any); a != nil && a["model"] != nil {
+			at = joinPath(at, "model")
 		}
+		d.spellAs(joinPath("profiles", "opencode:agent:"+name), at)
 	}
 }
 
@@ -381,10 +427,6 @@ func (d *docIndex) spellAs(canon, raw string) {
 // with nothing of it in the file at the file alone: line 1 would say the
 // problem is in the opening brace.
 //
-// The opencode reader names a problem by opencode's own path
-// ("provider.a.npm"), which in a file that spells the block localcode's
-// way is "providers.a", so that spelling is tried too.
-//
 // path is the file's own path to a value, as the {env:} pass, the opencode
 // reader and the walks over the decoded file name it: it is looked for as
 // written, and then as a path of the configuration (see raw), which is
@@ -402,11 +444,9 @@ func (d *docIndex) placeRead(path, msg string) problem {
 }
 
 func (d *docIndex) placeAs(path, msg string, read bool) problem {
-	for _, cand := range []string{path, localSpelling(path)} {
-		for p := cand; p != ""; p = parentPath(p) {
-			if off, ok := d.find(p, read); ok {
-				return d.at(off, msg)
-			}
+	for p := path; p != ""; p = parentPath(p) {
+		if off, ok := d.find(p, read); ok {
+			return d.at(off, msg)
 		}
 	}
 	return problem{file: d.file, msg: msg}
@@ -427,17 +467,6 @@ func (d *docIndex) find(p string, read bool) (int, bool) {
 		}
 	}
 	return 0, false
-}
-
-// localSpelling is an opencode path with its top-level key spelled the
-// way localcode spells it.
-func localSpelling(path string) string {
-	for oc, lc := range map[string]string{"provider": "providers", "agent": "agents", "mcp": "mcp_servers"} {
-		if path == oc || strings.HasPrefix(path, oc+".") || strings.HasPrefix(path, oc+"[") {
-			return lc + path[len(oc):]
-		}
-	}
-	return path
 }
 
 // placeValue is place at the value rather than the key: for a value of
@@ -1110,16 +1139,19 @@ func (d *docIndex) typeError(doc []byte, err error) error {
 	if len(issues) == 0 {
 		return fmt.Errorf("parse config %s: %w", d.file, err)
 	}
+	// The first maxListed are placed and the rest counted, as Validate's.
+	more := max(0, len(issues)-maxListed)
+	issues = issues[:len(issues)-more]
 	ps := make([]problem, len(issues))
 	for i, is := range issues {
-		ps[i] = d.placeValue(is.path, is.msg)
+		ps[i] = d.placeValue(d.movedFrom(is.path), is.msg)
 		if is.path == "" && !strings.HasPrefix(is.msg, "the file is") {
 			// About the whole object but no key in it: line 1 would point
 			// at its opening brace.
 			ps[i] = problem{file: d.file, msg: is.msg}
 		}
 	}
-	return &configError{kind: "invalid config", problems: sortedProblems(ps)}
+	return &configError{kind: "invalid config", problems: sortedProblems(ps), more: more}
 }
 
 // unknownKeyNotes is a note for every key in doc, this file as the loader
@@ -1131,17 +1163,18 @@ func (d *docIndex) unknownKeyNotes(doc []byte) []string {
 	}
 	var keys []unknownKey
 	unknownKeys(v, reflect.TypeFor[Config](), "", &keys)
+	more := max(0, len(keys)-maxListed)
+	keys = keys[:len(keys)-more]
 	ps := make([]problem, len(keys))
 	for i, u := range keys {
 		ps[i] = d.place(u.path, unknownKeyNote(u))
 	}
 	var notes []string
-	for i, p := range sortedProblems(ps) {
-		if i == maxListed {
-			notes = append(notes, fmt.Sprintf("%s: and %d more keys localcode does not read", d.file, len(ps)-maxListed))
-			break
-		}
+	for _, p := range sortedProblems(ps) {
 		notes = append(notes, p.String())
+	}
+	if more > 0 {
+		notes = append(notes, fmt.Sprintf("%s: and %d more keys localcode does not read", d.file, more))
 	}
 	return notes
 }

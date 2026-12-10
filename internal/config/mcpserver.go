@@ -251,15 +251,13 @@ func (c MCPServerConfig) Validate() error {
 		if c.Cwd != "" {
 			return fmt.Errorf(`%s server must not set "cwd"`, t)
 		}
-		// Neither message quotes the url: a token in its query is a
-		// natural place for an {env:NAME}, and these are printed.
+		// Neither message quotes the url, or a part of it, as net/url's
+		// own error does ("invalid port \":<text>\" after host"): a token
+		// in it is a natural place for an {env:NAME}, and these are
+		// printed.
 		u, err := url.Parse(c.URL)
 		if err != nil {
-			var ue *url.Error
-			if errors.As(err, &ue) {
-				err = ue.Err
-			}
-			return fmt.Errorf("url is not a URL: %w", err)
+			return errors.New("url is not a URL")
 		}
 		if u.Scheme != "http" && u.Scheme != "https" {
 			return fmt.Errorf("url must be http or https (it is %q)", u.Scheme)

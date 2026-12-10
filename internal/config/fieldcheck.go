@@ -130,8 +130,9 @@ func typeIssues(v any, t reflect.Type, path string, out *[]pathIssue) {
 				// false and autoupdate is true, which disagree") is
 				// refused for neither alone: it is at the key it names
 				// first.
+				first, _, _ := strings.Cut(msg, " ")
 				for _, k := range sortedKeys(m) {
-					if at == path && strings.HasPrefix(msg, k+" ") {
+					if at == path && strings.EqualFold(first, k) {
 						at = joinPath(path, k)
 					}
 				}

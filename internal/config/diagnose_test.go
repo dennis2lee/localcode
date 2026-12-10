@@ -704,17 +704,128 @@ func TestPlacesFollowWhereTheValueIsWritten(t *testing.T) {
 	}
 }
 
+// Where a file writes a setting in more than one place, the problem is
+// said where the value the reader used is written.
+func TestPlacesFollowTheReader(t *testing.T) {
+	const rest = ",\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\"\n}"
+	const missing = `model "missing/m" names provider "missing"`
+	for _, c := range []struct{ name, body, want string }{
+		// opencode's options are read in localcode's spelling of the block
+		// too, and over the key written beside them.
+		{"options.headers in providers", "{\n  \"providers\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"options\": {\n        \"headers\": {\n          \"Host\": \"x\"\n        }\n      }\n    }\n  }\n}",
+			`config.json:6:9: provider "a": header "Host"`},
+		{"options.apiKey over api_key", "{\n  \"providers\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"api_key\": \"ok\",\n      \"options\": {\n        \"apiKey\": []\n      }\n    }\n  }\n}",
+			`config.json:7:19: providers.a.api_key is a list`},
+		{"options.region over region on bedrock", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"bedrock\",\n      \"region\": \"us-east-1\",\n      \"options\": {\n        \"region\": 123\n      }\n    }\n  }\n}",
+			`config.json:7:19: providers.a.region is a number`},
+		// Elsewhere options.region is dropped, and the region is the one
+		// written.
+		{"options.region elsewhere", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"region\": 123,\n      \"options\": {\n        \"region\": \"us-east-1\"\n      }\n    }\n  }\n}",
+			`config.json:5:17: providers.a.region is a number`},
+		// Which is bedrock is the reader's: npm, else id, else type.
+		{"options.region on bedrock by npm", "{\n  \"provider\": {\n    \"a\": {\n      \"npm\": \"@ai-sdk/amazon-bedrock\",\n      \"region\": \"us-east-1\",\n      \"options\": {\n        \"region\": 123\n      }\n    }\n  }\n}",
+			`config.json:7:19: providers.a.region is a number`},
+		{"options.region on bedrock by id", "{\n  \"provider\": {\n    \"a\": {\n      \"id\": \"amazon-bedrock\",\n      \"region\": \"us-east-1\",\n      \"options\": {\n        \"region\": 123\n      }\n    }\n  }\n}",
+			`config.json:7:19: providers.a.region is a number`},
+		// And on bedrock options.headers is not read.
+		{"options.headers on bedrock", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"bedrock\",\n      \"headers\": {\"X-Foo\": \"bar\"},\n      \"options\": {\n        \"headers\": {}\n      }\n    }\n  }\n}",
+			`config.json:5:7: provider "a": headers is not supported on a bedrock provider`},
+		// A profile made from an agent's model comes from the block the
+		// reader reads, and only from opencode's.
+		{"a hand-written opencode:agent profile", "{\n  \"Profiles\": {\n    \"opencode:agent:w\": {\"provider\": \"missing\", \"model\": \"m\"}\n  },\n  \"agents\": {\n    \"w\": {\"profile\": \"opencode:agent:w\"}\n  }\n}",
+			"config.json:3:5: " + missing},
+		{"agent beside mode", "{\n  \"agent\": {\"w\": {\"model\": \"missing/m\"}},\n  \"mode\": {\"w\": {\"model\": \"missing/m\"}}" + rest,
+			"config.json:2:19: " + missing},
+		{"mode beside agents", "{\n  \"mode\": {\"w\": {\"model\": \"missing/m\"}},\n  \"agents\": {\"w\": {\"model\": \"missing/m\"}}" + rest,
+			"config.json:2:18: " + missing},
+		{"agent beside agents, a key in them", "{\n  \"agent\": {\"w\": {\"steps\": -1}},\n  \"agents\": {\"w\": {\"steps\": -1}}" + rest,
+			`config.json:2:19: agent "w": steps is -1, which is negative`},
+		{"agent beside agents", "{\n  \"agent\": {\"w\": {\"model\": \"missing/m\"}},\n  \"agents\": {\"w\": {\"model\": \"missing/m\"}}" + rest,
+			"config.json:2:19: " + missing},
+		// What the reader refuses is said in the block it read.
+		{"a refusal in mode beside agents", "{\n  \"mode\": {\n    \"a\": {\"disable\": true}\n  },\n  \"agents\": {\n    \"a\": {\"disable\": true}\n  }\n}",
+			`config.json:3:11: agent "a": disable is true`},
+		{"a refusal in providers beside provider", "{\n  \"provider\": {\n    \"good\": {\"type\": \"anthropic\"}\n  },\n  \"providers\": {\n    \"bad\": {\"npm\": \"unknown-pkg\"}\n  }\n}",
+			`config.json:6:13: provider "bad": npm is "unknown-pkg"`},
+		{"the same name in both", "{\n  \"provider\": {\n    \"a\": {\"npm\": \"@ai-sdk/anthropic\"}\n  },\n  \"providers\": {\n    \"a\": {\"npm\": \"unknown-pkg\"}\n  }\n}",
+			`config.json:6:11: provider "a": npm is "unknown-pkg"`},
+		// A decoder's sentence about two keys is at the first it names,
+		// in whatever case the file writes it.
+		{"two keys, one in another case", "{\n  \"shell\": \"bash\",\n  \"Auto_Update\": false,\n  \"autoupdate\": true\n}",
+			"config.json:3:18: auto_update is false and autoupdate is true"},
+		{"Steps beside maxSteps, disagreeing", "{\n  \"agents\": {\n    \"a\": {\n      \"Steps\": 1,\n      \"maxSteps\": 2\n    }\n  }\n}",
+			"config.json:4:16: agents.a: steps is 1 and maxSteps is 2"},
+		// Of two spellings of the alias, the decoder reads the later.
+		{"MAXSTEPS beside maxSteps", "{\n  \"agents\": {\n    \"a\": {\n      \"MAXSTEPS\": 5,\n      \"maxSteps\": -1\n    }\n  }" + rest,
+			`config.json:5:7: agent "a": steps is -1, which is negative`},
+		{"a null alias beside maxSteps", "{\n  \"agents\": {\n    \"a\": {\n      \"MAXSTEPS\": null,\n      \"maxSteps\": -1\n    }\n  }" + rest,
+			`config.json:5:7: agent "a": steps is -1, which is negative`},
+	} {
+		if got := loadErr(t, c.body); !strings.Contains(got, c.want) {
+			t.Errorf("%s:\ngot  %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}
+
+// Past 20, the 20 listed are the first the checks find, which walk keys
+// in order: here the last lines of the file.
+func TestListedAreTheFirstFound(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("{\n  \"providers\": {\n")
+	for i := 24; i >= 0; i-- {
+		fmt.Fprintf(&b, "    \"p%02d\": {\"type\": \"anthropic\", \"max_concurrent_tasks\": \"x\"},\n", i)
+	}
+	b.WriteString("    \"q\": {\"type\": \"anthropic\"}\n  }\n}")
+	got := loadErr(t, b.String())
+	if !strings.Contains(got, "config.json:27:") || strings.Contains(got, "config.json:3:") || !strings.HasSuffix(got, "and 5 more") {
+		t.Errorf("wrong kinds: got\n%s", got)
+	}
+
+	b.Reset()
+	b.WriteString("{\n")
+	for i := 24; i >= 0; i-- {
+		fmt.Fprintf(&b, "  \"zz%02d\": 1,\n", i)
+	}
+	b.WriteString("  \"shell\": \"bash\"\n}")
+	p := writeDiagConfig(t, b.String())
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 21 || !strings.HasPrefix(notes[19], p+":26:3: ") || strings.HasPrefix(notes[0], p+":2:3: ") {
+		t.Errorf("notes: got %q", notes)
+	}
+}
+
 // A message about an MCP server's url does not quote it: its query is
 // where a token from {env:NAME} goes.
 func TestMCPURLMessagesDoNotQuoteTheURL(t *testing.T) {
 	for _, c := range []struct{ url, want string }{
 		{"ftp://example.com/?token=SECRET", `url must be http or https (it is "ftp")`},
-		{"http://exa mple.com/?token=SECRET", `url is not a URL: invalid character " " in host name`},
+		{"http://exa mple.com/?token=SECRET", "url is not a URL"},
+		// net/url quotes the port it cannot read.
+		{"http://user:SECRET/mcp", "url is not a URL"},
 	} {
 		err := MCPServerConfig{Type: MCPTransportHTTP, URL: c.url}.Validate()
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%s: got %v, want %s", c.url, err, c.want)
 		}
+	}
+}
+
+// A path with nothing of it in the file is said at the file alone, not at
+// line 1, which would point at the opening brace.
+func TestAPathNotInTheFileIsAtTheFile(t *testing.T) {
+	body := "{\n  \"shell\": \"bash\"\n}"
+	idx, err := checkJSON("f", []byte(body), []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := idx.place("network.egress", "m").String(); got != "f: m" {
+		t.Errorf("got %s", got)
+	}
+	if got := idx.place("shell.x", "m").String(); got != "f:2:3: m" {
+		t.Errorf("got %s", got)
 	}
 }
 
@@ -769,6 +880,16 @@ func TestLongListsAreCut(t *testing.T) {
 	lines := strings.Split(got, "\n")
 	if len(lines) != 22 || lines[0] != "invalid config: 25 problems" || lines[21] != "  and 5 more" ||
 		lines[20] != "  config.json:2:77: instructions[19] is a number; it takes a string, in double quotes" {
+		t.Errorf("got\n%s", got)
+	}
+
+	// What the opencode reader refuses is listed the same way.
+	var tools []string
+	for i := range 25 {
+		tools = append(tools, fmt.Sprintf(`"t%02d": 1`, i))
+	}
+	got = loadErr(t, "{\n  \"tools\": {"+strings.Join(tools, ", ")+"}\n}")
+	if lines := strings.Split(got, "\n"); len(lines) != 22 || lines[0] != "config: 25 problems" || lines[21] != "  and 5 more" {
 		t.Errorf("got\n%s", got)
 	}
 
