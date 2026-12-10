@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"sync"
 	"testing"
-	"time"
 
 	"localcode/internal/events"
 )
@@ -37,37 +36,34 @@ var settingWriters = []struct{ path, body, field string }{
 // stop is called, in the order they arrive.
 func announcements(t *testing.T, d *Daemon) (stop func() []events.Event) {
 	t.Helper()
-	ch, unsub := d.daemonEvents.subscribe()
-	var (
-		mu   sync.Mutex
-		got  []events.Event
-		done = make(chan struct{})
-		quit = make(chan struct{})
-	)
-	go func() {
-		defer close(done)
+	// A channel of its own, large enough to hold every announcement, read
+	// at stop. subscribe's holds eight and send drops what does not fit,
+	// and a goroutine reading it was kept from running often enough under
+	// the race lane to lose two of eleven (a gate on 2026-12-09). send runs
+	// before a handler answers, so what was sent before stop is in the
+	// channel already.
+	b := d.daemonEvents
+	ch := make(chan events.Event, 1024)
+	b.mu.Lock()
+	id := b.next
+	b.next++
+	b.subs[id] = ch
+	b.mu.Unlock()
+	return func() []events.Event {
+		b.mu.Lock()
+		delete(b.subs, id)
+		b.mu.Unlock()
+		var got []events.Event
 		for {
 			select {
 			case ev := <-ch:
 				if ev.Type == events.TypeSettingsChanged {
-					mu.Lock()
 					got = append(got, ev)
-					mu.Unlock()
 				}
-			case <-quit:
-				return
+			default:
+				return got
 			}
 		}
-	}()
-	return func() []events.Event {
-		// What was sent before stop is in the channel already: drain it.
-		time.Sleep(50 * time.Millisecond)
-		close(quit)
-		<-done
-		unsub()
-		mu.Lock()
-		defer mu.Unlock()
-		return got
 	}
 }
 
