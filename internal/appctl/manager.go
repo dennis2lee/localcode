@@ -185,6 +185,14 @@ func (m *Manager) SetListen(host string, loopbackOnly bool) {
 	m.listen, m.loopback = host, loopbackOnly
 }
 
+// LoopbackOnly reports whether only this computer can reach the daemon,
+// as SetListen was told.
+func (m *Manager) LoopbackOnly() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loopback
+}
+
 // ListenHost is the host the daemon listens on, as SetListen was told.
 func (m *Manager) ListenHost() string {
 	m.mu.Lock()

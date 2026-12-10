@@ -48,6 +48,10 @@ func (d *Daemon) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("parse upload: %w", err))
 		return
 	}
+	// The temporary files a parse keeps are removed whatever is answered.
+	// Go removes them itself only when the parse fails, so an upload
+	// refused after it as too large left one behind. (Found by review.)
+	defer r.MultipartForm.RemoveAll()
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf(`missing "file" form field: %w`, err))

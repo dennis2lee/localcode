@@ -370,6 +370,20 @@ func (d *Daemon) handleSetApps(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, appctl.ErrSettling)
 		return
 	}
+	// On only from this computer, and only on a daemon that serves this
+	// computer alone. Turned on from another device, or where apps cannot
+	// work, the switch was saved to config.json and was on at the next
+	// start that serves this computer alone, which nobody here chose. Off
+	// is open from anywhere: it is how someone stops the model. (Found by
+	// review.)
+	if req.Enabled && !loopbackClient(r) {
+		writeError(w, http.StatusForbidden, errors.New("refused: apps on this computer are turned on only from this computer"))
+		return
+	}
+	if req.Enabled && d.Apps != nil && !d.Apps.LoopbackOnly() {
+		writeError(w, http.StatusConflict, errors.New("apps on this computer work only while localcode serves this computer alone, and this one serves other devices too"))
+		return
+	}
 	d.Loop.Config.SetAppsRuntime(req.Enabled)
 	if !req.Enabled {
 		d.closeAppsAll()
@@ -447,8 +461,9 @@ func appsSettledRoute(r *http.Request) bool {
 // one that stops or restricts the model, an ordinary message, or the
 // page's own layout, none of which approves anything.
 //
-//   - POST /api/settings/apps: its handler refuses turning apps on, and
-//     never turning them off.
+//   - POST /api/settings/apps: its handler refuses turning apps on (as
+//     it does from another computer, or on a daemon another computer can
+//     reach), and never turning them off.
 //   - POST .../apps/{app}/hold: the manager refuses a release then.
 //   - DELETE .../apps/{app}: a disconnect.
 //   - POST .../cancel and POST /api/tasks/{task}/cancel: stopping a turn

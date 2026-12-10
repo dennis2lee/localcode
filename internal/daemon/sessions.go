@@ -563,9 +563,13 @@ func (d *Daemon) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	// claiming the session is what the tracker's turn slot means, and a
 	// claim nobody can cancel would strand the session if this handler
 	// died. The deferred end releases it either way.
+	//
+	// Exclusive, as archive's is: a message arriving during the delete is
+	// refused, where a plain claim accepted it for a turn that would never
+	// run and answered 202. (Found by review.)
 	_, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	if !d.turns.begin(id, cancel) {
+	if !d.turns.beginExclusive(id, cancel) {
 		writeError(w, http.StatusConflict, fmt.Errorf("session %s has a turn in progress", id))
 		return
 	}
