@@ -47,11 +47,23 @@ func TestATurnThatStartedWithTheBrowserKeepsItAcrossASwitch(t *testing.T) {
 	if loop.browserUsable(WithSessionID(turn, "child")) {
 		t.Error("a sub-agent running under the turn's context was given the conversation's browser")
 	}
+	if !loop.hiddenTools(WithSessionID(turn, "child"))[BrowserToolName] {
+		t.Error("a sub-agent's tool list was given the browser by the conversation's turn")
+	}
+	if loop.hiddenTools(turn)[BrowserToolName] {
+		t.Error("the turn's own tool list dropped the browser it started with")
+	}
 	if loop.browserUsable(loop.pinBrowser(turn, "s1")) {
 		t.Error("a turn that started without the browser was given it by an earlier turn's start")
 	}
 	if loop.browserUsable(WithSessionID(context.Background(), "s1")) {
 		t.Error("a call outside any turn was given the browser")
+	}
+	watching["s1"] = true
+	child := loop.pinBrowser(WithSessionID(context.Background(), "s1"), "child")
+	watching["s1"] = false
+	if loop.browserUsable(WithSessionID(child, "child")) {
+		t.Error("a turn of a conversation nobody watched was recorded with the browser of the conversation its context named")
 	}
 	loop.BrowserWindowOpen = nil
 	if loop.browserUsable(turn) {
@@ -147,4 +159,71 @@ func TestTheBrowserToolRunsAfterTheWindowSwitchesAway(t *testing.T) {
 	if !res.Refused || !strings.Contains(res.Content, "not available") {
 		t.Errorf("a turn that started without the browser: %q, want the refusal", res.Content)
 	}
+}
+
+// The turn's tool list goes by the answer the turn recorded at its start,
+// not by a second look at the window: the two looks could differ, and a
+// turn shown the tool then lost it at the switch (found by review).
+func TestTheToolListGoesByTheTurnsRecordedStart(t *testing.T) {
+	run := func(t *testing.T, atStart bool) (shown, usableAfter bool) {
+		var mu sync.Mutex
+		calls := 0
+		prov := a03Provider(func(_ context.Context, req provider.ChatRequest) ([]provider.StreamEvent, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls++
+			if calls == 1 {
+				for _, tool := range req.Tools {
+					if tool.Name == BrowserToolName {
+						shown = true
+					}
+				}
+				return a03Call("c1", "probe", `{}`, "tool_use"), nil
+			}
+			return a03Text("done"), nil
+		})
+		loop, _ := a03Loop(t, context.Background(), a03Config(nil, nil), prov)
+		var wmu sync.Mutex
+		reads, away := 0, false
+		// The first look is the turn's start; the window changes before
+		// the next.
+		loop.BrowserViewing = func(string) bool {
+			wmu.Lock()
+			defer wmu.Unlock()
+			reads++
+			if reads == 1 {
+				return atStart
+			}
+			return !atStart && !away
+		}
+		loop.BrowserWindowOpen = func() bool { return true }
+		loop.Config.SetBrowserRuntime(true)
+		m := browser.NewManager(browser.Options{ChromePath: filepath.Join(t.TempDir(), "no-browser"), DataDir: t.TempDir()})
+		loop.Tools.Register(NewBrowserTool(loop, m))
+		loop.Tools.Register(browserProbe{loop: loop, got: &usableAfter, away: func() {
+			wmu.Lock()
+			defer wmu.Unlock()
+			away = true
+		}})
+		if _, err := loop.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := loop.SendMessage(ctx, "s1", "general-purpose", "save the pages"); err != nil {
+			t.Fatal(err)
+		}
+		return shown, usableAfter
+	}
+	t.Run("shown at the start", func(t *testing.T) {
+		shown, usable := run(t, true)
+		if !shown || !usable {
+			t.Errorf("a turn that started with the window on it: tool shown %v, usable after the switch %v; want both", shown, usable)
+		}
+	})
+	t.Run("not shown at the start", func(t *testing.T) {
+		if shown, _ := run(t, false); shown {
+			t.Error("a turn that started without the window on it was shown the tool, and would lose it at a switch")
+		}
+	})
 }

@@ -65,9 +65,25 @@ type browserTurn struct {
 }
 
 // pinBrowser records at a turn's start whether the browser is offered to
-// it. Every turn sets it, so an earlier turn's answer is never read.
+// it. Every turn sets it, so an earlier turn's answer is never read. It
+// asks for sessionID, whatever conversation ctx names.
 func (l *Loop) pinBrowser(ctx context.Context, sessionID string) context.Context {
-	return context.WithValue(ctx, browserTurnKey{}, browserTurn{sessionID: sessionID, offered: l.browserOffered(ctx)})
+	offered := l.browserOffered(WithSessionID(ctx, sessionID))
+	return context.WithValue(ctx, browserTurnKey{}, browserTurn{sessionID: sessionID, offered: offered})
+}
+
+// browserTurnOffered is the turn's answer recorded at its start, for its
+// tool list, so the list and the calls in the turn go by one answer: two
+// reads of the window could differ when the window came to the
+// conversation between them, and the turn was shown the tool and lost it
+// at the switch (found by review). Outside a turn, or under another
+// conversation's, it is asked now.
+func (l *Loop) browserTurnOffered(ctx context.Context) bool {
+	sessionID, ok := SessionIDFromContext(ctx)
+	if pin, pinned := ctx.Value(browserTurnKey{}).(browserTurn); ok && pinned && pin.sessionID == sessionID {
+		return pin.offered
+	}
+	return l.browserOffered(ctx)
 }
 
 // browserUsable reports whether a browser call in this turn may run now:

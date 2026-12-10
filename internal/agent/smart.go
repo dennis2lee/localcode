@@ -446,7 +446,7 @@ func (l *Loop) hiddenTools(ctx context.Context) map[string]bool {
 	// where the panel shows it and they can take it over. Off, or with no
 	// GUI window on this conversation, the tool is not offered: a page the
 	// model works in where nobody can see it is not what was asked for.
-	if !l.browserOffered(ctx) {
+	if !l.browserTurnOffered(ctx) {
 		hidden[BrowserToolName] = true
 	}
 	// SSH while it is on and the turn has somebody to answer a host key

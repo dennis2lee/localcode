@@ -12,7 +12,8 @@
 // stream it opens is also how the daemon knows a GUI window is showing
 // this conversation, which is the condition for the model being offered
 // the browser at all: closing the stream (the setting going off, another
-// conversation opened) takes the tool away with it.
+// conversation opened) takes the tool away from the conversation's next
+// turn. A turn that has it keeps it while a window shows a browser panel.
 //
 // The page does not close a stream itself. WebKit (the macOS window) goes
 // on loading a multipart <img> after its src changes or is removed, and

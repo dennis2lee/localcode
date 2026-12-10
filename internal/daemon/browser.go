@@ -104,7 +104,19 @@ type browserStreams struct {
 	open map[string]*browserStream
 	// released counts the entries in open that are releases.
 	released int
+	// gone is when a page's stream last ended with no later one of the
+	// page's in its place. A release does not set it.
+	gone time.Time
 }
+
+// streamSwitchGrace is how long a page whose stream ended is still taken
+// for a window showing a browser panel. A switch to another conversation
+// ends the old stream and opens the next: WebKit keeps the old one until
+// the next replaces it (take), and Chromium (the window on Windows)
+// cancels it itself, so its end can reach localcode before the next one
+// does (found by review). A window that closed is still counted for this
+// long.
+const streamSwitchGrace = 3 * time.Second
 
 type browserStream struct {
 	n   int64
@@ -145,6 +157,7 @@ func (s *browserStreams) take(viewer string, n int64, end context.CancelFunc) (f
 		defer s.mu.Unlock()
 		if s.open[viewer] == mine {
 			delete(s.open, viewer)
+			s.gone = time.Now()
 		}
 	}, true
 }
@@ -180,14 +193,16 @@ func (s *browserStreams) release(viewer string, n int64) {
 	s.open[viewer] = &browserStream{n: n}
 }
 
-// holding reports whether any page holds a stream. take swaps a page's
-// stream for its next under one lock, so a switch to another conversation
-// is never seen as no stream at all; the count of viewers can be, between
-// the old stream's end and the new one's start.
+// holding reports whether any page holds a stream, or held one less than
+// streamSwitchGrace ago. take swaps a page's stream for its next under one
+// lock, and the grace covers a page that ended its stream first, so a
+// switch to another conversation is not seen as no stream at all. The
+// count of viewers can be, between the old stream's end and the new
+// one's start.
 func (s *browserStreams) holding() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.open) > s.released
+	return len(s.open) > s.released || (!s.gone.IsZero() && time.Since(s.gone) < streamSwitchGrace)
 }
 
 // BrowserViewing reports whether a GUI window is showing sessionID's
