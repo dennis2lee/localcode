@@ -374,6 +374,7 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	d := daemon.New(loop, broker, tasks, mcpManager, daemon.WebFS(), version)
 	d.Browser = browserManager
 	loop.BrowserViewing = d.BrowserViewing
+	loop.BrowserWindowOpen = d.BrowserWindowOpen
 	loop.CloseBrowser = browserManager.Close
 	// Where each conversation's tabs are kept for a restart to open again.
 	// Nothing is read or written until the daemon begins serving

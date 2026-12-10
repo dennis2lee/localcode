@@ -90,6 +90,9 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 	// Safe to set early: every reader either wants it or ignores its
 	// absence, and runTools setting it again is the same value.
 	ctx = WithSessionID(ctx, sessionID)
+	// Whether this turn has the browser, kept for the whole turn: see
+	// browserUsable.
+	ctx = l.pinBrowser(ctx, sessionID)
 	ctx = config.WithAgent(ctx, resolveAgent)
 	// Who is working on this, for the delegation tools: see
 	// delegation_chain.go.

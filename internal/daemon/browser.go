@@ -73,6 +73,13 @@ func (v *browserViewers) watching(id string) bool {
 	return v.n[id] > 0
 }
 
+// anyone reports whether any conversation has a stream open.
+func (v *browserViewers) anyone() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return len(v.n) > 0
+}
+
 // browserStreams holds the frame stream each page has open, by the viewer
 // ID the page sends with it, so a page has one stream at a time.
 //
@@ -173,10 +180,28 @@ func (s *browserStreams) release(viewer string, n int64) {
 	s.open[viewer] = &browserStream{n: n}
 }
 
+// holding reports whether any page holds a stream. take swaps a page's
+// stream for its next under one lock, so a switch to another conversation
+// is never seen as no stream at all; the count of viewers can be, between
+// the old stream's end and the new one's start.
+func (s *browserStreams) holding() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.open) > s.released
+}
+
 // BrowserViewing reports whether a GUI window is showing sessionID's
 // browser panel. Loop.BrowserViewing is set to this.
 func (d *Daemon) BrowserViewing(sessionID string) bool {
 	return d.Browser != nil && d.browserViewers.watching(sessionID)
+}
+
+// BrowserWindowOpen reports whether a GUI window is showing any
+// conversation's browser panel. Loop.BrowserWindowOpen is set to this.
+// The page's streams are asked first, for the switch; a stream opened
+// without a viewer ID is not among them.
+func (d *Daemon) BrowserWindowOpen() bool {
+	return d.Browser != nil && (d.browserStreams.holding() || d.browserViewers.anyone())
 }
 
 // browserFor answers the requests below with the conversation's browser,

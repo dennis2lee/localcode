@@ -41,6 +41,50 @@ func (l *Loop) browserOffered(ctx context.Context) bool {
 	return ok && l.BrowserViewing(sessionID)
 }
 
+// A turn that started with the browser keeps it when the person switches
+// the window to another conversation. The tab goes on in the background,
+// and the panel shows it again when they come back. Without this the
+// model's next call was refused and the work stopped half done (a
+// person's report: links being saved one by one, and a switch to do
+// something else in the meantime).
+//
+// The turn keeps it while a GUI window still shows some conversation's
+// browser panel, so the person can come back to it and take it over.
+// With the setting off, the window closed, or in a turn that started
+// without it, each call is refused as before. A new turn is offered the
+// browser by where the conversation is shown, as before.
+
+type browserTurnKey struct{}
+
+// browserTurn is what a turn was offered at its start, and for which
+// conversation: a sub-agent's turn runs under its parent's context, and
+// a conversation's next turn under the same root, and neither inherits it.
+type browserTurn struct {
+	sessionID string
+	offered   bool
+}
+
+// pinBrowser records at a turn's start whether the browser is offered to
+// it. Every turn sets it, so an earlier turn's answer is never read.
+func (l *Loop) pinBrowser(ctx context.Context, sessionID string) context.Context {
+	return context.WithValue(ctx, browserTurnKey{}, browserTurn{sessionID: sessionID, offered: l.browserOffered(ctx)})
+}
+
+// browserUsable reports whether a browser call in this turn may run now:
+// offered now, or offered when the turn started and still on, attended,
+// and with a GUI window showing a browser panel.
+func (l *Loop) browserUsable(ctx context.Context) bool {
+	if l.browserOffered(ctx) {
+		return true
+	}
+	if l.Config == nil || !l.Config.BrowserLive() || l.BrowserWindowOpen == nil || Unattended(ctx) {
+		return false
+	}
+	sessionID, ok := SessionIDFromContext(ctx)
+	pin, _ := ctx.Value(browserTurnKey{}).(browserTurn)
+	return ok && pin.offered && pin.sessionID == sessionID && l.BrowserWindowOpen()
+}
+
 // BrowserTool drives the conversation's tab.
 type BrowserTool struct {
 	loop    *Loop
@@ -213,8 +257,10 @@ func (t BrowserTool) Execute(ctx context.Context, input json.RawMessage) tools.R
 	// Asked again on every call, not only when the turn's tools were
 	// chosen: the setting can go off and the window close in the middle
 	// of a turn, and an agent whose own tools list names "browser" is
-	// handed the tool without the offering rule being asked at all.
-	if t.loop == nil || !t.loop.browserOffered(ctx) {
+	// handed the tool without the offering rule being asked at all. A
+	// switch to another conversation in the window does not end it (see
+	// browserUsable).
+	if t.loop == nil || !t.loop.browserUsable(ctx) {
 		return tools.Result{Content: "the browser is not available: it is off, or this conversation is not open in the desktop window", IsError: true, Refused: true}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)

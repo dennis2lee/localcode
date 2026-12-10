@@ -5105,6 +5105,7 @@ Everything the copied profile is signed in to is reachable by the model. Turn th
 
 * The desktop window only. A Web UI in another browser, the TUI and `localcode run` never have the browser.
 * The model is offered the `browser` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run. A panel hidden as soon as it was shown counts as hidden, whichever of the two requests reaches localcode first.
+* A turn offered the browser keeps it to its end when the window switches to another conversation. The tab goes on in the background, and the panel shows it again on the way back. The turn loses it when the setting goes off or no desktop window shows a browser panel. A remote desktop or an app on this computer is refused from the switch on.
 * The browser runs with no window of its own. The panel is its window.
 * One browser serves the daemon. Every conversation shares the copied sign-ins.
 * A second localcode on the same machine cannot use the browser while the first one runs it. The tool says which process holds it. Once the first one's browser quits, the second can start its own.

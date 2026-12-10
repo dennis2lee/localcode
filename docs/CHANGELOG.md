@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+* A turn that started with the browser keeps it when the desktop window switches to another conversation, while a window shows a browser panel. Each browser call after the switch was refused with "this conversation is not open in the desktop window", and the work stopped. See [Browser](USAGE.md#browser)
+
 ## v0.202.0
 
 Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks, MCP, the browser, the Web UI and the TUI.

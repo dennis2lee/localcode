@@ -258,6 +258,10 @@ type Loop struct {
 	// conversation's browser panel right now. The browser tool is offered
 	// only then: see hiddenTools. Nil (no daemon, no GUI) means never.
 	BrowserViewing func(sessionID string) bool
+	// BrowserWindowOpen reports whether a GUI window shows the browser
+	// panel of any conversation. A turn that started with the browser
+	// keeps it while one does: see browserUsable. Nil means never.
+	BrowserWindowOpen func() bool
 	// CloseSSH closes every SSH connection, for "/ssh off". Nil when
 	// there is no SSH manager.
 	CloseSSH func()
