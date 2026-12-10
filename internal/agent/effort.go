@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -51,7 +52,7 @@ func (l *Loop) routeEffort(sessionID, agentName, text string) (bool, error) {
 	}
 	l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
 
-	profileName, profile := l.profileOrZero(agentName)
+	profileName, profile := l.answeringProfile(sessionID, agentName)
 	arg = strings.ToLower(strings.TrimSpace(arg))
 
 	switch arg {
@@ -207,7 +208,7 @@ func (l *Loop) EffortView(sessionID string) EffortView {
 			agentName = sess.Agent
 		}
 	}
-	_, profile := l.profileOrZero(agentName)
+	_, profile := l.answeringProfile(sessionID, agentName)
 
 	level, source := provider.Effort(profile.Effort), "profile"
 	if level == provider.EffortUnset {
@@ -285,6 +286,20 @@ func (l *Loop) SetSessionEffort(sessionID, level string) (EffortView, error) {
 	}
 	l.AnnounceEffort(sessionID)
 	return l.EffortView(sessionID), nil
+}
+
+// answeringProfile is the profile the next turn answers on, resolved as
+// the turn resolves it: the model this conversation chose, then a Smart
+// Agent specialist's, then the agent's own. The agent's own alone was
+// what effort read, so after /model the level was checked against, and
+// stored under, a model the conversation was no longer on, and the turn
+// looked it up under the one it was on and sent none. (Found by review.)
+func (l *Loop) answeringProfile(sessionID, agentName string) (string, config.Profile) {
+	name, p, err := l.profileFor(l.pinSmart(context.Background()), sessionID, agentName)
+	if err != nil {
+		return l.profileName(agentName), config.Profile{}
+	}
+	return name, p
 }
 
 // profileOrZero resolves an agent's profile for the command path, where a

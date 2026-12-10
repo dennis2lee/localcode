@@ -215,7 +215,6 @@ var rehydrateIgnoredEventTypes = map[string]string{
 	"config.changed":       "session config change; not part of LLM conversation history",
 	"workspace.changed":    "workspace directory change; passed to model via environment/system prompt rather than history",
 	"usage":                "token usage statistics; tracked separately by rehydrateUsage rather than reconstructed into message history",
-	"rewound":              "turn rewind marker; handled prior to history reconstruction by applyRewinds",
 	"redone":               "turn redo marker; handled prior to history reconstruction by applyRewinds",
 	"checkpoint":           "file checkpoint hash for undo; used by file restore logic, not part of conversation history",
 	"schedule.created":     "scheduled task booking; not part of LLM conversation history",

@@ -321,6 +321,13 @@ func (l *Loop) restoreCheckpoints(sessionID string, undone []events.Event) (rest
 		if m := dataInt(e.Data, "mode"); m > 0 {
 			mode = fs.FileMode(m)
 		}
+		// A link put here since the copy was taken, by a command or by
+		// hand, is not written through: the write would land on the
+		// link's target, which can be anywhere. (Found by review.)
+		if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			skipped = append(skipped, path+" (a symlink now)")
+			continue
+		}
 		// What the turn left here, before the pre-image goes back over
 		// it. The only moment it is on disk to copy.
 		if h, pmode, ok := l.keepPostImage(sessionID, path); ok {

@@ -114,6 +114,9 @@ func (l *Loop) SetSessionModel(sessionID, profileName string) (ModelView, error)
 	if _, err := l.Store.SetSessionProfile(sessionID, agentName, profileName); err != nil {
 		return ModelView{}, err
 	}
+	// The level is kept per model, and so is the list of levels: the
+	// effort control redraws for the model just chosen.
+	l.AnnounceEffort(sessionID)
 	l.AnnounceModel(sessionID)
 	return l.ModelView(sessionID), nil
 }

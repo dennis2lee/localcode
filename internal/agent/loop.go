@@ -551,6 +551,10 @@ func (l *Loop) ClearSessionState(sessionID string) {
 	delete(l.cumulativeUsage, sessionID)
 	delete(l.turnRate, sessionID)
 	delete(l.pendingDebate, sessionID)
+	// And these, which outlived the session they were kept for. (Found
+	// by review.)
+	delete(l.turnCheckpoints, sessionID)
+	delete(l.compactFailed, sessionID)
 	if l.Tasks != nil {
 		// Background tasks launched from this session and never collected
 		// hold their answers in the manager, not in the session log. The

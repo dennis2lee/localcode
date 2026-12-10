@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"localcode/internal/config"
 	"localcode/internal/modelinfo"
@@ -155,6 +156,12 @@ func (l *Loop) resolveContextWindow(ctx context.Context, profile config.Profile)
 	cancel()
 	if !found {
 		n = 0
+	}
+	// A probe the turn's own end cut short learned nothing about the
+	// server. Kept, it stood for the life of the daemon, and every later
+	// turn guessed. (Found by review.)
+	if n == 0 && ctx.Err() != nil {
+		return guess, windowGuessed
 	}
 
 	l.mu.Lock()
@@ -391,9 +398,11 @@ func fitHistory(system string, msgs []provider.Message, budget int) ([]provider.
 	if start >= len(msgs) {
 		return nil, 0, errNoRoom
 	}
-	// Never open on orphaned tool results: their tool_use blocks are in a
-	// message that has just been dropped.
-	for start < len(msgs) && startsWithToolResult(msgs[start]) {
+	// Open on the person's words: never on orphaned tool results, whose
+	// tool_use blocks are in a message that has just been dropped, and
+	// never on the model's reply, which Bedrock refuses as a first
+	// message. (Found by review.)
+	for start < len(msgs) && !opensHistory(msgs[start]) {
 		start++
 	}
 	if start >= len(msgs) {
@@ -444,8 +453,20 @@ func truncateMiddle(text string, maxBytes int, note string) string {
 	}
 	room := maxBytes - len(marker)
 	head := room * 3 / 5
-	tail := room - head
-	return text[:head] + marker + text[len(text)-tail:]
+	cut := len(text) - (room - head)
+	// On character boundaries: a cut through a Korean or Japanese
+	// character left broken bytes on both sides of the marker. The count
+	// is of what was really left out, and the result is no longer than
+	// before, since moving off a boundary drops at least the byte a
+	// longer count could add. (Found by review.)
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	for cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut++
+	}
+	marker = fmt.Sprintf("\n\n... [%d bytes omitted — %s] ...\n\n", cut-head, note)
+	return text[:head] + marker + text[cut:]
 }
 
 // capToolResult limits one tool result to a share of the window.
@@ -514,18 +535,40 @@ func forceFit(system string, msgs []provider.Message, budget int) ([]provider.Me
 
 	// Drop from the front while there is more than one message left. The
 	// last message is kept whatever its size — it is the request being
-	// answered — and truncated below if it is what overflowed.
+	// answered — and truncated below if it is what overflowed. Tool
+	// results stay with the call that asked for them: in the middle of a
+	// turn the last message is results, and kept alone it was an orphan
+	// every provider refuses. (Found by review.)
+	last := len(msgs) - 1
+	if last > 0 && startsWithToolResult(msgs[last]) && msgs[last-1].Role == provider.RoleAssistant {
+		last--
+	}
 	start := 0
-	for start < len(msgs)-1 && estimateTokens(system, msgs[start:]) > budget {
+	for start < last && estimateTokens(system, msgs[start:]) > budget {
 		start++
 	}
-	for start < len(msgs)-1 && startsWithToolResult(msgs[start]) {
+	for start < last && !opensHistory(msgs[start]) {
 		start++
 	}
 	kept := append([]provider.Message(nil), msgs[start:]...)
+	// Still opening on the model's call: the person's message that asked
+	// for it goes back in front, since a history has to open on the
+	// person's words.
+	if !opensHistory(kept[0]) {
+		for i := start - 1; i >= 0; i-- {
+			if opensHistory(msgs[i]) {
+				kept = append([]provider.Message{msgs[i]}, kept...)
+				break
+			}
+		}
+	}
+	// Changed only if something was: a history of images alone cannot be
+	// cut here, and reporting a trim that did nothing sent the same
+	// refused request again. (Found by review.)
+	changed := len(kept) != len(msgs)
 
 	if estimateTokens(system, kept) <= budget {
-		return kept, true
+		return kept, changed
 	}
 
 	// Still too big: the content itself is. Truncate the largest block in
@@ -554,11 +597,21 @@ func forceFit(system string, msgs []provider.Message, budget int) ([]provider.Me
 			target = 512
 		}
 		const note = "cut to fit the model's context window"
-		blocks[bi].Text = truncateMiddle(blocks[bi].Text, target, note)
-		blocks[bi].ToolResultContent = truncateMiddle(blocks[bi].ToolResultContent, target, note)
+		text, result := truncateMiddle(blocks[bi].Text, target, note), truncateMiddle(blocks[bi].ToolResultContent, target, note)
+		if text == blocks[bi].Text && result == blocks[bi].ToolResultContent {
+			break
+		}
+		blocks[bi].Text, blocks[bi].ToolResultContent = text, result
 		kept[mi].Content = blocks
+		changed = true
 	}
-	return kept, true
+	return kept, changed
+}
+
+// opensHistory reports whether a history may start at m: the person's
+// own message, not the results of a call made before it.
+func opensHistory(m provider.Message) bool {
+	return m.Role == provider.RoleUser && !startsWithToolResult(m)
 }
 
 func startsWithToolResult(m provider.Message) bool {

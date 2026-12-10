@@ -154,6 +154,11 @@ func (l *Loop) replayPostImages(sessionID string, marker events.Event) (written,
 		if m := dataInt(entry, "mode"); m > 0 {
 			mode = fs.FileMode(m)
 		}
+		// Not through a link put here since: see restoreCheckpoints.
+		if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			skipped = append(skipped, path+" (a symlink now)")
+			continue
+		}
 		// A file the turn created was removed by the rewind, so its
 		// directory may have gone with it if something else cleaned up.
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

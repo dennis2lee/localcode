@@ -460,6 +460,9 @@ func TestFitHistoryDoesNotOpenOnAnOrphanedToolResult(t *testing.T) {
 		}}},
 		{Role: provider.RoleUser, Content: []provider.Block{provider.ToolResultBlock("t1", "ok", false)}},
 		{Role: provider.RoleAssistant, Content: []provider.Block{provider.TextBlock("done")}},
+		// What the trim can open on: a history opens on the person's
+		// words, never on the model's reply either.
+		{Role: provider.RoleUser, Content: []provider.Block{provider.TextBlock("next")}},
 	}
 	kept, _, err := fitHistory("", msgs, 100)
 	if err != nil {
@@ -467,6 +470,9 @@ func TestFitHistoryDoesNotOpenOnAnOrphanedToolResult(t *testing.T) {
 	}
 	if startsWithToolResult(kept[0]) {
 		t.Error("trimmed history begins with an orphaned tool_result")
+	}
+	if !opensHistory(kept[0]) {
+		t.Errorf("trimmed history begins with a %s message", kept[0].Role)
 	}
 }
 
@@ -880,6 +886,13 @@ func TestForceFitDropsWholeMessagesBeforeCutting(t *testing.T) {
 // arrives *after* a successful summary.
 func overflowAtServer(t *testing.T, failAt map[int]bool) (*httptest.Server, func() int) {
 	t.Helper()
+	return overflowAtServerSaying(t, failAt, "answered anyway")
+}
+
+// overflowAtServerSaying is overflowAtServer answering with reply, which
+// is also the summary a compaction through it gets back.
+func overflowAtServerSaying(t *testing.T, failAt map[int]bool, reply string) (*httptest.Server, func() int) {
+	t.Helper()
 	var mu sync.Mutex
 	n := 0
 
@@ -896,8 +909,9 @@ func overflowAtServer(t *testing.T, failAt map[int]bool) (*httptest.Server, func
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher := w.(http.Flusher)
+		content, _ := json.Marshal(reply)
 		for _, c := range []string{
-			`{"choices":[{"delta":{"content":"answered anyway"}}]}`,
+			`{"choices":[{"delta":{"content":` + string(content) + `}}]}`,
 			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
 		} {
 			fmt.Fprintf(w, "data: %s\n\n", c)
@@ -923,7 +937,10 @@ func TestASecondOverflowIsTrimmedRatherThanEndingTheSession(t *testing.T) {
 	// request 0: refused. request 1: the summary, which succeeds.
 	// request 2: the retry, refused again. request 3: after the forced
 	// trim, succeeds.
-	srv, count := overflowAtServer(t, map[int]bool{0: true, 2: true})
+	// A summary long enough that the forced trim has something to cut.
+	// A trim that can cut nothing says so, and the turn ends on the
+	// refusal: the identical request is refused again.
+	srv, count := overflowAtServerSaying(t, map[int]bool{0: true, 2: true}, "answered anyway "+strings.Repeat("z", 4000))
 	defer srv.Close()
 
 	store, err := session.NewStore("")

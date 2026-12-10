@@ -302,6 +302,28 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 	// request left some of them out. See image_limit.go.
 	capNoticed := false
 
+	// endTurn is how a turn that finished is closed: on the record, and
+	// to a Stop hook. Every way of finishing goes through it; a turn
+	// ended by a tool or by the repeat guard used to skip both. (Found by
+	// review.)
+	endTurn := func(finish string) {
+		l.traceSpan(ctx, traceID, sessionID, trace.SpanTurnEnd, trace.Record{
+			Agent: resolveAgent, Profile: run.profileName, Model: run.profile.Model,
+			DurationMS: time.Since(turnStarted).Milliseconds(),
+			Fallbacks:  fallbacks, Retries: retries, Compactions: compactions, FinishReason: finish,
+		})
+
+		if len(l.Config.Hooks) > 0 {
+			// Fire-and-forget: a Stop hook is purely a notification
+			// point here (e.g. "ping me when a turn finishes") — its
+			// block decision, if any, has no effect, since there's no
+			// well-defined "keep going without a new user turn" flow
+			// to force.
+			hooks.Run(ctx, l.Config.Hooks, hooks.EventStop, l.SessionDir(sessionID), map[string]any{"session_id": sessionID})
+		}
+	}
+
+turn:
 	for {
 		messages := l.requestHistory(ctx, sessionID)
 		// Sized once, and kept: a notice about how this reply ended has to
@@ -551,7 +573,11 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 				l.Store.Append(sessionID, events.TypeError, map[string]any{"error": err.Error()})
 				return fmt.Errorf("chat request: %w", err)
 			}
-			if next, ok := l.nextFallback(chain, &chainAt, err); ok {
+			// Each entry in turn: one that cannot be built (a profile
+			// whose provider this config does not define) is passed
+			// over for the next, rather than ending the turn on the
+			// first model's error. (Found by review.)
+			for next, ok := l.nextFallback(chain, &chainAt, err); ok; next, ok = l.nextFallback(chain, &chainAt, err) {
 				// A model that cannot see is not offered view_image, here
 				// as at the start of a turn, and before the prompt for it
 				// is assembled from the tools on offer.
@@ -579,7 +605,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 					pending = pendingRetry{}
 					// The trim budget belongs to the old window.
 					trimBudget = l.contextWindow(ctx, run.profile) / 2
-					continue
+					continue turn
 				}
 			}
 			l.Store.Append(sessionID, events.TypeError, map[string]any{"error": err.Error()})
@@ -634,7 +660,8 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 				case retryCancelled:
 					return err
 				}
-				if next, ok := l.nextFallback(chain, &chainAt, err); ok {
+				// Past an entry that cannot be built, as above.
+				for next, ok := l.nextFallback(chain, &chainAt, err); ok; next, ok = l.nextFallback(chain, &chainAt, err) {
 					allowedTools, advertised = l.fallbackTools(ctx, turnTools, l.seesImages(ctx, next.profile, modelOverride).sees)
 					if newRun, berr := l.buildRun(ctx, sessionID, resolveAgent, agentCfg, next.name, next.profile, modelOverride, chainAt, advertised); berr == nil {
 						l.reportFallback(sessionID, run, newRun, err)
@@ -651,7 +678,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 						sameTries = 0
 						imageCapRetries = 0
 						trimBudget = l.contextWindow(ctx, run.profile) / 2
-						continue
+						continue turn
 					}
 				}
 			}
@@ -863,20 +890,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 				continue
 			}
 
-			l.traceSpan(ctx, traceID, sessionID, trace.SpanTurnEnd, trace.Record{
-				Agent: resolveAgent, Profile: run.profileName, Model: run.profile.Model,
-				DurationMS: time.Since(turnStarted).Milliseconds(),
-				Fallbacks:  fallbacks, Retries: retries, Compactions: compactions, FinishReason: stopReason,
-			})
-
-			if len(l.Config.Hooks) > 0 {
-				// Fire-and-forget: a Stop hook is purely a notification
-				// point here (e.g. "ping me when a turn finishes") — its
-				// block decision, if any, has no effect, since there's no
-				// well-defined "keep going without a new user turn" flow
-				// to force.
-				hooks.Run(ctx, l.Config.Hooks, hooks.EventStop, l.SessionDir(sessionID), map[string]any{"session_id": sessionID})
-			}
+			endTurn(stopReason)
 			return nil
 		}
 
@@ -909,13 +923,23 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 		resultBlocks, refused, ended := l.runTools(ctx, sessionID, toolUses, allowedTools, l.contextWindow(ctx, run.profile))
 		ranTools = true
 		lastRefused = refused
-		resultBlocks = append(resultBlocks, l.takeInjected(sessionID)...)
+		// What was typed during the step goes to the model only if the
+		// model is asked again. A turn ending here, at a tool that
+		// finished the work or at the repeat guard below, leaves it
+		// queued, and the daemon answers it as the next message. Taken
+		// first, it was recorded as delivered and never answered. (Found
+		// by review.)
+		repeatLimit := l.RepeatLimit()
+		if !ended && (repeatLimit <= 0 || repeats < repeatLimit) {
+			resultBlocks = append(resultBlocks, l.takeInjected(sessionID)...)
+		}
 		l.appendHistory(sessionID, provider.Message{Role: provider.RoleUser, Content: resultBlocks})
 
 		// A tool that was the end of the work. The results are in the
 		// history first, so the record and the model's copy both show the
 		// call that finished it.
 		if ended {
+			endTurn(stopReason)
 			return nil
 		}
 
@@ -955,7 +979,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 			forceTextOnly = true
 		}
 
-		if limit := l.RepeatLimit(); limit > 0 && repeats >= limit {
+		if limit := repeatLimit; limit > 0 && repeats >= limit {
 			l.Store.Append(sessionID, events.TypeError, map[string]any{
 				"error": fmt.Sprintf(
 					"stopped: %d steps in a row only repeated tool calls this turn had already made (%s). "+
@@ -963,6 +987,7 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 						"/repeat-limit changes the ceiling or turns this off.", repeats, describeCalls(lastCalls)),
 				"recovered": true,
 			})
+			endTurn(stopReason)
 			return nil
 		}
 	}

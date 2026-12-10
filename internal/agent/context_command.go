@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"localcode/internal/config"
 	"localcode/internal/prompt"
 )
 
@@ -94,6 +95,13 @@ func (l *Loop) handleContextCommand(ctx context.Context, sessionID, agentName, d
 	// request that would actually be sent rather than one built under a
 	// setting that could differ by the time it is.
 	ctx = l.pinSmart(ctx)
+	// And under the same keys: the tools on offer depend on the session
+	// (an MCP server turned off in it, a child's hidden tools) and on the
+	// agent. Without them the report listed tools the turn would not
+	// offer, and an id no request would carry. (Found by review.)
+	ctx = WithSessionID(ctx, sessionID)
+	ctx = config.WithAgent(ctx, agentName)
+	ctx = withAgentInChain(ctx, agentName)
 	profileName, profile, err := l.profileFor(ctx, sessionID, agentName)
 	if err != nil {
 		return l.replyLocal(sessionID, displayText, "Cannot describe the context: "+err.Error())

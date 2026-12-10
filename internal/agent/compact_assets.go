@@ -62,8 +62,19 @@ func droppedCarriedAssets(history []provider.Message) []string {
 	var out []string
 	for i := len(history) - 1; i >= 0; i-- {
 		for _, b := range history[i].Content {
+			// The block's own source first: an expanded command is named
+			// there, and only its arguments and spliced parts are spans.
+			// Reading the spans alone never named a command. (Found by
+			// review.)
+			ids := make([]string, 0, 1+len(b.Sources))
+			if b.Source != "" {
+				ids = append(ids, b.Source)
+			}
 			for _, src := range b.Sources {
-				name, ok := carriedAssetName(src.ID)
+				ids = append(ids, src.ID)
+			}
+			for _, id := range ids {
+				name, ok := carriedAssetName(id)
 				if !ok || seen[name] {
 					continue
 				}

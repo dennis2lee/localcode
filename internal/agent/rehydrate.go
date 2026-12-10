@@ -7,6 +7,7 @@ import (
 
 	"localcode/internal/events"
 	"localcode/internal/provider"
+	"localcode/internal/tools"
 )
 
 // RehydrateAll restores every session's in-memory conversation history and
@@ -354,6 +355,15 @@ func rehydrateHistory(evs []events.Event) []provider.Message {
 				resetPending()
 			}
 
+		case events.TypeRewound:
+			// The report the rewind replies with comes next. The rewind's
+			// own "/rewind", the local message that would mark it, is
+			// inside the range the rewind removed, so without this the
+			// report came back as the model's own words: the first line
+			// of a rewound conversation, which a provider that wants the
+			// person to speak first refuses. (Found by review.)
+			skipNextReply = true
+
 		case events.TypeMessagePartEnd:
 			if skipNextReply {
 				skipNextReply = false
@@ -572,6 +582,17 @@ func dataInt(data map[string]any, key string) int {
 		return v
 	case float64:
 		return int(v)
+	// Read in the process that wrote it, the value is still the type it
+	// was written as. A checkpoint's mode is a uint32, and reading it as
+	// 0 put every file a rewind restored back as 0644: a 0600 key file
+	// readable by everyone, a script no longer executable. (Found by
+	// review.)
+	case uint32:
+		return int(v)
+	case int64:
+		return int(v)
+	case uint64:
+		return int(v)
 	default:
 		return 0
 	}
@@ -598,7 +619,20 @@ func dataFloat(data map[string]any, key string) float64 {
 func dataSources(data map[string]any, key string) []provider.BlockSource {
 	raw, ok := data[key].([]any)
 	if !ok {
-		return nil
+		// Read in the process that wrote it, the slice is still the
+		// tool's own type, and a rewind or a fork rebuilt the history
+		// without the spans. (Found by review.)
+		typed, ok := data[key].([]tools.ResultSource)
+		if !ok {
+			return nil
+		}
+		var out []provider.BlockSource
+		for _, s := range typed {
+			if s.ID != "" {
+				out = append(out, provider.BlockSource{ID: "child.result." + s.ID, From: s.From, To: s.To})
+			}
+		}
+		return out
 	}
 	var out []provider.BlockSource
 	for _, v := range raw {

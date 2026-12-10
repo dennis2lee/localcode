@@ -265,6 +265,12 @@ func (l *Loop) consumeStream(sessionID string, stream <-chan provider.StreamEven
 			if text.Len() > 0 {
 				blocks = append(blocks, provider.TextBlock(text.String()))
 			}
+			// A tool call is on the record too, as its tool.start, and
+			// asking again elsewhere put a call that never ran ahead of
+			// another model's answer. Reasoning alone is not: it is not
+			// an answer, and one cut off is asked again. (Found by
+			// review.)
+			blocks = append(blocks, toolUses...)
 			return blocks, toolUses, stopReason, usage, fmt.Errorf("provider stream error: %w", ev.Err)
 		}
 	}
