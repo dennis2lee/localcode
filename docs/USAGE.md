@@ -5096,10 +5096,10 @@ Everything the copied profile is signed in to is reachable by the model. Turn th
 #### Where it works
 
 * The desktop window only. A Web UI in another browser, the TUI and `localcode run` never have the browser.
-* The model is offered the `browser` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run.
+* The model is offered the `browser` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run. A panel hidden as soon as it was shown counts as hidden, whichever of the two requests reaches localcode first.
 * The browser runs with no window of its own. The panel is its window.
 * One browser serves the daemon. Every conversation shares the copied sign-ins.
-* A second localcode on the same machine cannot use the browser while the first one runs it. The tool says which process holds it.
+* A second localcode on the same machine cannot use the browser while the first one runs it. The tool says which process holds it. Once the first one's browser quits, the second can start its own.
 
 #### Profile and sign-ins
 
@@ -5133,6 +5133,7 @@ The model opens pages, clicks and types, passwords included, without asking. A `
 | What a deny rule matches | The URL. The browser sends no HTTP request to a matching URL, whatever leads there: a `navigate`, a redirect, a click, a frame, back and forward, a tab a link opened, a service worker, an image or script on an allowed page, the panel's address bar. |
 | A `navigate` to a denied URL | Refused before it is sent |
 | An action that leads to a denied URL | Refused, naming only the site |
+| A page whose address cannot be read | Refused, and the model is told to try again: whether a rule denies the page is not known |
 | A rule added while the browser runs | Applies to the next request: the rules are read on every request. A page already open when its rule was added stays on screen, and every model action on it is refused. |
 | Agents' rules | The browser refuses what any rule denies: the top-level `permission` block, or an agent's own rules for `browser`. An agent's `allow` does not lift a top-level `deny`. An agent's catch-all (`"*"`) rule applies to that agent only. |
 | Not checked | A WebSocket an allowed page opens (the DevTools interception the check is built on does not see WebSockets). A request the browser starts on its own that is not named in the next row. |
@@ -5143,9 +5144,9 @@ The model opens pages, clicks and types, passwords included, without asking. A `
 
 | Item | Behavior |
 |---|---|
-| Addresses opened | `http`, `https`, `file`, `about:blank`. A bare host gets `https://`. A full path (`/Users/me/report.html`, `C:\Users\me\report.html`) opens as its `file://` address. |
-| Refused | A `file://` address on another computer (a host other than `localhost`, or a Windows share), a `javascript:` address, a `data:` address |
-| The model's `navigate` to a file | Asks what `read_file` would ask for that path: nothing for a file in the workspace, a question for one outside it (unless its folder was allowed for reading: see [Leaving the project](#leaving-the-project)), a refusal for one a `read_file` deny rule covers |
+| Addresses opened | `http`, `https`, `file`, `about:blank` (in any case). A bare host gets `https://`, and so does a host with a port (`localhost:3000`). A full path (`/Users/me/report.html`, `C:\Users\me\report.html`) opens as its `file://` address. |
+| Refused | A `file://` address on another computer (a host other than `localhost`, or a Windows share), a `javascript:` address, a `data:` address, and any other scheme, with or without `//` (`mailto:`, `vbscript:`). Such an address was opened as an `https://` host. |
+| The model's `navigate` to a file | Refused first when a `deny` rule for `browser` covers the address, and nothing is asked. Otherwise asks what `read_file` would ask for that path: nothing for a file in the workspace, a question for one outside it (unless its folder was allowed for reading: see [Leaving the project](#leaving-the-project)), a refusal for one a `read_file` deny rule covers |
 | The model's other actions on a file page it did not open in that tab | Ask the same question first, since what they return is the file. This covers a file you opened, one a link led to, and the same file in a tab opened later. |
 | A file you open in the address bar | Asks you nothing |
 
@@ -5159,7 +5160,7 @@ The model opens pages, clicks and types, passwords included, without asking. A `
 * The page gets the folder when it shows the opened file, not when it asks for it, and loses it as soon as it asks for a file outside the folder, the workspace's included.
 * A web page or `about:blank` in between does not take it away: such a page cannot load a file, and going back to the file beside the opened one works.
 * Every other file request fails. Where a path leads decides, links followed.
-* An opened file stays opened for as long as the conversation's tabs are open.
+* An opened file stays opened until the conversation's last tab closes, closed from the panel, by the model or by the page itself. A page a link has just opened for the conversation keeps it.
 * A file a `deny` rule for `read_file` covers is never loaded.
 
 </details>
@@ -5235,7 +5236,9 @@ The browser's and the remote desktop's screenshots are saved as PNG files.
 | First start on a machine | Can take over a minute. A request that stops waiting first (the panel waits 45 seconds, the `browser` tool 60) is told the browser is still starting, and the start goes on for the next request. |
 | Not listening within 3 minutes | The browser is stopped, and the request says so. On macOS the message names a file in the temporary folder with one second of what the browser was doing (`localcode-browser-stall-*.txt`), taken before it was stopped. |
 | A browser a crashed run left on the profile | Closed by the next start |
-| Quits | When the setting is turned off, when the window closes, or when localcode exits |
+| A browser whose pages could not be put under the deny rules | Stopped, and the request says so |
+| A browser that stops reading localcode's commands | A command fails after 10 seconds, or sooner when its request waits less, and the connection to the browser closes |
+| Quits | When the setting is turned off, when the window closes, or when localcode exits. The files that mark the profile in use (`DevToolsActivePort`, and `localcode-owner` when this localcode wrote it) are removed. |
 | After a restart | With `browser_restore` on, each conversation's tabs open again: see [Restoring after a restart](#restoring-after-a-restart) |
 
 **Limits**

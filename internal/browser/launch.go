@@ -62,6 +62,9 @@ type process struct {
 	// Manager.attached.
 	guardMu sync.Mutex
 	guarded map[string]string
+	// setting is the sessions whose handlers guardTarget is putting in,
+	// true for one whose detach was read meanwhile.
+	setting map[string]bool
 }
 
 // launchArgs are the browser's command line. No window (the panel is the
@@ -316,6 +319,7 @@ func (p *process) close() {
 	}
 	select {
 	case <-p.exited:
+		p.release()
 	case <-time.After(3 * time.Second):
 		p.kill()
 	}
@@ -327,7 +331,21 @@ func (p *process) kill() {
 	_ = childproc.KillGroup(p.cmd)
 	select {
 	case <-p.exited:
+		p.release()
 	case <-time.After(killedExitWait):
+	}
+}
+
+// release removes, once the browser has exited, the two files that tell
+// another localcode a browser of this one's runs on the profile: the
+// port the browser wrote, which it leaves behind, and the owner, if it
+// is still this process. Left in place, they read as a browser in use
+// for as long as this process lives.
+func (p *process) release() {
+	_ = os.Remove(filepath.Join(p.dataDir, "DevToolsActivePort"))
+	owner := filepath.Join(p.dataDir, ownerFile)
+	if data, err := os.ReadFile(owner); err == nil && strings.TrimSpace(string(data)) == strconv.Itoa(os.Getpid()) {
+		_ = os.Remove(owner)
 	}
 }
 

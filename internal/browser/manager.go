@@ -741,7 +741,7 @@ func (m *Manager) CloseTabID(ctx context.Context, conv, id string) error {
 	next := c.remove(i)
 	c.closed(next)
 	if len(c.tabs) == 0 {
-		delete(m.convs, conv)
+		m.lastTabClosedLocked(conv)
 	}
 	m.markGone(t.targetID)
 	m.mu.Unlock()
@@ -1000,7 +1000,11 @@ func (m *Manager) startLocked(ctx context.Context) (*process, error) {
 		return nil, err
 	}
 	m.watchTargets(p)
-	m.guard(p)
+	if err := m.guard(p); err != nil {
+		_ = p.conn.Close()
+		p.kill()
+		return nil, err
+	}
 	return p, nil
 }
 
@@ -1880,7 +1884,7 @@ func (m *Manager) forget(conv string, q *queue, tk uint64, targetID string) {
 	next := c.remove(i)
 	c.closed(next)
 	if len(c.tabs) == 0 {
-		delete(m.convs, conv)
+		m.lastTabClosedLocked(conv)
 	}
 	conn := m.connLocked()
 	m.mu.Unlock()
@@ -1891,6 +1895,20 @@ func (m *Manager) forget(conv string, q *queue, tk uint64, targetID string) {
 	turn = false
 	m.done(q)
 	after()
+}
+
+// lastTabClosedLocked forgets a conversation whose last tab has closed,
+// and the files it opened: an opened file stays opened for as long as
+// the conversation's tabs are open. Kept while a page it opened is still
+// being adopted, which is one of its tabs to come. Called with m.mu.
+func (m *Manager) lastTabClosedLocked(conv string) {
+	delete(m.convs, conv)
+	for _, owner := range m.adopting {
+		if owner == conv {
+			return
+		}
+	}
+	delete(m.fileOK, conv)
 }
 
 // connLocked is the running browser's connection, or nil. Called with

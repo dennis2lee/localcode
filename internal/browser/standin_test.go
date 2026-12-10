@@ -31,6 +31,18 @@ type command struct {
 // call it later from any goroutine.
 func devTools(t *testing.T, handle func(c command, answer func(result map[string]any, fail string))) *cdp.Conn {
 	t.Helper()
+	conn, err := cdp.Dial(devToolsURL(t, handle))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// devToolsURL is devTools' stand-in browser, by the address a client
+// dials, for a test that has something else connect to it.
+func devToolsURL(t *testing.T, handle func(c command, answer func(result map[string]any, fail string))) string {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, rw, err := w.(http.Hijacker).Hijack()
 		if err != nil {
@@ -99,15 +111,8 @@ func devTools(t *testing.T, handle func(c command, answer func(result map[string
 			})
 		}
 	}))
-	conn, err := cdp.Dial("ws://" + strings.TrimPrefix(srv.URL, "http://") + "/devtools/browser/stand-in")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		conn.Close()
-		srv.Close()
-	})
-	return conn
+	t.Cleanup(srv.Close)
+	return "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/devtools/browser/stand-in"
 }
 
 // stallingBrowser is a stand-in browser that answers every call at once,

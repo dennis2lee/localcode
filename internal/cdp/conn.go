@@ -126,7 +126,7 @@ func (c *Conn) Forget(session string) {
 // answers are collected after.
 func (c *Conn) Go(ctx context.Context, session, method string, params any) <-chan error {
 	done := make(chan error, 1)
-	ch, id, err := c.send(session, method, params)
+	ch, id, err := c.send(ctx, session, method, params)
 	if err != nil {
 		done <- err
 		return done
@@ -141,15 +141,16 @@ func (c *Conn) Go(ctx context.Context, session, method string, params any) <-cha
 // (which may be nil). It returns when the browser answers, ctx ends, or the
 // connection does.
 func (c *Conn) Call(ctx context.Context, session, method string, params, out any) error {
-	ch, id, err := c.send(session, method, params)
+	ch, id, err := c.send(ctx, session, method, params)
 	if err != nil {
 		return err
 	}
 	return c.await(ctx, id, ch, out)
 }
 
-// send writes one command and registers for its answer.
-func (c *Conn) send(session, method string, params any) (chan reply, int64, error) {
+// send writes one command and registers for its answer, by ctx's
+// deadline (see writeText).
+func (c *Conn) send(ctx context.Context, session, method string, params any) (chan reply, int64, error) {
 	c.mu.Lock()
 	if c.err != nil {
 		err := c.err
@@ -171,7 +172,8 @@ func (c *Conn) send(session, method string, params any) (chan reply, int64, erro
 	}
 	data, err := json.Marshal(msg)
 	if err == nil {
-		err = c.ws.writeText(data)
+		deadline, _ := ctx.Deadline()
+		err = c.ws.writeText(data, deadline)
 	}
 	c.mu.Unlock()
 	if err != nil {

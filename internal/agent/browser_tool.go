@@ -227,7 +227,15 @@ func (t BrowserTool) Execute(ctx context.Context, input json.RawMessage) tools.R
 		if refusal := t.denied(ctx, tab); refusal != "" {
 			return tools.Result{Content: refusal, IsError: true, Refused: true}
 		}
-	} else if u, err := browser.NormalizeURL(in.URL); err == nil && browser.IsFileURL(u) {
+	} else if u, err := browser.NormalizeURL(in.URL); err == nil && t.loop.Config != nil && t.loop.Config.DeniedAnywhere(BrowserToolName, u) {
+		// Before anything is asked or opened for it: an agent's allow let
+		// the call through, and a top-level deny still refuses it.
+		where := siteOf(u)
+		if browser.IsFileURL(u) {
+			where = u
+		}
+		return tools.Result{Content: fmt.Sprintf("the page on %s is denied by a permission rule for %q; navigate somewhere else", where, BrowserToolName), IsError: true, Refused: true}
+	} else if err == nil && browser.IsFileURL(u) {
 		// Before the page loads: what it shows is the file.
 		path, err := browser.FilePath(u)
 		if err != nil {
@@ -272,7 +280,11 @@ func (t BrowserTool) denied(ctx context.Context, tab *browser.Tab) string {
 		return ""
 	}
 	loc, err := tab.Location(ctx)
-	if err != nil || loc.URL == "" {
+	if err != nil {
+		// Not known is not allowed: the page could be one a rule denies.
+		return fmt.Sprintf("the page's address could not be read (%v), so whether a rule denies it is not known; try again", err)
+	}
+	if loc.URL == "" {
 		return ""
 	}
 	if browser.IsFileURL(loc.URL) {

@@ -114,16 +114,25 @@ func acceptKey(key string) string {
 	return base64.StdEncoding.EncodeToString(h[:])
 }
 
-// writeText sends one text message as a single masked frame.
-func (c *wsConn) writeText(p []byte) error {
-	return c.writeFrame(opText, p)
+// writeTimeout bounds one frame's write. A browser that stopped reading
+// held the write for good, and with it the connection's lock, which the
+// read loop and every other call wait on.
+var writeTimeout = 10 * time.Second
+
+// writeText sends one text message as a single masked frame, by deadline
+// (zero for none of the caller's own) or writeTimeout, the sooner.
+func (c *wsConn) writeText(p []byte, deadline time.Time) error {
+	return c.writeFrame(opText, p, deadline)
 }
 
-func (c *wsConn) writeFrame(op byte, p []byte) error {
+func (c *wsConn) writeFrame(op byte, p []byte, deadline time.Time) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if c.closed {
 		return errClosed
+	}
+	if limit := time.Now().Add(writeTimeout); deadline.IsZero() || deadline.After(limit) {
+		deadline = limit
 	}
 	header := make([]byte, 0, 14)
 	header = append(header, 0x80|op)
@@ -145,7 +154,13 @@ func (c *wsConn) writeFrame(op byte, p []byte) error {
 	for i := range p {
 		masked[i] = p[i] ^ mask[i%4]
 	}
-	if _, err := c.conn.Write(append(header, masked...)); err != nil {
+	_ = c.conn.SetWriteDeadline(deadline)
+	if n, err := c.conn.Write(append(header, masked...)); err != nil {
+		if n > 0 {
+			// Part of a frame went out: the stream carries nothing more.
+			c.closed = true
+			_ = c.conn.Close()
+		}
 		return err
 	}
 	return nil
@@ -163,14 +178,14 @@ func (c *wsConn) readMessage() ([]byte, error) {
 		}
 		switch op {
 		case opPing:
-			if err := c.writeFrame(opPong, payload); err != nil {
+			if err := c.writeFrame(opPong, payload, time.Time{}); err != nil {
 				return nil, err
 			}
 			continue
 		case opPong:
 			continue
 		case opClose:
-			_ = c.writeFrame(opClose, payload)
+			_ = c.writeFrame(opClose, payload, time.Time{})
 			c.markClosed()
 			return nil, errClosed
 		case opText, opBinary:
@@ -247,9 +262,16 @@ func (c *wsConn) markClosed() {
 	c.writeMu.Unlock()
 }
 
-// close sends a close frame and shuts the connection.
+// close sends a close frame and shuts the connection. A peer that stopped
+// reading holds neither: a write already stuck on it, and the close frame,
+// each get a second.
 func (c *wsConn) close() error {
-	_ = c.writeFrame(opClose, []byte{0x03, 0xE8}) // 1000, normal closure
+	soon := time.Now().Add(time.Second)
+	_ = c.conn.SetWriteDeadline(soon)
+	_ = c.writeFrame(opClose, []byte{0x03, 0xE8}, soon) // 1000, normal closure
 	c.markClosed()
-	return c.conn.Close()
+	if err := c.conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return err
+	}
+	return nil
 }

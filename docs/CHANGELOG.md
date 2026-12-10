@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks and MCP.
+Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks, MCP and the browser.
 
 **Changed**
 
@@ -96,6 +96,15 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * Two MCP servers whose tools would share one name keep one, with a warning. A rule or an approval for one ran the other
 * An MCP result with no text names what localcode left out, and structured content is passed as JSON. It reached the model as an empty success
 * An MCP server's configured headers are not sent after a redirect from `https` to `http`
+* The browser refuses a page whose address cannot be read. It read the page as allowed
+* A `navigate` that a top-level `deny` rule for `browser` covers is refused before any question about a file. The file was asked about and opened for the conversation first
+* A browser whose pages could not be put under the deny rules is stopped. It was used with no page checked
+* A closed browser removes `DevToolsActivePort` and its own `localcode-owner`. Another localcode read the profile as in use until this one exited
+* Closing a conversation's last tab forgets the files opened for it. A later tab loaded them without asking
+* `navigate` refuses a scheme without `//` (`mailto:`, `vbscript:`), and reads `ABOUT:BLANK` as `about:blank`. Both were opened as `https://` hosts
+* A frame that ended before its setup finished leaves no handlers behind
+* A panel hidden as soon as it was shown does not keep the browser offered to the model when the hide arrives first
+* A command to a browser that stopped reading fails after 10 seconds, or its own deadline. It waited for good, and closing the browser waited behind it
 
 ## v0.201.0
 

@@ -143,7 +143,7 @@ func TestMessagesBothWays(t *testing.T) {
 	}
 	defer c.close()
 	for _, p := range [][]byte{[]byte("small"), mid, big} {
-		if err := c.writeText(p); err != nil {
+		if err := c.writeText(p, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := c.readMessage()
@@ -157,7 +157,7 @@ func TestMessagesBothWays(t *testing.T) {
 	if _, err := c.readMessage(); !errors.Is(err, errClosed) {
 		t.Fatalf("after close: %v, want errClosed", err)
 	}
-	if err := c.writeText([]byte("late")); !errors.Is(err, errClosed) {
+	if err := c.writeText([]byte("late"), time.Time{}); !errors.Is(err, errClosed) {
 		t.Errorf("write after close: %v, want errClosed", err)
 	}
 }

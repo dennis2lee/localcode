@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -38,8 +39,9 @@ var autoAttach = map[string]any{
 	},
 }
 
-// guard starts watching every target p's browser opens.
-func (m *Manager) guard(p *process) {
+// guard starts watching every target p's browser opens. An error is a
+// browser whose pages would not be guarded, which is not to be used.
+func (m *Manager) guard(p *process) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var version struct {
@@ -50,7 +52,10 @@ func (m *Manager) guard(p *process) {
 
 	p.conn.On("", "Target.attachedToTarget", func(params json.RawMessage) { m.attached(p, params, "") })
 	p.conn.On("", "Target.detachedFromTarget", func(params json.RawMessage) { forgetDetached(p, params) })
-	_ = p.conn.Call(ctx, "", "Target.setAutoAttach", autoAttach, nil)
+	if err := p.conn.Call(ctx, "", "Target.setAutoAttach", autoAttach, nil); err != nil {
+		return fmt.Errorf("the browser's pages could not be guarded: %w", err)
+	}
+	return nil
 }
 
 // attached is the browser saying a session was attached to a target, and
@@ -96,6 +101,15 @@ func (m *Manager) attached(p *process, params json.RawMessage, within string) {
 			return
 		}
 	}
+	// Marked here, in the read loop, before its detach can be read: the
+	// handlers go in on another goroutine, and a detach read first would
+	// drop none of them (see guardTarget).
+	p.guardMu.Lock()
+	if p.setting == nil {
+		p.setting = map[string]bool{}
+	}
+	p.setting[ev.SessionID] = false
+	p.guardMu.Unlock()
 	go m.guardTarget(p, params, within)
 }
 
@@ -211,6 +225,15 @@ func (m *Manager) guardTarget(p *process, params json.RawMessage, within string)
 		conn.On(sess, "Target.detachedFromTarget", func(pp json.RawMessage) { forgetDetached(p, pp) })
 		pending = append(pending, conn.Go(ctx, sess, "Target.setAutoAttach", autoAttach))
 	}
+	// A target that went before its handlers were in: its detach dropped
+	// what was registered then, which was not these. Dropped now.
+	p.guardMu.Lock()
+	gone := p.setting[sess]
+	delete(p.setting, sess)
+	p.guardMu.Unlock()
+	if gone {
+		conn.Forget(sess)
+	}
 	if ev.WaitingForDebugger {
 		pending = append(pending, conn.Go(ctx, sess, "Runtime.runIfWaitingForDebugger", nil))
 		if ev.TargetInfo.Type == "page" {
@@ -242,14 +265,19 @@ func forgetDetached(p *process, params json.RawMessage) {
 	if json.Unmarshal(params, &ev) != nil || ev.SessionID == "" {
 		return
 	}
-	p.conn.Forget(ev.SessionID)
+	// Marked before the handlers are dropped: a setup that has not put
+	// them in yet drops them itself once it has.
 	p.guardMu.Lock()
-	defer p.guardMu.Unlock()
+	if _, ok := p.setting[ev.SessionID]; ok {
+		p.setting[ev.SessionID] = true
+	}
 	for page, sess := range p.guarded {
 		if sess == ev.SessionID {
 			delete(p.guarded, page)
 		}
 	}
+	p.guardMu.Unlock()
+	p.conn.Forget(ev.SessionID)
 }
 
 // decide lets one paused request go, or fails it. page is the page the

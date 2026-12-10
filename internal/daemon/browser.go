@@ -88,15 +88,25 @@ func (v *browserViewers) watching(id string) bool {
 // highest count is the stream the page shows. Two requests from one page
 // travel on separate connections and can arrive in either order, so an
 // older stream arriving late is refused, not taken.
+//
+// A release travels on a connection of its own too, and can arrive before
+// the stream it ends. It is kept, as a stream with no end, so the stream
+// it named is refused when it comes.
 type browserStreams struct {
 	mu   sync.Mutex
 	open map[string]*browserStream
+	// released counts the entries in open that are releases.
+	released int
 }
 
 type browserStream struct {
 	n   int64
-	end context.CancelFunc
+	end context.CancelFunc // nil for a release
 }
+
+// maxReleases bounds the releases kept for streams that never came. A
+// page makes one viewer ID per load.
+const maxReleases = 256
 
 // maxViewerLen bounds a viewer ID. The page's are nine characters.
 const maxViewerLen = 64
@@ -113,10 +123,14 @@ func (s *browserStreams) take(viewer string, n int64, end context.CancelFunc) (f
 		s.open = map[string]*browserStream{}
 	}
 	if prev := s.open[viewer]; prev != nil {
-		if prev.n > n {
+		if prev.n > n || (prev.end == nil && prev.n == n) {
 			return nil, false
 		}
-		prev.end()
+		if prev.end == nil {
+			s.released--
+		} else {
+			prev.end()
+		}
 	}
 	s.open[viewer] = mine
 	return func() {
@@ -134,10 +148,29 @@ func (s *browserStreams) take(viewer string, n int64, end context.CancelFunc) (f
 func (s *browserStreams) release(viewer string, n int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if cur := s.open[viewer]; cur != nil && cur.n <= n {
-		cur.end()
-		delete(s.open, viewer)
+	cur := s.open[viewer]
+	if cur != nil && cur.n > n {
+		return
 	}
+	if cur != nil && cur.end != nil {
+		cur.end()
+	}
+	if cur == nil || cur.end != nil {
+		if s.released >= maxReleases {
+			for v, st := range s.open {
+				if st.end == nil {
+					delete(s.open, v)
+					s.released--
+					break
+				}
+			}
+		}
+		s.released++
+	}
+	if s.open == nil {
+		s.open = map[string]*browserStream{}
+	}
+	s.open[viewer] = &browserStream{n: n}
 }
 
 // BrowserViewing reports whether a GUI window is showing sessionID's

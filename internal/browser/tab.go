@@ -368,14 +368,14 @@ func (t *Tab) Location(ctx context.Context) (Location, error) {
 // What a file page may load is the guard's to decide (see file.go).
 func NormalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "about:blank" {
-		return raw, nil
+	if strings.EqualFold(raw, "about:blank") {
+		return "about:blank", nil
 	}
 	// A file named by its path, as a file manager or a terminal shows it.
 	if localAbs(raw) {
 		return fileURL(filepath.Clean(raw), "", ""), nil
 	}
-	if !strings.Contains(raw, "://") && !strings.HasPrefix(strings.ToLower(raw), "javascript:") {
+	if !strings.Contains(raw, "://") && !strings.HasPrefix(strings.ToLower(raw), "javascript:") && !hasScheme(raw) {
 		raw = "https://" + raw
 	}
 	u, err := url.Parse(raw)
@@ -396,6 +396,37 @@ func NormalizeURL(raw string) (string, error) {
 		return fileURL(p, u.RawQuery, u.Fragment), nil
 	}
 	return "", fmt.Errorf("only http, https and file pages can be opened, not %s:", u.Scheme)
+}
+
+// hasScheme reports whether raw starts with a scheme ("mailto:",
+// "data:text/html,...", "file:/etc/hosts") rather than a bare host. A
+// host and its port ("localhost:3000", "intranet:8080/x") is not one.
+// Without it such a URL had https:// put in front, and "mailto:a@b.c"
+// went to b.c.
+func hasScheme(raw string) bool {
+	i := strings.IndexByte(raw, ':')
+	if i <= 0 {
+		return false
+	}
+	for j, r := range raw[:i] {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		if !letter && (j == 0 || !(r >= '0' && r <= '9' || r == '+' || r == '-' || r == '.')) {
+			return false
+		}
+	}
+	port := raw[i+1:]
+	if end := strings.IndexAny(port, "/?#"); end >= 0 {
+		port = port[:end]
+	}
+	if port == "" {
+		return true
+	}
+	for _, r := range port {
+		if r < '0' || r > '9' {
+			return true
+		}
+	}
+	return false
 }
 
 // ErrBlocked is a load the guard failed: Options.Block said no to the
