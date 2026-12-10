@@ -24,11 +24,16 @@ import (
 // which the caller can make wrong on purpose.
 func fakeRelease(t *testing.T, version string, body []byte, digest string) *httptest.Server {
 	t.Helper()
-
 	asset := "localcode-" + version + "-linux-amd64.tar.gz"
 	if runtime.GOOS == "darwin" {
 		asset = "LocalCode-" + version + "-darwin-universal-app.tar.gz"
 	}
+	return fakeReleaseOf(t, version, asset, body, digest)
+}
+
+// fakeReleaseOf is fakeRelease with the asset named.
+func fakeReleaseOf(t *testing.T, version, asset string, body []byte, digest string) *httptest.Server {
+	t.Helper()
 
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -79,14 +84,21 @@ func runInstall(t *testing.T, home string, srv *httptest.Server, args ...string)
 
 // runInstallEnv is runInstall with more environment, which wins over the
 // test process's own. LocalCode.app goes in the home directory's own
-// Applications, never in the machine's /Applications.
+// Applications, never in the machine's /Applications. It runs in home, so
+// a relative path stays in it.
 func runInstallEnv(t *testing.T, home string, srv *httptest.Server, env []string, args ...string) (string, error) {
+	t.Helper()
+	return runInstallIn(t, home, home, srv, env, args...)
+}
+
+func runInstallIn(t *testing.T, cwd, home string, srv *httptest.Server, env []string, args ...string) (string, error) {
 	t.Helper()
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "install.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/bin/sh", append([]string{script}, args...)...)
+	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(),
 		"HOME="+home,
 		"LOCALCODE_API="+srv.URL,
@@ -124,15 +136,15 @@ func installArchive(t *testing.T, version string) ([]byte, string) {
 func TestInstallScriptPutsLocalcodeUnderTheUsersOwnHome(t *testing.T) {
 	needsUnix(t)
 	home := t.TempDir()
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
 
 	out, err := runInstall(t, home, srv)
 	if err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
 	exe := filepath.Join(home, ".local", "bin", "localcode")
-	if got := says(t, exe); got != "0.49.0" {
+	if got := says(t, exe); got != "0.249.0" {
 		t.Errorf("installed localcode says %q", got)
 	}
 	info, err := os.Stat(exe)
@@ -157,8 +169,8 @@ func TestInstallScriptPutsLocalcodeUnderTheUsersOwnHome(t *testing.T) {
 func TestInstallScriptRefusesATamperedDownload(t *testing.T) {
 	needsUnix(t)
 	home := t.TempDir()
-	body, _ := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, strings.Repeat("a", 64))
+	body, _ := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, strings.Repeat("a", 64))
 
 	out, err := runInstall(t, home, srv)
 	if err == nil {
@@ -175,8 +187,8 @@ func TestInstallScriptRefusesATamperedDownload(t *testing.T) {
 func TestInstallScriptUninstallsWhatItInstalled(t *testing.T) {
 	needsUnix(t)
 	home := t.TempDir()
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
 
 	if out, err := runInstall(t, home, srv); err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
@@ -203,14 +215,14 @@ func TestInstallScriptReplacesAnEarlierInstall(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	installed(t, bin, "0.48.0")
+	installed(t, bin, "0.248.0")
 
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
-	if out, err := runInstall(t, home, srv, "--version", "0.49.0"); err != nil {
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
+	if out, err := runInstall(t, home, srv, "--version", "0.249.0"); err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
-	if got := says(t, filepath.Join(bin, "localcode")); got != "0.49.0" {
+	if got := says(t, filepath.Join(bin, "localcode")); got != "0.249.0" {
 		t.Errorf("the earlier install was not replaced: %q", got)
 	}
 	entries, err := os.ReadDir(bin)
@@ -228,8 +240,8 @@ func TestInstallScriptReplacesAnEarlierInstall(t *testing.T) {
 // step for a first install, a config, is named too.
 func TestInstallScriptNamesTheShellsOwnStartupFile(t *testing.T) {
 	needsUnix(t)
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
 	for shell, rc := range map[string]string{"/bin/zsh": ".zshrc", "/bin/bash": ".bashrc", "": ".bashrc"} {
 		home := t.TempDir()
 		out, err := runInstallEnv(t, home, srv, []string{"SHELL=" + shell})
@@ -251,8 +263,8 @@ func TestInstallScriptNamesTheShellsOwnStartupFile(t *testing.T) {
 func TestInstallScriptLinksTheCommandIntoTheApp(t *testing.T) {
 	needsDarwin(t)
 	home := t.TempDir()
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
 
 	out, err := runInstall(t, home, srv)
 	if err != nil {
@@ -264,7 +276,7 @@ func TestInstallScriptLinksTheCommandIntoTheApp(t *testing.T) {
 	if got, err := os.Readlink(link); err != nil || got != inner {
 		t.Fatalf("%s links to %q (%v), want %s", link, got, err, inner)
 	}
-	if got := says(t, link); got != "0.49.0" {
+	if got := says(t, link); got != "0.249.0" {
 		t.Errorf("the command says %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(app, "Contents", "Info.plist")); err != nil {
@@ -285,7 +297,7 @@ func TestInstallScriptReplacesTheAppAndTheOldCommand(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	installed(t, bin, "0.48.0")
+	installed(t, bin, "0.248.0")
 	apps := filepath.Join(home, "Applications")
 	// A file only the old app has. Not Contents/MacOS/localcode, the old
 	// Terminal launcher's name: the default APFS volume finds the new
@@ -299,8 +311,8 @@ func TestInstallScriptReplacesTheAppAndTheOldCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
 	if out, err := runInstall(t, home, srv); err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
@@ -308,7 +320,7 @@ func TestInstallScriptReplacesTheAppAndTheOldCommand(t *testing.T) {
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("%s is not a link (%v, %v)", link, fi, err)
 	}
-	if got := says(t, link); got != "0.49.0" {
+	if got := says(t, link); got != "0.249.0" {
 		t.Errorf("the command says %q", got)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -328,8 +340,8 @@ func TestInstallScriptReplacesTheAppAndTheOldCommand(t *testing.T) {
 func TestInstallScriptUninstallRemovesTheAppItLinksTo(t *testing.T) {
 	needsDarwin(t)
 	home := t.TempDir()
-	body, digest := installArchive(t, "0.49.0")
-	srv := fakeRelease(t, "0.49.0", body, digest)
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
 	if out, err := runInstall(t, home, srv); err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
@@ -350,8 +362,8 @@ func TestInstallScriptUninstallRemovesTheAppItLinksTo(t *testing.T) {
 func TestInstallScriptKeepsTheAppWhenTheNewOneDoesNotRun(t *testing.T) {
 	needsDarwin(t)
 	home := t.TempDir()
-	good, goodDigest := installArchive(t, "0.48.0")
-	if out, err := runInstall(t, home, fakeRelease(t, "0.48.0", good, goodDigest)); err != nil {
+	good, goodDigest := installArchive(t, "0.248.0")
+	if out, err := runInstall(t, home, fakeRelease(t, "0.248.0", good, goodDigest)); err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
 
@@ -364,15 +376,169 @@ func TestInstallScriptKeepsTheAppWhenTheNewOneDoesNotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(bad)
-	out, err := runInstall(t, home, fakeRelease(t, "0.49.0", bad, hex.EncodeToString(sum[:])))
+	out, err := runInstall(t, home, fakeRelease(t, "0.249.0", bad, hex.EncodeToString(sum[:])))
 	if err == nil {
 		t.Fatalf("an app that does not run was installed:\n%s", out)
 	}
 	if !strings.Contains(out, "does not run") {
 		t.Errorf("the failure does not say what was wrong: %q", out)
 	}
-	if got := says(t, filepath.Join(home, ".local", "bin", "localcode")); got != "0.48.0" {
+	if got := says(t, filepath.Join(home, ".local", "bin", "localcode")); got != "0.248.0" {
 		t.Errorf("the installed app was replaced: the command says %q", got)
+	}
+}
+
+// The link on PATH names the app by an absolute path, so it works from
+// any directory even when LOCALCODE_APP_DIR was relative.
+func TestInstallScriptLinksByAnAbsolutePath(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
+	if out, err := runInstallEnv(t, home, srv, []string{"LOCALCODE_APP_DIR=apps"}); err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	link := filepath.Join(home, ".local", "bin", "localcode")
+	target, err := os.Readlink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(target) {
+		t.Errorf("%s links to %q, which is relative", link, target)
+	}
+	if got := says(t, link); got != "0.249.0" {
+		t.Errorf("the command says %q", got)
+	}
+}
+
+// --uninstall removes an app only by an absolute link target. A relative
+// one is read from the directory the script runs in, not the link's, and
+// names some other folder.
+func TestInstallScriptUninstallIgnoresARelativeTarget(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	inner := filepath.Join(home, "apps", "LocalCode.app", "Contents", "MacOS")
+	for _, dir := range []string{bin, inner} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	installed(t, inner, "0.248.0")
+	if err := os.Rename(filepath.Join(inner, "localcode"), filepath.Join(inner, "localcode-bin")); err != nil {
+		t.Fatal(err)
+	}
+	rel := filepath.Join("..", "..", "apps", "LocalCode.app", "Contents", "MacOS", "localcode-bin")
+	if err := os.Symlink(rel, filepath.Join(bin, "localcode")); err != nil {
+		t.Fatal(err)
+	}
+	// What the relative target names from the directory the script runs in.
+	cwd := filepath.Join(home, "w")
+	other := filepath.Join(cwd, "..", "..", "apps", "LocalCode.app")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runInstallIn(t, cwd, home, srv, nil, "--uninstall"); err != nil {
+		t.Fatalf("install.sh --uninstall: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("--uninstall removed %s, which the link does not point at: %v", other, err)
+	}
+	if _, err := os.Lstat(filepath.Join(bin, "localcode")); !os.IsNotExist(err) {
+		t.Error("the link is still there after --uninstall")
+	}
+}
+
+// A LocalCode.app that is a link to nothing (an app moved away) is
+// replaced like any other.
+func TestInstallScriptReplacesADanglingAppLink(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	apps := filepath.Join(home, "Applications")
+	if err := os.MkdirAll(apps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "gone", "LocalCode.app"), filepath.Join(apps, "LocalCode.app")); err != nil {
+		t.Fatal(err)
+	}
+	body, digest := installArchive(t, "0.249.0")
+	if out, err := runInstall(t, home, fakeRelease(t, "0.249.0", body, digest)); err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	if got := says(t, filepath.Join(home, ".local", "bin", "localcode")); got != "0.249.0" {
+		t.Errorf("the command says %q", got)
+	}
+}
+
+// A folder for the command that cannot be written stops the install
+// before the app is replaced, so the two are never left on two versions.
+func TestInstallScriptLeavesTheAppWhenTheCommandFolderIsReadOnly(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	old, oldDigest := installArchive(t, "0.248.0")
+	if out, err := runInstall(t, home, fakeRelease(t, "0.248.0", old, oldDigest)); err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.Chmod(bin, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(bin, 0o755) })
+
+	body, digest := installArchive(t, "0.249.0")
+	out, err := runInstall(t, home, fakeRelease(t, "0.249.0", body, digest))
+	if err == nil {
+		t.Fatalf("installed with %s read-only:\n%s", bin, out)
+	}
+	if !strings.Contains(out, "install.sh: cannot write "+bin) {
+		t.Errorf("the failure does not name the folder: %q", out)
+	}
+	inner := filepath.Join(home, "Applications", "LocalCode.app", "Contents", "MacOS", "localcode-bin")
+	if got := says(t, inner); got != "0.248.0" {
+		t.Errorf("the app was replaced anyway: it says %q", got)
+	}
+	entries, err := os.ReadDir(filepath.Join(home, "Applications"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("the failed install left something beside the app: %v", entries)
+	}
+}
+
+// A release before 0.200.0 has no window in its LocalCode.app and an
+// updater that does not write inside one, so --version naming one installs
+// the command alone, as those releases did.
+func TestInstallScriptInstallsAnOldReleaseAsTheCommandAlone(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	path := tarball(t, t.TempDir(), "release.tar.gz", map[string]string{
+		"localcode": "#!/bin/sh\necho 0.199.0\n",
+	})
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	srv := fakeReleaseOf(t, "0.199.0", "localcode-0.199.0-darwin-universal.tar.gz", body, hex.EncodeToString(sum[:]))
+	if out, err := runInstall(t, home, srv, "--version", "0.199.0"); err != nil {
+		t.Fatalf("install.sh --version 0.199.0: %v\n%s", err, out)
+	}
+	exe := filepath.Join(home, ".local", "bin", "localcode")
+	if fi, err := os.Lstat(exe); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("%s is not a file (%v, %v)", exe, fi, err)
+	}
+	if got := says(t, exe); got != "0.199.0" {
+		t.Errorf("the command says %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Applications")); !os.IsNotExist(err) {
+		t.Errorf("an app was installed for a release before 0.200.0: %v", err)
 	}
 }
 

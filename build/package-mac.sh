@@ -90,8 +90,22 @@ if [ "$got" != "$VERSION" ]; then
 	exit 1
 fi
 
+# Without macOS metadata: no ._ files and no extended attributes in the
+# archives, which GNU tar warns about on every extraction and writes out as
+# files of their own. The same flags as package-linux.sh.
+pack() {
+	COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$OUT" -czf "$1" "$2"
+	listing="$(tar -tzf "$1")"
+	case "$listing" in
+	._* | *"/._"*)
+		echo "package-mac.sh: $1 carries macOS metadata files" >&2
+		exit 1
+		;;
+	esac
+}
+
 echo "==> packaging raw binary tar.gz"
-tar -C "$OUT" -czf "$OUT/${BIN_NAME}-${VERSION}-darwin-universal.tar.gz" "${BIN_NAME}"
+pack "$OUT/${BIN_NAME}-${VERSION}-darwin-universal.tar.gz" "${BIN_NAME}"
 
 echo "==> building ${APP_NAME}.app bundle"
 APP="$OUT/${APP_NAME}.app"
@@ -151,7 +165,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-tar -C "$OUT" -czf "$OUT/${APP_NAME}-${VERSION}-darwin-universal-app.tar.gz" "${APP_NAME}.app"
+pack "$OUT/${APP_NAME}-${VERSION}-darwin-universal-app.tar.gz" "${APP_NAME}.app"
 
 echo "==> done: $OUT"
 ls -la "$OUT"

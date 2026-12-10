@@ -6403,7 +6403,7 @@ What each way of updating installs:
 
 | Install | At startup | `/update` | **Download and install** |
 |---|---|---|---|
-| macOS or Linux binary in a folder you can write (tarball, `~/.local/bin`, macOS `LocalCode.app`) | Writes the new binary over the running one and re-executes: same terminal, process id and arguments. The desktop window hands its daemon to it instead | Writes it over and [hands the daemon over](#handing-over) | Writes it over and restarts localcode (TUI) |
+| macOS or Linux binary in a folder you can write (tarball, `~/.local/bin`, macOS `LocalCode.app`) | Writes the new binary over the running one and re-executes: same terminal, process id and arguments. The desktop window hands its daemon to it instead | Writes it over and [hands the daemon over](#handing-over) | Writes it over and restarts localcode (TUI). The macOS desktop window is not restarted: it says to start it again |
 | Linux `.deb` (the binary is `/usr/bin/localcode`) | Downloads and verifies the `.deb`, prints `sudo apt install <path>` | Same | Same |
 | macOS or Linux binary in a folder you cannot write | Downloads the tarball and says to unpack it over the installed copy | Same | Same |
 | Windows zip, in a folder you can write | Installs from the zip (the running `.exe` is renamed `.old`) and starts it beside the starting process | Same, as a handoff | amd64: stages the MSI. arm64: installs from the zip |
@@ -6495,7 +6495,7 @@ What stays old until the next start is the TUI's own code, a thin client.
 * Windows cannot bring a console program back into the terminal it started from after a restart. A handoff restarts nothing, so the terminal keeps running through `/update`.
 * The desktop window owns the loopback listener its page uses and never gives it up. The new version gets a listener of its own, and the window serves a proxy onto it; the two routes that open native dialogs stay in the window's process. On `/update` the new daemon comes up, the old one finishes and retires, the window switches to the proxy, and the page reloads onto the new version's interface. The window stays open throughout. The page first shows `localcode <version> took over this address; loading its interface.`
 * The daemon behind the window watches the same pipe the terminal's does, so closing the window ends it.
-* The settings window's install button is the one path that closes the window: the helper waits for localcode to exit, runs the installer, and opens LocalCode again when it has finished. In a terminal the installer starts when localcode exits, and you have to quit it.
+* On Windows the settings window's install button is the one path that closes the window: the helper waits for localcode to exit, runs the installer, and opens LocalCode again when it has finished. In a terminal the installer starts when localcode exits, and you have to quit it. On macOS the button writes the new binary into `LocalCode.app` and the window stays on the old version until it is started again; `/update` hands over without that.
 
 </details>
 
@@ -6512,7 +6512,7 @@ An update is undone when the new version does not start serving within 90 second
 | Desktop window | Comes up on the old version |
 | Record | The version is added to `did-not-start` in localcode's cache directory (the last 10 are kept). The startup update passes it over and says so. `/update` installs it anyway. A newer release installs as usual. Delete the file to have the startup update try that version again |
 | The new version's output | Copied to `handoff-<pid>.log` in the cache directory, named for the process that started it. The error quotes its last 1,200 bytes |
-| Old binary kept until the new one serves | macOS and Linux: `localcode.previous` beside it (a hard link, or a copy where the file system has none), removed once the new version serves. Windows: the `.old` name (or `.old.1` to `.old.9`), removed at the next start once nothing holds it |
+| Old binary kept until the new one serves | macOS and Linux: `localcode.previous` beside it (`localcode-bin.previous` inside `LocalCode.app`) (a hard link, or a copy where the file system has none), removed once the new version serves. Windows: the `.old` name (or `.old.1` to `.old.9`), removed at the next start once nothing holds it |
 
 Cache directory: `~/.cache/localcode` on Linux (`$XDG_CACHE_HOME/localcode` when set), `~/Library/Caches/localcode` on macOS, `%LocalAppData%\localcode` on Windows.
 

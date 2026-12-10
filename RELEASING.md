@@ -125,7 +125,8 @@ the one matching this platform and install shape:
 * Windows amd64: the `.msi`, with the zip as its fallback.
 * Windows arm64: the zip, the only arm64 asset.
 * A handoff on Windows always takes the zip.
-* macOS: either tarball.
+* macOS: the bare binary tarball, for `LocalCode.app` and the command alike.
+  `scripts/install.sh` downloads the `.app` tarball.
 * Linux: either the `.deb` or the tarball.
 
 An asset left out of the upload is not a missing file to the person on that

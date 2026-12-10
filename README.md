@@ -61,7 +61,7 @@ Twenty-five SWE-bench Verified instances, one model, four agents. Claude Code re
 
 ## Install
 
-One static binary, no root, nothing left outside `$HOME`:
+No root. On Linux one static binary in `~/.local/bin`; on macOS `LocalCode.app` with the `localcode` command linked into it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dennis2lee/localcode/main/scripts/install.sh | sh

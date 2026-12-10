@@ -138,13 +138,13 @@ Sessions use append-only event logs. A TUI restart or new browser tab resumes fr
 
 ## Install
 
-**Recommended for Linux and command line macOS. No root required:**
+**Recommended for Linux and macOS. No root required:**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dennis2lee/localcode/main/scripts/install.sh | sh
 ```
 
-The script verifies the published SHA-256 and installs one static binary at `~/.local/bin/localcode`. It leaves nothing outside `$HOME`, uses no package manager, and requests no password. Options after `-s --`: `--version x.y.z`, `--dir ~/bin`, and `--uninstall`. Run the installer again to upgrade.
+The script verifies the published SHA-256. On Linux it installs one static binary at `~/.local/bin/localcode` and leaves nothing outside `$HOME`. On macOS it installs `LocalCode.app`, the desktop window, and makes `~/.local/bin/localcode` a link to the program inside it, so one update updates both. It uses no package manager and requests no password. Options after `-s --`: `--version x.y.z`, `--dir ~/bin`, and `--uninstall`. Run the installer again to upgrade.
 
 `~/.local/bin` is the directory Ubuntu's own `~/.profile` puts on PATH when it exists; the script prints the line to add if this shell does not have it yet.
 
@@ -154,7 +154,7 @@ The script verifies the published SHA-256 and installs one static binary at `~/.
 |---|---|
 | Ubuntu or Debian system install, with root | `sudo apt install ./localcode-x.y.z-linux-amd64.deb` from the [releases page](https://github.com/dennis2lee/localcode/releases) (`-arm64.deb` on ARM) |
 | Windows | `localcode-x.y.z-windows-amd64.msi`, or the portable `.zip` on ARM64 |
-| macOS, as an app | `LocalCode-x.y.z-darwin-universal-app.tar.gz`, unpacked into `/Applications` |
+| macOS, by hand | `LocalCode-x.y.z-darwin-universal-app.tar.gz`, unpacked into `/Applications` |
 | From source | `go build -o localcode ./cmd/localcode` |
 
 See [INSTALL.md](INSTALL.md) for all of them, including what to do when `apt` refuses a local file.

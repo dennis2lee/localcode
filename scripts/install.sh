@@ -43,8 +43,10 @@ if [ "$UNINSTALL" = 1 ]; then
 	# The app the command links into, on macOS.
 	if [ -L "$DIR/localcode" ]; then
 		TARGET="$(readlink "$DIR/localcode")"
+		# Absolute only: this script makes no other kind, and a relative
+		# target would be read from this directory, not the link's.
 		case "$TARGET" in
-		*/LocalCode.app/Contents/MacOS/localcode-bin)
+		/*/LocalCode.app/Contents/MacOS/localcode-bin)
 			APP="${TARGET%/Contents/MacOS/localcode-bin}"
 			rm -rf "$APP"
 			echo "removed $APP"
@@ -102,9 +104,21 @@ JSON="$(fetch "$REL_URL")" || die "could not reach $REL_URL"
 TAG="$(printf '%s' "$JSON" | tr ',' '\n' | grep '"tag_name"' | head -1 | sed 's/.*: *"//;s/".*//')"
 [ -n "$TAG" ] || die "no release found at $REL_URL"
 VERSION="${TAG#v}"
+# Releases before 0.200.0 have no window in their LocalCode.app, and their
+# updater does not write inside one: those install the command alone, as
+# they did.
+MAC_APP=0
 if [ "$OS" = darwin ]; then
+	MAC_APP=1
+	case "$VERSION" in
+	0.[0-9].* | 0.[0-9][0-9].* | 0.1[0-9][0-9].*) MAC_APP=0 ;;
+	esac
+fi
+if [ "$MAC_APP" = 1 ]; then
 	# One universal program, in the .app the command links into.
 	ASSET="LocalCode-$VERSION-darwin-universal-app.tar.gz"
+elif [ "$OS" = darwin ]; then
+	ASSET="localcode-$VERSION-darwin-universal.tar.gz"
 else
 	ASSET="localcode-$VERSION-linux-$ARCH.tar.gz"
 fi
@@ -158,8 +172,8 @@ fi
 mkdir -p "$DIR" || die "cannot create $DIR"
 [ ! -d "$DIR/localcode" ] || die "$DIR/localcode is a directory"
 
-if [ "$OS" = darwin ]; then
-	tar -xzf "$TMP/$ASSET" -C "$TMP" LocalCode.app || die "the archive has no LocalCode.app in it"
+if [ "$MAC_APP" = 1 ]; then
+	tar $TAR_QUIET -xzf "$TMP/$ASSET" -C "$TMP" LocalCode.app || die "the archive has no LocalCode.app in it"
 	"$TMP/LocalCode.app/Contents/MacOS/localcode-bin" version >/dev/null 2>&1 ||
 		die "the downloaded LocalCode.app does not run on this Mac"
 
@@ -177,27 +191,36 @@ if [ "$OS" = darwin ]; then
 		APP_DIR="$HOME/Applications"
 	fi
 	mkdir -p "$APP_DIR" || die "cannot create $APP_DIR"
+	# Absolute, because the link on PATH is made to it.
+	APP_DIR="$(cd "$APP_DIR" && pwd)" || die "cannot use $APP_DIR"
 	APP="$APP_DIR/LocalCode.app"
 	NEW="$APP_DIR/.LocalCode.app.new.$$"
 	OLD="$APP_DIR/.LocalCode.app.old.$$"
+	# The command is a link to the program in the app, made first: a
+	# folder it cannot be written in stops the install before the app is
+	# replaced.
+	LINK="$DIR/.localcode.new.$$"
+	ln -s "$APP/Contents/MacOS/localcode-bin" "$LINK" || die "cannot write $DIR"
 	rm -rf "$NEW"
-	cp -R "$TMP/LocalCode.app" "$NEW" || die "cannot write $APP_DIR"
+	cp -R "$TMP/LocalCode.app" "$NEW" || { rm -rf "$NEW"; rm -f "$LINK"; die "cannot write $APP_DIR"; }
 	# The old one moved aside before the new one takes the name, and
 	# removed after: a LocalCode.app that is running keeps its files.
-	if [ -e "$APP" ]; then
-		mv "$APP" "$OLD" || { rm -rf "$NEW"; die "cannot replace $APP"; }
+	if [ -e "$APP" ] || [ -L "$APP" ]; then
+		mv "$APP" "$OLD" || { rm -rf "$NEW"; rm -f "$LINK"; die "cannot replace $APP"; }
 	fi
 	if ! mv "$NEW" "$APP"; then
-		[ -e "$OLD" ] && mv "$OLD" "$APP"
+		if [ -e "$OLD" ] || [ -L "$OLD" ]; then mv "$OLD" "$APP"; fi
 		rm -rf "$NEW"
+		rm -f "$LINK"
 		die "cannot write $APP"
 	fi
+	# Renamed into place over whatever was there.
+	if ! mv -f "$LINK" "$DIR/localcode"; then
+		rm -f "$LINK"
+		if [ -e "$OLD" ] || [ -L "$OLD" ]; then rm -rf "$APP" && mv "$OLD" "$APP"; fi
+		die "cannot write $DIR/localcode"
+	fi
 	rm -rf "$OLD"
-
-	# The command is a link to the program in the app, renamed into
-	# place over whatever was there.
-	ln -s "$APP/Contents/MacOS/localcode-bin" "$DIR/.localcode.new.$$"
-	mv -f "$DIR/.localcode.new.$$" "$DIR/localcode" || die "cannot write $DIR/localcode"
 	echo "==> installed $APP ($("$DIR/localcode" version 2>/dev/null || echo "$VERSION"))"
 	echo "    $DIR/localcode is a link to the program inside it"
 else

@@ -240,8 +240,11 @@ func runGUI(configPath string) error {
 				// is the only thing in this process that knows how to
 				// install a release, and its version is the installed
 				// copy's rather than the staged one's. See
-				// successorProxy.
-				return successorProxy(addr, d.Handler()), nil
+				// successorProxy. Not when the update was written over
+				// this program itself (macOS): the installed copy is
+				// then the new version, and d would offer it again.
+				exe, _ := os.Executable()
+				return successorProxy(addr, keptInstaller(d.Handler(), exe, binary)), nil
 			}
 		}
 

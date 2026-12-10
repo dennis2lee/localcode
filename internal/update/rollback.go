@@ -113,6 +113,13 @@ func copyPrevious(from, to string) error {
 func RollBack(binary string) (string, error) {
 	k, ok := take(binary)
 	if !ok {
+		// A link to the file the record is kept under: the macOS command,
+		// a link into LocalCode.app. The file, not the link, is what is put
+		// back, or the link would become a second copy.
+		binary = resolvedExecutable(binary)
+		k, ok = take(binary)
+	}
+	if !ok {
 		return "", ErrNothingToRollBack
 	}
 	// Which version did not start, read before it is gone, so the next
@@ -145,6 +152,9 @@ func RollBack(binary string) (string, error) {
 // stays for SweepAside, as it always has.
 func Settle(binary string) {
 	k, ok := take(binary)
+	if !ok {
+		k, ok = take(resolvedExecutable(binary))
+	}
 	if !ok || k.previous == "" || runtime.GOOS == "windows" {
 		return
 	}

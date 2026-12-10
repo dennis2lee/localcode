@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -109,5 +111,39 @@ func TestWithNoInstallerTheSuccessorStillAnswers(t *testing.T) {
 	}
 	if body["current"] != "9.9.9" {
 		t.Errorf("current = %v, want the successor's answer when nothing was kept", body["current"])
+	}
+}
+
+// On macOS the startup update is written over the running program, which
+// LocalCode.app and the command, a link into it, share. The installed copy
+// is then the new version, and the window's own daemon, still the old one,
+// is not kept to answer the update question: it would offer the release
+// just installed. A staged copy elsewhere (Windows) keeps it.
+func TestAnUpdateWrittenOverTheWindowKeepsNoInstaller(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "localcode-bin")
+	staged := filepath.Join(dir, "staged")
+	for _, p := range []string{exe, staged} {
+		if err := os.WriteFile(p, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "localcode")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	kept := http.NotFoundHandler()
+
+	if got := keptInstaller(kept, exe, exe); got != nil {
+		t.Error("an update written over this program kept the old daemon as the installer")
+	}
+	if got := keptInstaller(kept, link, exe); got != nil {
+		t.Error("started through the link, an update written over the program kept the old daemon as the installer")
+	}
+	if got := keptInstaller(kept, exe, staged); got == nil {
+		t.Error("a staged successor dropped the installer the installed copy needs")
+	}
+	if got := keptInstaller(kept, filepath.Join(dir, "missing"), staged); got == nil {
+		t.Error("an unknown program path dropped the installer")
 	}
 }

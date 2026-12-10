@@ -88,6 +88,7 @@ Run the installation script from [Install on Linux](#install-on-linux). It insta
 * A `LocalCode.app` already in `/Applications` or `~/Applications` is replaced where it is, so the Dock keeps it. `LOCALCODE_APP_DIR` names another folder.
 * A `localcode` file already in `~/.local/bin` is replaced by the link.
 * Run the script as yourself. It refuses root, because the app updates itself as the user who runs it.
+* `--version` naming a release before 0.200.0 installs the command alone, as those releases did: their `.app` opens Terminal, and their updater does not write inside it.
 * From a terminal, `open -a LocalCode` opens the window.
 * Requires macOS 12 or later.
 

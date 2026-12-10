@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 
 	"localcode/internal/daemon"
 	"localcode/internal/dialog"
@@ -152,6 +153,20 @@ func successorProxy(target string, installer http.Handler) http.Handler {
 	// path with a dot segment before forwarding anything, and the client
 	// follows a redirect with the method it started with.
 	return daemon.RefuseOtherSites(nil, daemon.CanonicalWrites(mux))
+}
+
+// keptInstaller is installer, the window's own daemon, for successorProxy
+// after a startup update, or nil when the successor runs from exe, the
+// file this process was started from: the update was installed over it,
+// so the installed copy is already the new version, and the kept daemon,
+// still the old one, would offer the release it has just installed.
+func keptInstaller(installer http.Handler, exe, binary string) http.Handler {
+	a, aerr := os.Stat(exe)
+	b, berr := os.Stat(binary)
+	if aerr == nil && berr == nil && os.SameFile(a, b) {
+		return nil
+	}
+	return installer
 }
 
 // The two native dialogs behind variables, so a test can drive these

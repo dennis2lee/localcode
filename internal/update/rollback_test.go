@@ -122,3 +122,52 @@ func TestTheVersionsThatDidNotStartAreKeptShort(t *testing.T) {
 		t.Error("an empty version was recorded")
 	}
 }
+
+// The command on macOS is a link into LocalCode.app, and the record of an
+// install is kept under the file. A rollback or a settle asked about the
+// link finds it, and a rollback leaves the link a link.
+func TestRollBackAndSettleThroughTheLink(t *testing.T) {
+	needsUnix(t)
+	withFailedFile(t)
+	dir := t.TempDir()
+	inner := filepath.Join(dir, "LocalCode.app", "Contents", "MacOS")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(inner, "localcode-bin")
+	link := filepath.Join(dir, "localcode")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	archive := tarball(t, t.TempDir(), "localcode-0.201.0-darwin-universal.tar.gz", map[string]string{
+		"localcode": "#!/bin/sh\necho 0.201.0\n",
+	})
+	install := func() Outcome {
+		t.Helper()
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 0.200.0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := apply(archive, func() (string, error) { return resolvedExecutable(link), nil }, false)
+		if err != nil || !out.Replaced {
+			t.Fatalf("apply: %+v, %v", out, err)
+		}
+		return out
+	}
+
+	install()
+	if _, err := RollBack(link); err != nil {
+		t.Fatalf("RollBack(link): %v", err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the rollback made the link something else (%v, %v)", fi, err)
+	}
+	if got := says(t, link); got != "0.200.0" {
+		t.Errorf("after the rollback the command says %q", got)
+	}
+
+	out := install()
+	Settle(link)
+	if _, err := os.Stat(out.Binary + ".previous"); !os.IsNotExist(err) {
+		t.Errorf("Settle(link) left %s.previous: %v", out.Binary, err)
+	}
+}
