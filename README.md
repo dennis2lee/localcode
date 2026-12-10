@@ -122,4 +122,4 @@ localcode installs a newer release when it starts. An update whose new version d
 | [API.md](docs/API.md) | The HTTP and SSE API the front ends use |
 | [CHANGELOG.md](docs/CHANGELOG.md) | What changed, and what the reviews of it found |
 
-MIT. Packages are unsigned; the installer verifies SHA-256. The native window is experimental: releases ship it in the Windows MSI, the macOS `.app` opens the terminal client in Terminal, and Linux has the daemon, terminal and browser clients.
+MIT. Packages are unsigned; the installer verifies SHA-256. The native window is experimental: releases ship it in the Windows MSI and the macOS `.app`, and Linux has the daemon, terminal and browser clients.

@@ -343,23 +343,17 @@ func updateDir() (string, error) {
 }
 
 // bundledApp reports whether this copy of localcode came from a package
-// rather than from an archive someone unpacked, which decides which of a
-// platform's two downloads is the right one.
-//
-// Two different signals for the two platforms that have two downloads: a
-// macOS .app has the binary inside the bundle, and the Debian package
-// puts it in /usr/bin. Neither is proof — a tarball unpacked into
-// /usr/bin looks packaged, and there is nothing better to go on without
-// asking dpkg, which is a subprocess and a distribution assumption to
-// answer a question this size.
+// rather than from an archive someone unpacked, which decides which of
+// Linux's two downloads is the right one: the Debian package puts it in
+// /usr/bin. That is not proof (a tarball unpacked into /usr/bin looks
+// packaged), and there is nothing better to go on without asking dpkg,
+// which is a subprocess and a distribution assumption to answer a
+// question this size. macOS has one download for the .app and the
+// command, and needs no answer.
 func bundledApp() bool {
 	exe, err := os.Executable()
 	if err != nil {
 		return false
 	}
-	path := filepath.ToSlash(exe)
-	if strings.Contains(path, ".app/Contents/MacOS/") {
-		return true
-	}
-	return runtime.GOOS == "linux" && path == "/usr/bin/localcode"
+	return runtime.GOOS == "linux" && filepath.ToSlash(exe) == "/usr/bin/localcode"
 }

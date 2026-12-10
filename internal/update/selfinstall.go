@@ -47,12 +47,10 @@ func selfInstall(archive, exe string) error {
 	// takes the name; the leftover is removed on the next update, or by
 	// whoever finds it, since the process holding it is the one that
 	// cannot.
-	if strings.Contains(filepath.ToSlash(exe), ".app/Contents/MacOS/") {
-		// A .app is a directory with a signature over the whole of it.
-		// Swapping the binary inside one leaves a bundle whose Info.plist
-		// and resources belong to the old version.
-		return errors.New("this copy is inside LocalCode.app, which is replaced as a bundle")
-	}
+	// Inside LocalCode.app too. The bundle has no signature of its own to
+	// break (only the binary is signed, and it brings its signature), and
+	// nothing else in it names a version: the launcher, the icon and an
+	// Info.plist with no version in it are the same in every release.
 
 	// The archive is opened before anything is written: a file that turns
 	// out not to be a localcode tarball should leave the install
@@ -174,10 +172,12 @@ var errWrongFlavor = errors.New("cannot replace desktop-window build with consol
 // flavorMismatch says why the binary named entry must not take the
 // name exe, or "" when it may.
 //
-// Release archives only carry the console build. The desktop-window
-// build is produced by CI and ships in the MSI. Allowing an update to
-// unpack a console binary over a desktop-window file leaves a program
-// that runs the TUI instead of opening a window.
+// On Windows the release archives only carry the console build; the
+// desktop-window build is produced by CI and ships in the MSI. Allowing an
+// update to unpack a console binary over a desktop-window file leaves a
+// program that runs the TUI instead of opening a window. The macOS
+// archive's binary has the window, and LocalCode.app's file is
+// localcode-bin, which this does not match.
 func flavorMismatch(exe, entry string) string {
 	if isWindowBuild(exe) && !isWindowBuild(entry) {
 		exeBase := cleanBase(exe)
@@ -298,8 +298,16 @@ func currentBinary() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return resolvedExecutable(exe), nil
+}
+
+// resolvedExecutable is exe with symlinks resolved, or exe when they
+// cannot be. On macOS os.Executable is the path the program was started
+// by, which for the command in a terminal is the link on PATH into
+// LocalCode.app.
+func resolvedExecutable(exe string) string {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		return resolved, nil
+		return resolved
 	}
-	return exe, nil
+	return exe
 }

@@ -1,19 +1,22 @@
 #!/bin/sh
-# Installs localcode into your own home directory. No root, no package
-# manager, nothing written outside $HOME.
+# Installs localcode for your own user. No root, no package manager.
 #
-# The .deb is the better answer when you have root: it upgrades in place
-# and uninstalls cleanly. This is for the machine where you do not, which
-# on a shared or managed Ubuntu box is most of them. It puts one static
-# binary in ~/.local/bin, the directory Ubuntu's own ~/.profile already
-# adds to PATH when it exists.
+# On Linux it puts one static binary in ~/.local/bin, the directory
+# Ubuntu's own ~/.profile already adds to PATH when it exists. The .deb is
+# the better answer when you have root: it upgrades in place and
+# uninstalls cleanly.
+#
+# On macOS it installs LocalCode.app (the desktop window, in the Dock) and
+# makes ~/.local/bin/localcode a link to the program inside it, so the
+# command and the app are one install that updates once.
 #
 #   curl -fsSL https://raw.githubusercontent.com/dennis2lee/localcode/main/scripts/install.sh | sh
 #
 # Options (pass them after "| sh -s --"):
 #   --version x.y.z   install that release instead of the latest
-#   --dir PATH        install somewhere else (default ~/.local/bin)
-#   --uninstall       remove the binary this script installed
+#   --dir PATH        put the command somewhere else (default ~/.local/bin)
+#   --uninstall       remove what this script installed
+# LOCALCODE_APP_DIR names the folder for LocalCode.app on macOS.
 set -eu
 
 REPO="${LOCALCODE_REPO:-dennis2lee/localcode}"
@@ -37,7 +40,18 @@ done
 die() { echo "install.sh: $*" >&2; exit 1; }
 
 if [ "$UNINSTALL" = 1 ]; then
-	if [ -e "$DIR/localcode" ]; then
+	# The app the command links into, on macOS.
+	if [ -L "$DIR/localcode" ]; then
+		TARGET="$(readlink "$DIR/localcode")"
+		case "$TARGET" in
+		*/LocalCode.app/Contents/MacOS/localcode-bin)
+			APP="${TARGET%/Contents/MacOS/localcode-bin}"
+			rm -rf "$APP"
+			echo "removed $APP"
+			;;
+		esac
+	fi
+	if [ -e "$DIR/localcode" ] || [ -L "$DIR/localcode" ]; then
 		rm -f "$DIR/localcode"
 		echo "removed $DIR/localcode"
 	else
@@ -72,11 +86,10 @@ aarch64|arm64) ARCH=arm64 ;;
 *) die "no build for $(uname -m) — see https://github.com/$REPO/releases" ;;
 esac
 
-if [ "$OS" = darwin ]; then
-	# One universal binary, not one per architecture.
-	SUFFIX="darwin-universal.tar.gz"
-else
-	SUFFIX="linux-$ARCH.tar.gz"
+# The app this installs on macOS updates itself as the user who runs it,
+# which it cannot do in a bundle root owns.
+if [ "$OS" = darwin ] && [ "$(id -u)" = 0 ]; then
+	die "run this as yourself, not as root: LocalCode.app updates itself as the user who runs it"
 fi
 
 if [ -n "$VERSION" ]; then
@@ -89,7 +102,12 @@ JSON="$(fetch "$REL_URL")" || die "could not reach $REL_URL"
 TAG="$(printf '%s' "$JSON" | tr ',' '\n' | grep '"tag_name"' | head -1 | sed 's/.*: *"//;s/".*//')"
 [ -n "$TAG" ] || die "no release found at $REL_URL"
 VERSION="${TAG#v}"
-ASSET="localcode-$VERSION-$SUFFIX"
+if [ "$OS" = darwin ]; then
+	# One universal program, in the .app the command links into.
+	ASSET="LocalCode-$VERSION-darwin-universal-app.tar.gz"
+else
+	ASSET="localcode-$VERSION-linux-$ARCH.tar.gz"
+fi
 
 # The URL is matched by the asset's own file name, and cut out with a
 # pattern anchored on the field name: a greedy ".*:" would eat the "https:"
@@ -137,17 +155,61 @@ TAR_QUIET=""
 if tar --warning=no-unknown-keyword --version >/dev/null 2>&1; then
 	TAR_QUIET="--warning=no-unknown-keyword"
 fi
-tar $TAR_QUIET -xzf "$TMP/$ASSET" -C "$TMP" localcode || die "the archive has no localcode binary in it"
-
 mkdir -p "$DIR" || die "cannot create $DIR"
-# Written beside the target and renamed into place: rename is atomic, so a
-# localcode that is running right now keeps the file it started from
-# instead of being replaced halfway through.
-cp "$TMP/localcode" "$DIR/.localcode.new.$$"
-chmod 0755 "$DIR/.localcode.new.$$"
-mv "$DIR/.localcode.new.$$" "$DIR/localcode" || die "cannot write $DIR/localcode"
+[ ! -d "$DIR/localcode" ] || die "$DIR/localcode is a directory"
 
-echo "==> installed $DIR/localcode ($("$DIR/localcode" version 2>/dev/null || echo "$VERSION"))"
+if [ "$OS" = darwin ]; then
+	tar -xzf "$TMP/$ASSET" -C "$TMP" LocalCode.app || die "the archive has no LocalCode.app in it"
+	"$TMP/LocalCode.app/Contents/MacOS/localcode-bin" version >/dev/null 2>&1 ||
+		die "the downloaded LocalCode.app does not run on this Mac"
+
+	# Where the app already is, so the Dock keeps finding it; else
+	# /Applications when this user can write it; else ~/Applications.
+	if [ -n "${LOCALCODE_APP_DIR:-}" ]; then
+		APP_DIR="$LOCALCODE_APP_DIR"
+	elif [ -d /Applications/LocalCode.app ]; then
+		APP_DIR=/Applications
+	elif [ -d "$HOME/Applications/LocalCode.app" ]; then
+		APP_DIR="$HOME/Applications"
+	elif [ -w /Applications ]; then
+		APP_DIR=/Applications
+	else
+		APP_DIR="$HOME/Applications"
+	fi
+	mkdir -p "$APP_DIR" || die "cannot create $APP_DIR"
+	APP="$APP_DIR/LocalCode.app"
+	NEW="$APP_DIR/.LocalCode.app.new.$$"
+	OLD="$APP_DIR/.LocalCode.app.old.$$"
+	rm -rf "$NEW"
+	cp -R "$TMP/LocalCode.app" "$NEW" || die "cannot write $APP_DIR"
+	# The old one moved aside before the new one takes the name, and
+	# removed after: a LocalCode.app that is running keeps its files.
+	if [ -e "$APP" ]; then
+		mv "$APP" "$OLD" || { rm -rf "$NEW"; die "cannot replace $APP"; }
+	fi
+	if ! mv "$NEW" "$APP"; then
+		[ -e "$OLD" ] && mv "$OLD" "$APP"
+		rm -rf "$NEW"
+		die "cannot write $APP"
+	fi
+	rm -rf "$OLD"
+
+	# The command is a link to the program in the app, renamed into
+	# place over whatever was there.
+	ln -s "$APP/Contents/MacOS/localcode-bin" "$DIR/.localcode.new.$$"
+	mv -f "$DIR/.localcode.new.$$" "$DIR/localcode" || die "cannot write $DIR/localcode"
+	echo "==> installed $APP ($("$DIR/localcode" version 2>/dev/null || echo "$VERSION"))"
+	echo "    $DIR/localcode is a link to the program inside it"
+else
+	tar $TAR_QUIET -xzf "$TMP/$ASSET" -C "$TMP" localcode || die "the archive has no localcode binary in it"
+	# Written beside the target and renamed into place: rename is atomic,
+	# so a localcode that is running right now keeps the file it started
+	# from instead of being replaced halfway through.
+	cp "$TMP/localcode" "$DIR/.localcode.new.$$"
+	chmod 0755 "$DIR/.localcode.new.$$"
+	mv "$DIR/.localcode.new.$$" "$DIR/localcode" || die "cannot write $DIR/localcode"
+	echo "==> installed $DIR/localcode ($("$DIR/localcode" version 2>/dev/null || echo "$VERSION"))"
+fi
 
 case ":$PATH:" in
 *":$DIR:"*) ;;

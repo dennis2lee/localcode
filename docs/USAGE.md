@@ -184,10 +184,10 @@ localcode-gui                               # desktop window (gui build)
 | `--listen <host:port>` | `127.0.0.1:4096` | Address the daemon binds, and where the Web UI is served. See [When the port is already taken](#when-the-port-is-already-taken). |
 | `--server <url>` | none | Start no daemon. Attach the TUI to a running daemon, which may be remote. |
 | `--headless` | `false` | Daemon only: HTTP API and Web UI, no TUI. |
-| `--gui` | on in a `-tags gui` build, off otherwise | Open the desktop window instead of the TUI. `--gui=false` forces the TUI in a build that has the window. |
+| `--gui` | on in a `-tags gui` build named `localcode-gui` or `localcode-gui.exe`, off otherwise | Open the desktop window instead of the TUI. `--gui=false` forces the TUI in a build that has the window. The macOS `LocalCode.app` passes `--gui`; the same program run as `localcode` is the TUI. |
 | `-version`, `--version` | `false` | Print the binary's version and exit. Same as `localcode version`. |
 
-* **Which mode wins:** `--headless`, then `--gui`, then `--server`. In a gui build `--gui` is on by default, so `localcode-gui --server <url>` opens the window and ignores `--server`. Add `--gui=false` to attach a TUI.
+* **Which mode wins:** `--headless`, then `--gui`, then `--server`. In `localcode-gui` `--gui` is on by default, so `localcode-gui --server <url>` opens the window and ignores `--server`. Add `--gui=false` to attach a TUI.
 * **Subcommands:** `run`, `login`, `check-jwt-key`, `mcp`, `version`. A word that is neither a flag nor a subcommand is refused with the list of subcommands.
 
 #### When the port is already taken
@@ -281,7 +281,7 @@ The Web UI in a native window, on a private loopback port, with its own daemon.
 | Platform | How you get it | Engine |
 |---|---|---|
 | Windows | The MSI installs `localcode-gui.exe` beside `localcode.exe` and a **LocalCode (Desktop)** shortcut, and runs the WebView2 Evergreen Bootstrapper when needed. A missing network, an existing runtime, or a bootstrapper that does not reinstall does not fail the install. | WebView2 |
-| macOS | Source build: `make gui-mac` builds `localcode-gui`, `make dist-mac-gui` a universal `LocalCode.app`. The `LocalCode.app` in a release opens the TUI in Terminal, not the window. An unsigned `.app` needs right-click and **Open** on first launch. | WKWebView |
+| macOS | `LocalCode.app`, installed by the [installation script](INSTALL.md#install-on-macos). Its program is also the `localcode` command, through a link in `~/.local/bin`, so one update updates both. From a terminal, `open -a LocalCode` opens the window. An unsigned `.app` downloaded in a browser needs right-click and **Open** on first launch. A source build: `make gui-mac` builds `localcode-gui`. | WKWebView |
 | Linux | None. `--gui` returns an error. Use the Web UI in a browser. | |
 
 | Window | Behaviour |
@@ -5980,7 +5980,7 @@ macOS asks you to allow two permissions. Accessibility is required. Screen Recor
 
 | Permission | Needed for | How |
 |---|---|---|
-| Accessibility | Everything: the window list, reading and input | Turning apps on asks macOS to show its prompt once. Allow the app the **Apps** section names: the terminal localcode runs in (Terminal for the LocalCode app, whose launcher opens Terminal), or the desktop window's app. System Settings, Privacy & Security, Accessibility. |
+| Accessibility | Everything: the window list, reading and input | Turning apps on asks macOS to show its prompt once. Allow the app the **Apps** section names: the terminal localcode runs in, or LocalCode for the desktop window. System Settings, Privacy & Security, Accessibility. |
 | Screen & System Audio Recording | `screenshot` only | The first picture asks macOS to show its prompt, and is refused. Allow it, then ask again. Reading and acting work without it. |
 
 | Situation | Rule |
@@ -6403,9 +6403,8 @@ What each way of updating installs:
 
 | Install | At startup | `/update` | **Download and install** |
 |---|---|---|---|
-| macOS or Linux binary in a folder you can write (tarball, `~/.local/bin`) | Writes the new binary over the running one and re-executes: same terminal, process id and arguments | Writes it over and [hands the daemon over](#handing-over) | Writes it over and restarts localcode (TUI) |
+| macOS or Linux binary in a folder you can write (tarball, `~/.local/bin`, macOS `LocalCode.app`) | Writes the new binary over the running one and re-executes: same terminal, process id and arguments. The desktop window hands its daemon to it instead | Writes it over and [hands the daemon over](#handing-over) | Writes it over and restarts localcode (TUI) |
 | Linux `.deb` (the binary is `/usr/bin/localcode`) | Downloads and verifies the `.deb`, prints `sudo apt install <path>` | Same | Same |
-| macOS `LocalCode.app` | Downloads the app archive and says where | Same | Same |
 | macOS or Linux binary in a folder you cannot write | Downloads the tarball and says to unpack it over the installed copy | Same | Same |
 | Windows zip, in a folder you can write | Installs from the zip (the running `.exe` is renamed `.old`) and starts it beside the starting process | Same, as a handoff | amd64: stages the MSI. arm64: installs from the zip |
 | Windows MSI, under Program Files | Stages the new binary in `%LocalAppData%\localcode\bin` and runs from there | Same | Stages the MSI and a helper. The installer runs when localcode exits |
@@ -6451,7 +6450,7 @@ Installs the newest release now, from the prompt box in the TUI or the desktop w
 | SSH connections or PowerShell terminals open | Refuses once and names them. `/update` again within two minutes proceeds. With SSH restore on, the SSH connections reopen afterwards in their directories as new shells |
 | `--headless`, or a daemon listening beyond loopback | Refused, naming where to get the release. It still installs at startup unless `auto_update` is false |
 | Windows | Installs from the zip, never the MSI |
-| Linux `.deb`, macOS `LocalCode.app` | Downloads and says the next step |
+| Linux `.deb` | Downloads and says the next step |
 | A download with no published checksum | Installs, and says it could not be checked |
 | An http `update_url` | Installs, and says the source was not authenticated |
 
@@ -6539,9 +6538,9 @@ The **Updates** tab checks or installs only when a button is clicked.
 
 | Install shape | What happens | Comes back on its own |
 |---|---|---|
-| A binary in a folder you can write (`~/.local/bin`, the macOS and Linux tarballs) | The new binary is unpacked beside the running one, checked by running it, and renamed into place | Yes, in the terminal: it re-executes, so the same terminal, process id and arguments come back. Browser clients reconnect |
+| A binary in a folder you can write (`~/.local/bin`, macOS `LocalCode.app`, the macOS and Linux tarballs) | The new binary is unpacked beside the running one, checked by running it, and renamed into place. On macOS the `localcode` command links into `LocalCode.app`, and the file inside the app is the one replaced | Yes, in the terminal: it re-executes, so the same terminal, process id and arguments come back. Browser clients reconnect |
 | Windows `.msi` | A helper runs `msiexec /i <msi> /qb /l*v <log>` after the localcode that asked exits | The window opens again when the installer has finished. A terminal never comes back: quit localcode to run the installer, then start it again |
-| macOS `LocalCode.app`, Linux `.deb`, or a binary or Windows `.zip` copy in a folder you cannot write | Downloaded and verified, with the next step to take | No |
+| Linux `.deb`, or a binary or Windows `.zip` copy in a folder you cannot write | Downloaded and verified, with the next step to take | No |
 
 What is downloaded:
 
@@ -6549,8 +6548,7 @@ What is downloaded:
 |---|---|
 | Windows amd64 | `localcode-x.y.z-windows-amd64.msi`, which upgrades in place |
 | Windows arm64 | `localcode-x.y.z-windows-arm64.zip` (no installer; where it cannot replace itself, the panel says where the file is) |
-| macOS, from `LocalCode.app` | `LocalCode-x.y.z-darwin-universal-app.tar.gz` |
-| macOS, command line | `localcode-x.y.z-darwin-universal.tar.gz` |
+| macOS, `LocalCode.app` and the command line | `localcode-x.y.z-darwin-universal.tar.gz`, one binary with the desktop window |
 | Linux, installed from the `.deb` (`/usr/bin/localcode`) | `localcode-x.y.z-linux-<arch>.deb`, with the `sudo apt install <path>` line to run |
 | Linux, under your home directory (`~/.local/bin`, or any tarball copy) | `localcode-x.y.z-linux-<arch>.tar.gz`, installed for you. See [the Linux user install](INSTALL.md#install-on-linux) |
 

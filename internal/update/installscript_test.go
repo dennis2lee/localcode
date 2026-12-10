@@ -27,7 +27,7 @@ func fakeRelease(t *testing.T, version string, body []byte, digest string) *http
 
 	asset := "localcode-" + version + "-linux-amd64.tar.gz"
 	if runtime.GOOS == "darwin" {
-		asset = "localcode-" + version + "-darwin-universal.tar.gz"
+		asset = "LocalCode-" + version + "-darwin-universal-app.tar.gz"
 	}
 
 	mux := http.NewServeMux()
@@ -78,7 +78,8 @@ func runInstall(t *testing.T, home string, srv *httptest.Server, args ...string)
 }
 
 // runInstallEnv is runInstall with more environment, which wins over the
-// test process's own.
+// test process's own. LocalCode.app goes in the home directory's own
+// Applications, never in the machine's /Applications.
 func runInstallEnv(t *testing.T, home string, srv *httptest.Server, env []string, args ...string) (string, error) {
 	t.Helper()
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "install.sh"))
@@ -91,18 +92,27 @@ func runInstallEnv(t *testing.T, home string, srv *httptest.Server, env []string
 		"LOCALCODE_API="+srv.URL,
 		"LOCALCODE_REPO=o/r",
 		"LOCALCODE_DIR="+filepath.Join(home, ".local", "bin"),
+		"LOCALCODE_APP_DIR="+filepath.Join(home, "Applications"),
 	)
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
+// installArchive is the archive install.sh downloads on this system: the
+// bare binary on Linux, LocalCode.app on macOS.
 func installArchive(t *testing.T, version string) ([]byte, string) {
 	t.Helper()
 	dir := t.TempDir()
-	path := tarball(t, dir, "release.tar.gz", map[string]string{
-		"localcode": "#!/bin/sh\necho " + version + "\n",
-	})
+	entries := map[string]string{"localcode": "#!/bin/sh\necho " + version + "\n"}
+	if runtime.GOOS == "darwin" {
+		entries = map[string]string{
+			"LocalCode.app/Contents/MacOS/localcode-bin": "#!/bin/sh\necho " + version + "\n",
+			"LocalCode.app/Contents/MacOS/LocalCode":     "#!/bin/sh\nexec \"$(dirname \"$0\")/localcode-bin\" --gui \"$@\"\n",
+			"LocalCode.app/Contents/Info.plist":          "<plist/>",
+		}
+	}
+	path := tarball(t, dir, "release.tar.gz", entries)
 	body, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -232,5 +242,143 @@ func TestInstallScriptNamesTheShellsOwnStartupFile(t *testing.T) {
 		if !strings.Contains(out, "#first-run") {
 			t.Errorf("SHELL=%q: a first install is not pointed at a config:\n%s", shell, out)
 		}
+	}
+}
+
+// On macOS the command and the Dock app are one install: LocalCode.app,
+// and ~/.local/bin/localcode a link to the program inside it, so an update
+// of either is an update of both.
+func TestInstallScriptLinksTheCommandIntoTheApp(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	body, digest := installArchive(t, "0.49.0")
+	srv := fakeRelease(t, "0.49.0", body, digest)
+
+	out, err := runInstall(t, home, srv)
+	if err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	app := filepath.Join(home, "Applications", "LocalCode.app")
+	inner := filepath.Join(app, "Contents", "MacOS", "localcode-bin")
+	link := filepath.Join(home, ".local", "bin", "localcode")
+	if got, err := os.Readlink(link); err != nil || got != inner {
+		t.Fatalf("%s links to %q (%v), want %s", link, got, err, inner)
+	}
+	if got := says(t, link); got != "0.49.0" {
+		t.Errorf("the command says %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(app, "Contents", "Info.plist")); err != nil {
+		t.Errorf("the app was not installed whole: %v", err)
+	}
+	if !strings.Contains(out, app) {
+		t.Errorf("the output does not say where the app went: %q", out)
+	}
+}
+
+// Installing again replaces the app where it is, so the Dock keeps finding
+// it, and a regular file left on PATH by an earlier install becomes the
+// link. Nothing is left beside either.
+func TestInstallScriptReplacesTheAppAndTheOldCommand(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installed(t, bin, "0.48.0")
+	apps := filepath.Join(home, "Applications")
+	// A file only the old app has. Not Contents/MacOS/localcode, the old
+	// Terminal launcher's name: the default APFS volume finds the new
+	// LocalCode launcher by that name.
+	oldInner := filepath.Join(apps, "LocalCode.app", "Contents", "Resources")
+	if err := os.MkdirAll(oldInner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(oldInner, "only-in-the-old-app")
+	if err := os.WriteFile(stale, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	body, digest := installArchive(t, "0.49.0")
+	srv := fakeRelease(t, "0.49.0", body, digest)
+	if out, err := runInstall(t, home, srv); err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	link := filepath.Join(bin, "localcode")
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("%s is not a link (%v, %v)", link, fi, err)
+	}
+	if got := says(t, link); got != "0.49.0" {
+		t.Errorf("the command says %q", got)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("a file of the old app is still there: %v", err)
+	}
+	for dir, want := range map[string]int{bin: 1, apps: 1} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != want {
+			t.Errorf("the install left something else in %s: %v", dir, entries)
+		}
+	}
+}
+
+func TestInstallScriptUninstallRemovesTheAppItLinksTo(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	body, digest := installArchive(t, "0.49.0")
+	srv := fakeRelease(t, "0.49.0", body, digest)
+	if out, err := runInstall(t, home, srv); err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	out, err := runInstall(t, home, srv, "--uninstall")
+	if err != nil {
+		t.Fatalf("install.sh --uninstall: %v\n%s", err, out)
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".local", "bin", "localcode")); !os.IsNotExist(err) {
+		t.Error("the link is still there after --uninstall")
+	}
+	if _, err := os.Stat(filepath.Join(home, "Applications", "LocalCode.app")); !os.IsNotExist(err) {
+		t.Error("the app is still there after --uninstall")
+	}
+}
+
+// An app whose program does not run here (a Mac older than the release
+// supports) is not installed over one that does.
+func TestInstallScriptKeepsTheAppWhenTheNewOneDoesNotRun(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	good, goodDigest := installArchive(t, "0.48.0")
+	if out, err := runInstall(t, home, fakeRelease(t, "0.48.0", good, goodDigest)); err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+
+	path := tarball(t, t.TempDir(), "release.tar.gz", map[string]string{
+		"LocalCode.app/Contents/MacOS/localcode-bin": "#!/bin/sh\nexit 1\n",
+		"LocalCode.app/Contents/Info.plist":          "<plist/>",
+	})
+	bad, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(bad)
+	out, err := runInstall(t, home, fakeRelease(t, "0.49.0", bad, hex.EncodeToString(sum[:])))
+	if err == nil {
+		t.Fatalf("an app that does not run was installed:\n%s", out)
+	}
+	if !strings.Contains(out, "does not run") {
+		t.Errorf("the failure does not say what was wrong: %q", out)
+	}
+	if got := says(t, filepath.Join(home, ".local", "bin", "localcode")); got != "0.48.0" {
+		t.Errorf("the installed app was replaced: the command says %q", got)
+	}
+}
+
+func needsDarwin(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("install.sh installs LocalCode.app on macOS only")
 	}
 }

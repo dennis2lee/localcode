@@ -67,7 +67,8 @@ var refusedBundles = map[string]string{
 	"com.apple.spotlight":                   "Spotlight",
 	"com.apple.windowmanager":               "the window manager",
 	"com.apple.wallpaper.agent":             "the desktop",
-	// localcode's own: the desktop window, and the CLI's bundle.
+	// localcode's own: LocalCode.app, and the Terminal launcher that
+	// releases before 0.200.0 shipped under the same name.
 	"dev.localcode.gui": "localcode itself",
 	"dev.localcode.app": "localcode itself",
 }

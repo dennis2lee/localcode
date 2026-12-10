@@ -4,7 +4,7 @@ VERSION     ?= 0.1.0
 DIST        := dist
 LDFLAGS     := -s -w -X main.version=$(VERSION)
 
-.PHONY: build check gui-mac test test-js clean release-check dist dist-mac dist-mac-gui dist-linux dist-windows dist-msi
+.PHONY: build check gui-mac test test-js clean release-check dist dist-mac dist-linux dist-windows dist-msi
 
 build:
 	go build -o $(BIN_NAME) ./cmd/localcode
@@ -14,13 +14,9 @@ build:
 # here). CGo means this only builds for the OS you run it on — it cannot be
 # cross-compiled the way the pure-Go `build`/`dist` targets are, so there is
 # no gui-windows target here; that binary is built on Windows. Run the result
-# with `./localcode-gui --gui`.
+# with `./localcode-gui`, which opens the window because of its name.
 gui-mac:
 	go build -tags gui -ldflags "$(LDFLAGS)" -o $(BIN_NAME)-gui ./cmd/localcode
-
-# --- macOS: universal .app bundle of the native-window build ---
-dist-mac-gui:
-	./build/package-mac-gui.sh "$(VERSION)" "$(DIST)"
 
 # The gate: everything that has to pass before a commit, reported per
 # check with its own duration. It leaves a stamp naming the tree it
@@ -44,7 +40,8 @@ test-js:
 clean:
 	rm -rf $(BIN_NAME) $(DIST)
 
-# --- macOS: universal (arm64+amd64) binary, .app bundle, tar.gz ---
+# --- macOS: universal (arm64+amd64) binary with the window (CGo, so on a
+# Mac with clang), the .app around it, both as tar.gz ---
 dist-mac:
 	./build/package-mac.sh "$(VERSION)" "$(DIST)"
 

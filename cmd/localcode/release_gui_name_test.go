@@ -130,3 +130,28 @@ func TestGUINameNote(t *testing.T) {
 		})
 	}
 }
+
+// The window opens by default only for a program named for it. On macOS
+// the release binary has a window and is also the command in a terminal,
+// where it has to be the terminal interface; the .app's launcher asks for
+// the window with --gui.
+func TestGUIByDefaultFollowsTheName(t *testing.T) {
+	for _, tt := range []struct {
+		exeBase   string
+		available bool
+		want      bool
+	}{
+		{"localcode-gui.exe", true, true},
+		{"localcode-gui", true, true},
+		{"LocalCode-GUI.EXE", true, true},
+		{"localcode", true, false},
+		{"localcode.exe", true, false},
+		{"localcode-bin", true, false},
+		{"localcode-gui", false, false},
+		{"localcode-gui.exe", false, false},
+	} {
+		if got := guiByDefault(tt.exeBase, tt.available); got != tt.want {
+			t.Errorf("guiByDefault(%q, %v) = %v, want %v", tt.exeBase, tt.available, got, tt.want)
+		}
+	}
+}

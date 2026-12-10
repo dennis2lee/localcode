@@ -305,8 +305,7 @@ func (b *backend) available() error {
 // trustHolder names the app macOS asks the person to trust: the app
 // responsible for this process, which is the outermost app among it and
 // the processes that started it. Terminal for a localcode started in
-// Terminal, LocalCode.app's own included (its launcher opens Terminal);
-// the desktop window's app when that started it from Finder.
+// Terminal; LocalCode.app when the Dock or Finder started the window.
 func (b *backend) trustHolder() string {
 	b.holderOnce.Do(func() {
 		pid := int32(os.Getpid())

@@ -97,7 +97,11 @@ func run() error {
 	listen := flag.String("listen", defaultAddr, "address the daemon listens on (also where the Web UI is served)")
 	server := flag.String("server", "", "connect the TUI to an already-running daemon at this URL instead of starting one locally (e.g. http://localhost:4096, or an SSH-tunneled remote core)")
 	headless := flag.Bool("headless", false, "run only the daemon (HTTP API + Web UI), no TUI — for a remote box you'll attach to over SSH or the network")
-	useGUI := flag.Bool("gui", gui.Available(), "open a native desktop window instead of the TUI (macOS and Windows only, and only in a build made with -tags gui; defaults to on for such a build, pass --gui=false to force the TUI instead). There is no desktop window on Linux: run without it and open the Web UI in a browser")
+	exeBase := ""
+	if exe, err := os.Executable(); err == nil {
+		exeBase = filepath.Base(exe)
+	}
+	useGUI := flag.Bool("gui", guiByDefault(exeBase, gui.Available()), "open a native desktop window instead of the TUI (macOS and Windows only, and only in a build made with -tags gui; on by default when the program is named localcode-gui, pass --gui=false to force the TUI instead). There is no desktop window on Linux: run without it and open the Web UI in a browser")
 	showVersion := flag.Bool("version", false, "print version and exit (same as the \"localcode version\" subcommand)")
 	flag.Parse()
 
@@ -130,10 +134,8 @@ func run() error {
 	if *useGUI {
 		return runGUI(*configPath)
 	}
-	if exe, err := os.Executable(); err == nil {
-		if note := guiNameNote(filepath.Base(exe), gui.Unavailable()); note != "" {
-			fmt.Fprintln(os.Stderr, note)
-		}
+	if note := guiNameNote(exeBase, gui.Unavailable()); note != "" {
+		fmt.Fprintln(os.Stderr, note)
 	}
 	printBanner()
 	if *server != "" {
@@ -178,6 +180,27 @@ func resolveDefaultAgent(configPath, fallback string) string {
 		return fallback
 	}
 	return cfg.DefaultAgent
+}
+
+// guiByDefault is --gui's default: on for a build with a window whose file
+// is named for the window (localcode-gui, localcode-gui.exe), and off for
+// one named localcode.
+//
+// The name, because on macOS one build is both. The release binary has the
+// window in it, and it is the command typed in a terminal (~/.local/bin/
+// localcode, a link into LocalCode.app) as well as the program behind the
+// Dock icon, whose launcher passes --gui. On Windows the window is a
+// program of its own, localcode-gui.exe, which the Start menu starts with
+// no arguments.
+func guiByDefault(exeBase string, available bool) bool {
+	if !available {
+		return false
+	}
+	switch strings.ToLower(exeBase) {
+	case "localcode-gui", "localcode-gui.exe":
+		return true
+	}
+	return false
 }
 
 // guiNameNote is what a file named for the desktop build says when there

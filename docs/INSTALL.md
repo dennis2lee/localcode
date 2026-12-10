@@ -4,11 +4,11 @@ Install a published release, then write one config file and start localcode in y
 
 | Platform and scope | Recommended package |
 |---|---|
-| Linux or macOS from a terminal, current user | Installation script, no root |
+| Linux from a terminal, current user | Installation script, no root |
+| macOS | Installation script: `LocalCode.app` (the desktop window) and the `localcode` command, one install that updates once |
 | Ubuntu or Debian, all users | `.deb`, root required |
 | Windows AMD64 | `.msi`, which also installs the desktop window |
 | Windows ARM64 | Portable `.zip` |
-| macOS, launched from Finder | `.app` archive, which opens the terminal client in Terminal |
 | Other supported systems | Portable archive |
 
 Sections:
@@ -25,7 +25,7 @@ Packages are on the [releases page](https://github.com/dennis2lee/localcode/rele
 
 ### Install on Linux
 
-**Current user, no root.** This also installs the command line client on macOS.
+**Current user, no root.** The same script is the macOS install: see [Install on macOS](#install-on-macos) for what it puts where.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dennis2lee/localcode/main/scripts/install.sh | sh
@@ -77,15 +77,29 @@ Linux has no desktop window. Its native webview would require CGo, WebKitGTK, an
 
 ### Install on macOS
 
-The command line install is the script above. The `.app` is for launching from Finder:
+Run the installation script from [Install on Linux](#install-on-linux). It installs one program, used two ways:
+
+| Where | What it is | Starts |
+|---|---|---|
+| `LocalCode.app` in `/Applications`, or `~/Applications` when `/Applications` is not writable | The desktop window, for the Dock, Finder and Launchpad | The window |
+| `~/.local/bin/localcode` | A link to the program inside `LocalCode.app` | The terminal client |
+
+* An update replaces the program inside `LocalCode.app`, so the command and the app update together. See [Updating and uninstalling](#3-updating-and-uninstalling).
+* A `LocalCode.app` already in `/Applications` or `~/Applications` is replaced where it is, so the Dock keeps it. `LOCALCODE_APP_DIR` names another folder.
+* A `localcode` file already in `~/.local/bin` is replaced by the link.
+* Run the script as yourself. It refuses root, because the app updates itself as the user who runs it.
+* From a terminal, `open -a LocalCode` opens the window.
+* Requires macOS 12 or later.
+
+The `.app` archive on the releases page holds the same program, for an install by hand:
 
 ```bash
 tar xzf ~/Downloads/LocalCode-<version>-darwin-universal-app.tar.gz -C /Applications
+mkdir -p ~/.local/bin
+ln -sf /Applications/LocalCode.app/Contents/MacOS/localcode-bin ~/.local/bin/localcode
 ```
 
-The `.app` opens Terminal and runs the terminal client in it. It is not the desktop window: releases ship the window only for Windows. On macOS the window is a source build, `make dist-mac-gui`.
-
-The `.app` has no Apple Developer ID signature or notarization, so Gatekeeper blocks the first launch. On macOS 15 and later:
+The `.app` has no Apple Developer ID signature or notarization. One the installation script wrote opens without a prompt. One downloaded in a browser is blocked by Gatekeeper on the first launch. On macOS 15 and later:
 
 1. Open `LocalCode.app` once and close the warning.
 2. Open System Settings, then Privacy & Security, and click Open Anyway next to LocalCode.
@@ -154,7 +168,7 @@ localcode installs a newer release when it starts. Set `"auto_update": false` in
 
 | Installed with | Upgrade | Remove |
 |---|---|---|
-| Script | Automatic, or run the script again. The new binary is renamed into place, so a running process keeps its file. | The script with `--uninstall`, as in [Install on Linux](#install-on-linux) |
+| Script | Automatic, or run the script again. The new binary is renamed into place, so a running process keeps its file. On macOS that is the binary inside `LocalCode.app`, which the command links to. | The script with `--uninstall`, as in [Install on Linux](#install-on-linux). On macOS it removes `LocalCode.app` too |
 | `.deb` | Install the newer package | `sudo apt remove localcode` |
 | MSI | Automatic, or run the newer MSI | Settings, then Apps |
 
@@ -178,7 +192,7 @@ Use `localcode mcp add` to write entries. See [USAGE.md](USAGE.md#managing-mcp-s
 | Tool | Needed for | Install |
 |---|---|---|
 | Go 1.26.5 or newer | Everything | `brew install go` |
-| `lipo` | macOS `.app` bundle | Ships with Xcode Command Line Tools |
+| Xcode Command Line Tools (`clang`, `lipo`, `codesign`) | macOS packages: the binary has the desktop window, a CGo build made on a Mac | `xcode-select --install` |
 | `zip` | Windows zip | Ships with macOS and Linux |
 | `msitools` | Windows `.msi` | `brew install msitools` |
 
@@ -204,8 +218,7 @@ Run `make check` first. `make dist` requires a successful check stamp that match
 ```bash
 make check
 make dist VERSION=x.y.z GUI_EXE=path/to/localcode-gui.exe   # everything
-make dist-mac VERSION=x.y.z        # macOS binary and .app
-make dist-mac-gui VERSION=x.y.z    # macOS desktop-window .app
+make dist-mac VERSION=x.y.z        # macOS binary and .app, on a Mac
 make dist-linux VERSION=x.y.z      # Linux tar.gz and .deb
 make dist-windows VERSION=x.y.z    # Windows zips only
 make dist-msi VERSION=x.y.z GUI_EXE=...   # Windows msi only
@@ -217,9 +230,8 @@ Output:
 
 | Platform | Path | Form |
 |---|---|---|
-| macOS | `dist/mac/localcode-<version>-darwin-universal.tar.gz` | Plain binary, universal for Intel and Apple Silicon |
-| macOS | `dist/mac/LocalCode-<version>-darwin-universal-app.tar.gz` | `.app` bundle, double click to launch, opens the terminal client in Terminal |
-| macOS | `dist/mac-gui/LocalCode-<version>-darwin-universal-gui-app.tar.gz` | Desktop-window `.app`, from `make dist-mac-gui`, not attached to releases |
+| macOS | `dist/mac/localcode-<version>-darwin-universal.tar.gz` | Plain binary, universal for Intel and Apple Silicon, with the desktop window. Every macOS update installs it |
+| macOS | `dist/mac/LocalCode-<version>-darwin-universal-app.tar.gz` | `LocalCode.app` around the same binary. The installation script installs it |
 | Linux | `dist/linux/localcode-<version>-linux-amd64.deb` | Debian and Ubuntu package, installs `/usr/bin/localcode` |
 | Linux | `dist/linux/localcode-<version>-linux-arm64.deb` | The same for ARM64 |
 | Linux | `dist/linux/localcode-<version>-linux-amd64.tar.gz` | Portable static binary |

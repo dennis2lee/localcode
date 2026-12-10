@@ -34,7 +34,7 @@ func readRepoFile(t *testing.T, parts ...string) []byte {
 
 func TestMacAppsCarryTheIcon(t *testing.T) {
 	iconKey := regexp.MustCompile(`(?s)<key>CFBundleIconFile</key>\s*<string>AppIcon</string>`)
-	for _, script := range []string{"package-mac.sh", "package-mac-gui.sh"} {
+	for _, script := range []string{"package-mac.sh"} {
 		t.Run(script, func(t *testing.T) {
 			src := string(readRepoFile(t, "build", script))
 			const copyIcon = `cp "$ROOT/build/icon/localcode.icns" "$APP/Contents/Resources/AppIcon.icns"`

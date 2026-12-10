@@ -298,11 +298,11 @@ func parseVersion(s string) ([3]int, bool) {
 // see Apply.
 //
 // packaged says the running copy came from a package rather than from an
-// archive someone unpacked. It means two different things by platform and
-// answers the same question in both: on macOS, that this is the .app
-// bundle rather than the bare binary; on Linux, that dpkg put it in
-// /usr/bin. Offering the other one leaves a second localcode on the
-// machine and no way to tell which is running.
+// archive someone unpacked: on Linux, that dpkg put it in /usr/bin.
+// Offering the other one leaves a second localcode on the machine and no
+// way to tell which is running. macOS has one program for both, and
+// ignores it.
+//
 // HandoffAssetFor is AssetFor for a handoff, which needs a binary this
 // user can run without an installer: on Windows that is the zip rather
 // than the MSI, and everywhere else it is what AssetFor picks.
@@ -368,15 +368,9 @@ func (r Release) assetFor(goos, goarch string, packaged bool) (Asset, error) {
 			return a, nil
 		}
 	case "darwin":
-		// A desktop build lives in LocalCode.app; the command line one is
-		// a bare binary in a tarball. Installing the wrong one leaves the
-		// person with a second copy of localcode and no idea which is
-		// running.
-		if packaged {
-			if a, ok := want("-darwin-universal-app.tar.gz"); ok {
-				return a, nil
-			}
-		}
+		// The bare binary, for LocalCode.app as well: it is the same
+		// program, which selfInstall puts in place of the one inside the
+		// bundle. The .app archive is for somebody installing by hand.
 		if a, ok := want("-darwin-universal.tar.gz"); ok {
 			return a, nil
 		}

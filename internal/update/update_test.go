@@ -112,10 +112,9 @@ func TestAssetForPicksWhatThisPlatformCanInstall(t *testing.T) {
 		// leaving two copies on the machine.
 		{"windows", "amd64", false, "localcode-0.46.0-windows-amd64.msi"},
 		{"windows", "arm64", false, "localcode-0.46.0-windows-arm64.zip"},
-		// The desktop build lives in LocalCode.app and the command line one
-		// does not; installing the wrong one leaves two localcodes and no
-		// way to tell which is running.
-		{"darwin", "arm64", true, "LocalCode-0.46.0-darwin-universal-app.tar.gz"},
+		// One program on macOS, in LocalCode.app and on PATH alike: the
+		// bare binary replaces the one in the bundle.
+		{"darwin", "arm64", true, "localcode-0.46.0-darwin-universal.tar.gz"},
 		{"darwin", "amd64", false, "localcode-0.46.0-darwin-universal.tar.gz"},
 		// Linux: the .deb only for a copy dpkg installed. A tarball
 		// unpacked into ~/bin has to stay a tarball, or the update leaves

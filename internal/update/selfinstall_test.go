@@ -168,29 +168,54 @@ func TestApplyLeavesAnInstallItCannotWriteAlone(t *testing.T) {
 	}
 }
 
-// A .app is signed as a whole directory. Swapping the binary inside one
-// leaves a bundle whose resources belong to the previous version.
-func TestApplyWillNotReachIntoAnAppBundle(t *testing.T) {
+// On macOS the command and the Dock app are one binary, inside
+// LocalCode.app, and the command on PATH is a link to it. An update
+// started from either replaces that binary and leaves the rest of the
+// bundle, and the link, as they were: a link replaced by a file would be
+// two installs again.
+func TestAnUpdateThroughTheLinkReplacesTheBinaryInTheBundle(t *testing.T) {
 	needsUnix(t)
 	dir := t.TempDir()
-	inner := filepath.Join(dir, "LocalCode.app", "Contents", "MacOS")
+	contents := filepath.Join(dir, "LocalCode.app", "Contents")
+	inner := filepath.Join(contents, "MacOS")
 	if err := os.MkdirAll(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	exe := installed(t, inner, "0.48.0")
+	plist := filepath.Join(contents, "Info.plist")
+	if err := os.WriteFile(plist, []byte("<plist/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(bin, "localcode")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
 	archive := tarball(t, t.TempDir(), "localcode-0.49.0-darwin-universal.tar.gz", map[string]string{
 		"localcode": "#!/bin/sh\necho 0.49.0\n",
 	})
 
-	out, err := apply(archive, func() (string, error) { return exe, nil }, false)
+	out, err := apply(archive, func() (string, error) { return resolvedExecutable(link), nil }, false)
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if got := says(t, exe); got != "0.48.0" {
-		t.Errorf("the binary inside the bundle was replaced: %q", got)
+	if !out.Replaced {
+		t.Fatalf("not replaced: %q", out.Detail)
 	}
-	if !strings.Contains(out.Detail, "bundle") {
-		t.Errorf("the answer does not explain the bundle: %q", out.Detail)
+	if got := says(t, exe); got != "0.49.0" {
+		t.Errorf("the binary inside the bundle says %q", got)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link on PATH is not a link any more (%v, %v)", fi, err)
+	}
+	if got := says(t, link); got != "0.49.0" {
+		t.Errorf("the command on PATH says %q", got)
+	}
+	if b, err := os.ReadFile(plist); err != nil || string(b) != "<plist/>" {
+		t.Errorf("Info.plist changed: %q, %v", b, err)
 	}
 }
 

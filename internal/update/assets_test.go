@@ -37,17 +37,15 @@ var shippedPlatforms = []struct {
 // serves the download, and it does so behaviourally rather than by
 // matching strings: it runs AssetFor over every subset of the nine names
 // and every platform, and collects every name AssetFor can ever return.
-// That set has to be exactly the nine. A name check-dist.sh requires that
-// AssetFor can never pick is an asset built and uploaded for nobody; a
-// name AssetFor can pick that check-dist.sh does not require is a
-// platform that can be handed a download the release gate never checked
-// was there.
+// That set has to be the nine, but for the ones scripts/install.sh
+// downloads instead. A name check-dist.sh requires that neither can ever
+// pick is an asset built and uploaded for nobody; a name AssetFor can pick
+// that check-dist.sh does not require is a platform that can be handed a
+// download the release gate never checked was there.
 //
-// The subsets matter and are not thoroughness for its own sake. Two of
-// the nine are only ever reached when something else is absent:
-// windows-amd64.zip is the fallback for a missing .msi, and the darwin
-// bare tarball is what a packaged .app install falls back to. Testing
-// only the full release would call both of them orphans.
+// The subsets matter and are not thoroughness for its own sake.
+// windows-amd64.zip is only ever reached when the .msi is absent, and
+// testing only the full release would call it an orphan.
 func TestCheckDistRequiresExactlyWhatAssetForCanPick(t *testing.T) {
 	required := requiredAssetNames(t)
 	// A floor, not the count. Pinning it at nine would make adding a
@@ -78,9 +76,15 @@ func TestCheckDistRequiresExactlyWhatAssetForCanPick(t *testing.T) {
 		}
 	}
 
+	script := installScriptAssets(t)
 	for _, name := range required {
-		if !reachable[name] {
-			t.Errorf("check-dist.sh requires %q and AssetFor can never pick it, on any platform, for any release that contains it", name)
+		if !reachable[name] && !script[name] {
+			t.Errorf("check-dist.sh requires %q and neither AssetFor nor install.sh can ever pick it, on any platform, for any release that contains it", name)
+		}
+	}
+	for name := range script {
+		if !contains(required, name) {
+			t.Errorf("install.sh downloads %q and check-dist.sh does not require it, so a release could ship without it and the gate would pass", name)
 		}
 	}
 	for name := range reachable {
@@ -124,12 +128,13 @@ func TestACompleteReleaseServesEveryPlatform(t *testing.T) {
 // still passes because nothing asked for a .deb in the first place.
 //
 // So this asserts the contract AssetFor documents rather than the names
-// it returns. On macOS and Linux the two install shapes must resolve to
-// two different assets -- that is the whole reason `packaged` is a
-// parameter, and its comment says why: offering the other one leaves a
-// second localcode on the machine and no way to tell which is running.
-// On Windows the shapes collapse, but amd64 must reach the installer and
-// arm64 the zip.
+// it returns. On Linux the two install shapes must resolve to two
+// different assets -- that is the whole reason `packaged` is a parameter,
+// and its comment says why: offering the other one leaves a second
+// localcode on the machine and no way to tell which is running. On macOS
+// they collapse onto the bare binary, the one program the .app and the
+// command share. On Windows they collapse too, but amd64 must reach the
+// installer and arm64 the zip.
 //
 // Restating the nine names here would defeat the purpose; these are the
 // four rules that made it nine.
@@ -160,7 +165,13 @@ func TestTheRequiredAssetsSatisfyEveryInstallShape(t *testing.T) {
 
 	for _, p := range shippedPlatforms {
 		switch p.goos {
-		case "darwin", "linux":
+		case "darwin":
+			for _, packaged := range []bool{true, false} {
+				if got := pick(p.goos, p.goarch, packaged); got != "" && !strings.HasSuffix(got, "-darwin-universal.tar.gz") {
+					t.Errorf("darwin/%s packaged=%v resolves to %q, not the bare binary the .app and the command share", p.goarch, packaged, got)
+				}
+			}
+		case "linux":
 			inPackage, unpacked := pick(p.goos, p.goarch, true), pick(p.goos, p.goarch, false)
 			if inPackage == "" || unpacked == "" {
 				continue
@@ -208,6 +219,27 @@ func requiredAssetNames(t *testing.T) []string {
 		names = append(names, filepath.Base(name))
 	}
 	return names
+}
+
+// installScriptAssets is the release files scripts/install.sh names, with
+// the version substituted: the assets it downloads rather than AssetFor.
+func installScriptAssets(t *testing.T) map[string]bool {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join("..", "..", "scripts", "install.sh"))
+	if err != nil {
+		t.Fatalf("read install.sh: %v", err)
+	}
+	out := map[string]bool{}
+	for _, m := range regexp.MustCompile(`ASSET="([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+		name := strings.ReplaceAll(m[1], "$VERSION", checkDistVersion)
+		for _, arch := range []string{"amd64", "arm64"} {
+			out[strings.ReplaceAll(name, "$ARCH", arch)] = true
+		}
+	}
+	if len(out) == 0 {
+		t.Fatal(`no ASSET="..." in scripts/install.sh: this test reads that assignment by name`)
+	}
+	return out
 }
 
 func contains(haystack []string, needle string) bool {

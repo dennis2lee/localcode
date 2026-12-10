@@ -29,8 +29,8 @@ fail() { echo "check-dist: $*" >&2; exit 1; }
 # Grouped by the question each answers, because that is what makes an
 # omission legible rather than a name missing from a list.
 required=(
-	"mac/LocalCode-$VERSION-darwin-universal-app.tar.gz"     # darwin, installed as an .app
-	"mac/localcode-$VERSION-darwin-universal.tar.gz"         # darwin, unpacked by hand
+	"mac/LocalCode-$VERSION-darwin-universal-app.tar.gz"     # darwin, what install.sh installs
+	"mac/localcode-$VERSION-darwin-universal.tar.gz"         # darwin, what every update installs
 	"windows/localcode-$VERSION-windows-amd64.msi"           # windows/amd64, installed
 	"windows/localcode-$VERSION-windows-amd64.zip"           # windows/amd64, unpacked
 	"windows/localcode-$VERSION-windows-arm64.zip"           # windows/arm64
