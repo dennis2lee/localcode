@@ -70,11 +70,21 @@ func windowHandoff(d *daemon.Daemon, front *swapHandler, alive *tuiAlivePipe, cl
 		fmt.Fprintf(os.Stderr, "handoff: could not publish owned sessions: %v\n", err)
 	}
 	releaseMCPBeforeSuccessor(d)
+	// This daemon's bookings stand down before the successor arms its
+	// own, as at startup (see runGUI): Retire disarmed them only once the
+	// successor was serving, and a booking due in between ran in both.
+	// Re-armed if the successor does not start. (Found by review.)
+	if d.Loop.Schedules != nil {
+		d.Loop.Schedules.Disarm()
+	}
 	// A successor that dies later takes the window's daemon with it and
 	// every request afterwards answers 502; spawnAndWatch records the
 	// exit, which is what turns that into something with a cause.
 	pid, err := spawnAndWatch(binary, ln, alive.r)
 	if err != nil {
+		if d.Loop.Schedules != nil {
+			d.Loop.Schedules.Rearm(time.Now())
+		}
 		ln.Close()
 		return undoUpdate(binary, err)
 	}

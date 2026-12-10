@@ -312,8 +312,16 @@ func handoffTo(d *daemon.Daemon, srv *http.Server, ln net.Listener, alive *os.Fi
 		fmt.Fprintf(os.Stderr, "handoff: could not publish owned sessions: %v\n", err)
 	}
 	releaseMCPBeforeSuccessor(d)
+	// Bookings stand down before the successor arms its own, and come
+	// back if it does not start. See windowHandoff. (Found by review.)
+	if d.Loop.Schedules != nil {
+		d.Loop.Schedules.Disarm()
+	}
 	pid, err := spawnAndWatch(binary, ln, alive)
 	if err != nil {
+		if d.Loop.Schedules != nil {
+			d.Loop.Schedules.Rearm(time.Now())
+		}
 		return undoUpdate(binary, err)
 	}
 	update.Settle(binary)
