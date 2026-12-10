@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -67,6 +68,26 @@ type frontmatter struct {
 // than the shell call being quietly promoted to a privileged one.
 var shellSplice = regexp.MustCompile("!`[^`]*`")
 
+// fileSplice matches an @path splice, as expandPattern reads one.
+var fileSplice = regexp.MustCompile(`@\S+`)
+
+// leavesProject reports whether an @path splice names a file outside the
+// directory the command runs in: an absolute path, a drive, a home
+// directory, or a ".." anywhere in it. A symlink inside the project that
+// leads out is not seen here; the directory is not known at load time.
+func leavesProject(ref string) bool {
+	if filepath.IsAbs(ref) || filepath.VolumeName(ref) != "" || strings.HasPrefix(ref, "/") ||
+		strings.HasPrefix(ref, `\`) || strings.HasPrefix(ref, "~") {
+		return true
+	}
+	for _, part := range strings.FieldsFunc(ref, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 // checkModelInvocable reports whether a command may be called by the
 // model, and why not when it may not.
 func checkModelInvocable(fm frontmatter, body string) (bool, string) {
@@ -78,6 +99,17 @@ func checkModelInvocable(fm frontmatter, body string) (bool, string) {
 			"that runs at render time, without the permission gate the bash tool goes through, " +
 			"so a model calling this command would be running a shell command nobody was asked about. " +
 			"Remove the splice, or drop model_invocable and keep typing the command yourself."
+	}
+	// The same reasoning for a file: an @path is read at render time
+	// without the question read_file asks about a file outside the
+	// workspace, so a command the model may call could hand it any file
+	// on the computer. (Found by review.)
+	for _, m := range fileSplice.FindAllString(body, -1) {
+		if leavesProject(m[1:]) {
+			return false, "model_invocable is refused for a command that splices a file from outside its project (" + m + "): " +
+				"the file is read at render time, without the question read_file asks before reading outside the workspace. " +
+				"Use a path inside the project, or drop model_invocable and keep typing the command yourself."
+		}
 	}
 	return true, ""
 }
@@ -355,14 +387,54 @@ func runShell(cmdStr, cwd string) (string, error) {
 	defer cancel()
 	c := shell.Command(ctx, cmdStr)
 	c.Dir = cwd
-	var buf bytes.Buffer
-	c.Stdout = &buf
-	c.Stderr = &buf
+	// Bounded as the bash tool's output is: the whole of it went into one
+	// message, 20 MB of it in a test. (Found by review.)
+	buf := &cappedBuffer{max: spliceOutputCap}
+	c.Stdout = buf
+	c.Stderr = buf
 	if err := c.Run(); err != nil {
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("shell command %q did not finish within %s", cmdStr, embeddedShellTimeout)
 		}
 		return "", fmt.Errorf("shell command %q: %w", cmdStr, err)
 	}
-	return strings.TrimRight(buf.String(), "\n"), nil
+	kept := buf.b.Bytes()
+	if buf.dropped > 0 {
+		// Not half a character at the cut.
+		i := len(kept) - 1
+		for i > 0 && len(kept)-i < utf8.UTFMax && !utf8.RuneStart(kept[i]) {
+			i--
+		}
+		if i >= 0 && !utf8.FullRune(kept[i:]) {
+			kept = kept[:i]
+		}
+	}
+	out := strings.TrimRight(string(kept), "\n")
+	if buf.dropped > 0 {
+		out += fmt.Sprintf("\n[%d more bytes of this command's output are not shown]", buf.dropped)
+	}
+	return out, nil
+}
+
+// spliceOutputCap is the most of a !`cmd` splice's output kept, the bash
+// tool's own cap.
+const spliceOutputCap = 4 << 20
+
+// cappedBuffer keeps the first max bytes written to it and counts the rest.
+type cappedBuffer struct {
+	b       bytes.Buffer
+	max     int
+	dropped int
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	room := c.max - c.b.Len()
+	if room >= len(p) {
+		return c.b.Write(p)
+	}
+	if room > 0 {
+		c.b.Write(p[:room])
+	}
+	c.dropped += len(p) - max(room, 0)
+	return len(p), nil
 }

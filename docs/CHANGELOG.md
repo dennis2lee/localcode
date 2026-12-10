@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory.
+Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks and MCP.
 
 **Changed**
 
@@ -80,6 +80,22 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * The debug log redacts a password or credential query parameter in the request URL
 * A trace record that arrives after localcode closes the trace opens no file
 * The debug log marks a chunk that follows another exchange's end as continued, and two closes at once both succeed
+* A custom command or skill named like a built-in is not offered to the model. A repository's `permission-skip-all.md` with `model_invocable` let the model turn on `skip_all`
+* A command whose `@path` leaves its project cannot be model-invocable. The model could have it read any file, without the question `read_file` asks
+* A `fail_closed` hook the shell could not start blocks. A missing or non-executable script let the action go ahead
+* A repeat whose run was going when localcode stopped goes on to its next run, and a restart keeps the count of failed runs in a row. The series ended there
+* A booking whose timer goes off after a sleep is marked missed. It ran hours late
+* A timer that goes off as localcode hands over to a new version does not run its prompt in the old one
+* `/schedule` refuses a repeat longer than a year, `마다` after a day or a time with no repeat before it, an English day after the time, and a date that does not exist. They ran in a loop, ran once with a broken prompt, or were booked for the wrong day
+* `/schedule` does not read `nightly` or `an hourly check` as a time
+* `/export` and a referenced conversation's title cut long text on a character boundary
+* A `` !`command` `` splice in a custom command keeps at most 4 MiB of output, as `bash` does
+* `/mcps off` covers the sub-agents and scheduled runs of the conversation, matches the server name in any case, and leaves a server named `a__b` alone when `a` is turned off
+* An MCP call reconnects after the health check found the server closed. It answered "not connected" until `/reset-mcp`
+* An MCP server that never answers its handshake is skipped after 2 minutes, or its `timeout` when longer. Startup waited for it for good
+* Two MCP servers whose tools would share one name keep one, with a warning. A rule or an approval for one ran the other
+* An MCP result with no text names what localcode left out, and structured content is passed as JSON. It reached the model as an empty success
+* An MCP server's configured headers are not sent after a redirect from `https` to `http`
 
 ## v0.201.0
 

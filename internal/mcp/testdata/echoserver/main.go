@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"os"
 	"slices"
@@ -18,10 +19,24 @@ type echoArgs struct {
 }
 
 func main() {
+	// --silent never answers: it reads its input until the client closes
+	// it, the way a server stuck before its handshake looks.
+	if slices.Contains(os.Args[1:], "--silent") {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return
+	}
+	// --tool-name=<name> lists the echo tool under another name.
+	toolName := "echo"
+	for _, a := range os.Args[1:] {
+		if v, ok := strings.CutPrefix(a, "--tool-name="); ok {
+			toolName = v
+		}
+	}
+
 	server := mcp.NewServer(&mcp.Implementation{Name: "echoserver", Version: "0.0.1"}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "echo",
+		Name:        toolName,
 		Description: "Echo back the given text",
 	}, func(_ context.Context, _ *mcp.CallToolRequest, args echoArgs) (*mcp.CallToolResult, any, error) {
 		// A text starting with "error:" comes back as a tool-level error
@@ -54,6 +69,29 @@ func main() {
 					})
 				}
 				return res, err
+			}
+		})
+	}
+
+	// --bare-results answers the text "image" with an image block alone,
+	// and "structured" with structured content and no text, as a server
+	// that sends no text looks.
+	if slices.Contains(os.Args[1:], "--bare-results") {
+		server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+			return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+				res, err := next(ctx, method, req)
+				out, ok := res.(*mcp.CallToolResult)
+				if !ok || err != nil || len(out.Content) == 0 {
+					return res, err
+				}
+				switch tc, _ := out.Content[0].(*mcp.TextContent); {
+				case tc != nil && tc.Text == "echo: image":
+					out.Content = []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}}}
+				case tc != nil && tc.Text == "echo: structured":
+					out.Content = []mcp.Content{}
+					out.StructuredContent = map[string]any{"rows": 3}
+				}
+				return out, nil
 			}
 		})
 	}

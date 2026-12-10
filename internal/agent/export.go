@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"localcode/internal/events"
 )
@@ -206,7 +207,13 @@ func cut(s string) string {
 	if len(s) <= exportToolLimit {
 		return s
 	}
-	return s[:exportToolLimit] + fmt.Sprintf("\n... cut here: %d more characters", len(s)-exportToolLimit)
+	// On a character boundary: Korean cut mid-character made the export
+	// invalid UTF-8. (Found by review.)
+	n := exportToolLimit
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + fmt.Sprintf("\n... cut here: %d more characters", len(s)-n)
 }
 
 // formatThought says a reasoning block's time the way both clients do:

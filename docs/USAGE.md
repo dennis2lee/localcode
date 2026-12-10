@@ -997,7 +997,11 @@ Each entry under `mcp_servers` is one server. Its tools are named `mcp__<server>
 |---|---|
 | A tool call | Asks every time unless a rule allows it, whatever the server's annotations say. See [Fine grained permission rules](#fine-grained-permission-rules). |
 | A server fails to connect | That server is skipped with a warning. The daemon starts. |
-| A connected server's session dies | The next call reconnects once |
+| A server does not finish connecting and listing its tools within 2 minutes, or within its `timeout` when that is longer | The same: skipped with a warning |
+| A connected server's session dies | The next call reconnects once, also after the health check has found it closed |
+| Two servers' tools would get the same name (server `a` with a tool `b__c`, server `a__b` with a tool `c`) | The later server's tool is skipped with a warning |
+| A result with blocks other than text | Images, audio, links and embedded resources are not passed to the model. The result names what was left out. Structured content with no text beside it is passed as JSON. |
+| A redirect to another host, or from `https` to `http` | The configured `headers` are not sent with it |
 | A remote server sends no response headers | The call fails after 60 seconds |
 | A tool whose input schema is not an object | Skipped with a warning naming the server and the tool. The server's other tools stay. |
 | Bedrock and a tool name outside 1 to 64 characters of `[a-zA-Z0-9_-]` | Sent with other characters replaced by `_`, cut to fit, ended with a hash of the full name. Rules, hooks and the transcript use the original name. |
@@ -1622,6 +1626,7 @@ Every payload also carries `cwd`: the workspace of the conversation the event is
 * A project's hooks replace the global hooks for the same event.
 * A block on an event that cannot block is ignored.
 * `fail_closed` covers not finishing only. A hook that ran and exited non-zero has decided: exit 2 blocks, and anything else is a broken script, reported as a warning.
+* A hook the shell could not start has not decided: exit status 126 (not executable) or 127 (not found), 9009 from `cmd.exe`, or a working directory that does not exist. With `fail_closed` it blocks.
 
 ### Authenticating with `localcode login`
 
@@ -2676,7 +2681,9 @@ Both the switch and a per-command opt-in are needed. A command the model runs is
 * `model_commands` names may omit the slash; `compact` opts in `/compact`. A name that is no command never matches.
 * The model's `Command` call must include the slash.
 * Custom commands and skills never go in `model_commands`; they opt in from their own frontmatter.
+* A custom command or skill named like a built-in is not offered, because the built-in answers first. `review.md` is the exception: your own answers before the built-in `/review`. A skill whose name has a space in it is not offered either.
 * A command containing `` !`shell command` `` cannot be model-invocable: the substitution runs during rendering, outside the `bash` permission check. You can still run it.
+* A command whose `@path` leaves its project (an absolute path, `~`, or `..`) cannot be model-invocable either: the file is read during rendering, without the question `read_file` asks. A symlink inside the project is not checked.
 * Turning the switch on lists what the model may now run, and the commands refused with the reason.
 * A model-run command cannot run another command.
 * `/schedule` run by the model: the prompt it books runs as text, and booking from inside a scheduled run is refused. See [Scheduled tasks](#scheduled-tasks).
@@ -2747,6 +2754,8 @@ Which MCP servers this conversation uses. Saved with the conversation.
 | `/mcps on <server>` | Offers its tools here again |
 
 * A server added to config.json later arrives on.
+* Off covers the sub-agents and scheduled runs the conversation starts.
+* The server name is matched in any case.
 * To stop a server for every conversation, remove it from config.json and run `/reset-mcp`.
 
 ### `/context`
@@ -6120,6 +6129,7 @@ Scheduled and repeating tasks run only while localcode is running. Background ta
 
 **Limits**
 * Runs only while localcode is running. No service is installed and the machine is not woken. A moment that passes while localcode is closed or the machine sleeps is marked `missed` and never run late. A repeat goes on to its next run.
+* A timer that goes off more than 2 minutes late, as after a sleep, marks its moment `missed` with `the computer was asleep or busy at <time>`.
 * 16 bookings waiting per conversation.
 * A name longer than 80 characters is cut to 80.
 * An archived conversation takes no bookings ("retrieve it first"). A booking whose moment comes while its conversation is archived is `missed`, and retrieving the conversation does not run it.
@@ -6179,6 +6189,10 @@ What is refused, and the answer:
 | A date already past: `2020-01-01 09:00 do it` | `2020-01-01 09:00 is in the past` |
 | `매달 1일`, `매월`, `monthly`, `each month` | Refused: repeats by the month. Suggests `매주 월요일 9시` or `every 30 days 9am` |
 | `10초마다`, `every 30 seconds` | Refused: `Use minutes or longer` |
+| A step longer than a year: `every 400 days` | Refused: `longer than a year` |
+| `마다` after a day or a time, with no repeat before it: `월요일마다`, `아침마다`, `9시마다` | Refused. Suggests `매주 월요일 9시 ...`, `매일 아침 ...`, `매일 9시 ...`. After a repeat (`매일 아침마다`) it is dropped |
+| An English day after the time: `5pm tomorrow`, `9am on friday` | Refused. Put the day first: `tomorrow 5pm` |
+| A date that does not exist: `2027-02-31` | `could not read a time` |
 | Anything else, `오후 25시` included | `could not read a time from "..."` and `Try "30분 뒤", "in 2 hours", "오후 3시", "at 3pm", "내일 아침", "tomorrow 9am", or "2026-09-01 14:30".` |
 
 <details>
@@ -6187,6 +6201,7 @@ What is refused, and the answer:
 * Day words: `오늘`, `today`; `내일`, `tomorrow`, `tmr`; `모레`, `내일모레`, `day after tomorrow`.
 * Next-week words before a weekday: `다음주`, `담주`, `next week`, `next`. `next` with no weekday is not a time.
 * English weekdays are read only as full names. `sun` and `mon` are ordinary words.
+* An English time word ends at a word boundary: `nightly` and `an hourly check` are not times.
 * Naming today's weekday means the one a week away.
 * A day, a weekday or a date with no clock means 09:00 that day.
 * Relative units: `초`, `분`, `시간`, `일`, and `s`, `sec`, `m`, `min`, `minute`, `h`, `hr`, `hour`, `d`, `day` with plurals. `in` and `after` in front, and `뒤`, `후`, `later`, `from now` after, are optional. Seconds work for a one-off booking.
@@ -6246,10 +6261,10 @@ The booking details window is titled by the name, or by the prompt's first line.
 <summary>Details: the TUI list, cancel against delete, restarts, API routes</summary>
 
 * `/show-scheduled-task` prints one block per booking: `s1  pending  2026-09-01 09:00 (in 3.2 hours)  <name>  (booked by the model)`, then the prompt's first line, then the last error.
-* `/schedule cancel <id>` removes the booking and leaves its run transcripts. **delete** in the panel also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn you started runs in one of them.
+* `/schedule cancel <id>` removes the booking and leaves its run transcripts. A run already going finishes. **delete** in the panel also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn you started runs in one of them.
 * Ids are short and belong to the conversation (`s1`, `s2`). An id is never reused, even after a cancel.
 * Bookings live on the conversation's own log, so the rows survive a reload and show in every window on the daemon. A restart rebuilds them from the log and arms the ones still in the future.
-* A run that was going when localcode stopped is marked `failed` with `localcode stopped while this was running`.
+* A run that was going when localcode stopped is marked `failed` with `localcode stopped while this was running`. A repeat counts it as a failed run and goes on to its next run.
 * During an update handover the old daemon fires nothing. The new daemon rebuilds the bookings and arms them; a moment that passed in between is `missed` with `localcode was being updated at <time>`. A repeat goes on to its next run.
 * Each run's result is unread until opened, so a repeat's later run turns its row solid green again.
 * The panel's lights blink whatever the system's reduced-motion setting.
@@ -6294,12 +6309,12 @@ Examples booked at 14:00 on Tuesday 2026-09-01:
 
 | Event | What happens |
 |---|---|
-| 3 runs in a row fail | The repeat stops as `suspended`. The row turns steady amber and says `stopped after 3 runs in a row failed. Last error: ...`. A success in between resets the count |
+| 3 runs in a row fail | The repeat stops as `suspended`. The row turns steady amber and says `stopped after 3 runs in a row failed. Last error: ...`. A success in between resets the count. A restart keeps the count |
 | A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
 | A run falls due while localcode is closed or an update hands over | That run is `missed`, not run late. The repeat waits for its next run, and the row says `missed: ...` until then. It is not counted as a run or a failure. A stop date before the next run ends the series |
 | A run falls due while the conversation is archived | That run is `missed`, and the repeat ends there. Retrieving the conversation does not start it again. Book it again |
 | More runs than `--keep` | The oldest run transcripts are deleted, with any background tasks they started. The row still records each run's outcome |
-| Daylight saving | Day and week steps keep the clock time |
+| Daylight saving | Day and week steps keep the clock time. A booking in the hour a spring-forward skips moves to the hour the clock gives it and stays there |
 
 <details>
 <summary>Details: repeat words, run sessions</summary>

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -23,14 +24,23 @@ import (
 // may be using it and reconnecting is the expensive part.
 
 // mcpToolsOf names the registered tools belonging to one server.
+//
+// By the name's prefix, minus the names a longer server name claims: a
+// server named "a" is not "a__b", whose tools also start "mcp__a__".
 func (l *Loop) mcpToolsOf(server string) []string {
 	if l.Tools == nil {
 		return nil
 	}
 	prefix := mcpToolPrefix + server + "__"
+	var longer []string
+	for _, s := range l.mcpStates() {
+		if p := mcpToolPrefix + s.Name + "__"; len(p) > len(prefix) && strings.HasPrefix(p, prefix) {
+			longer = append(longer, p)
+		}
+	}
 	var out []string
 	for _, name := range l.Tools.Names() {
-		if strings.HasPrefix(name, prefix) {
+		if strings.HasPrefix(name, prefix) && !slices.ContainsFunc(longer, func(p string) bool { return strings.HasPrefix(name, p) }) {
 			out = append(out, name)
 		}
 	}
@@ -50,7 +60,21 @@ func (l *Loop) hiddenMCPTools(ctx context.Context) map[string]bool {
 	if !ok || id == "" {
 		return nil
 	}
-	off := l.Store.MCPOffIn(id)
+	// The conversation's switch, and every session above this one: a
+	// sub-agent's task and a scheduled run each run in a session of their
+	// own, under the conversation that turned the server off.
+	off := map[string]bool{}
+	at := id
+	for range maxParentWalk {
+		for server := range l.Store.MCPOffIn(at) {
+			off[server] = true
+		}
+		sess, err := l.Store.Get(at)
+		if err != nil || sess.ParentID == "" || sess.ParentID == id {
+			break
+		}
+		at = sess.ParentID
+	}
 	if len(off) == 0 {
 		return nil
 	}
@@ -80,10 +104,14 @@ func (l *Loop) routeMCPs(sessionID, text string) (bool, error) {
 		if server == "" {
 			return true, l.replyText(sessionID, "usage: /mcps "+word+" <server>\n\n"+l.mcpSummary(sessionID))
 		}
-		if !l.knowsMCPServer(server) {
+		known, ok := l.knowsMCPServer(server)
+		if !ok {
 			return true, l.replyText(sessionID, fmt.Sprintf(
 				"no MCP server called %q.\n\n%s", server, l.mcpSummary(sessionID)))
 		}
+		// Stored as the config spells it, which is what the tools are
+		// named after.
+		server = known
 		if _, err := l.Store.SetMCPEnabled(sessionID, server, word == "on"); err != nil {
 			return true, l.replyText(sessionID, err.Error())
 		}
@@ -102,13 +130,21 @@ func (l *Loop) routeMCPs(sessionID, text string) (bool, error) {
 	return true, l.replyText(sessionID, "usage: /mcps, or /mcps on|off <server>")
 }
 
-func (l *Loop) knowsMCPServer(name string) bool {
-	for _, s := range l.mcpStates() {
-		if strings.EqualFold(s.Name, name) {
-			return true
+// knowsMCPServer returns the configured spelling of name. An exact match
+// wins over one in another case.
+func (l *Loop) knowsMCPServer(name string) (string, bool) {
+	states := l.mcpStates()
+	for _, s := range states {
+		if s.Name == name {
+			return s.Name, true
 		}
 	}
-	return false
+	for _, s := range states {
+		if strings.EqualFold(s.Name, name) {
+			return s.Name, true
+		}
+	}
+	return "", false
 }
 
 // mcpSummary is what "/mcps" alone says: every server, whether it is

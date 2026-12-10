@@ -17,6 +17,7 @@ import (
 
 	"localcode/internal/shell"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -284,7 +285,7 @@ func RunOutcome(ctx context.Context, cfg Config, event, dir string, payload map[
 				out.Warnings = append(out.Warnings, errors.New(note+"; the action went ahead"))
 				continue
 			}
-			if h.FailClosed && errors.Is(runErr, exec.ErrNotFound) {
+			if h.FailClosed && notStarted(runErr) {
 				out.Blocked, out.Reason = true, fmt.Sprintf("hook %q could not be started, so it never decided (fail_closed)", h.Command)
 				return out
 			}
@@ -293,4 +294,24 @@ func RunOutcome(ctx context.Context, cfg Config, event, dir string, payload map[
 	}
 
 	return out
+}
+
+// notStarted reports whether a hook's error means its command never ran:
+// the shell could not be started, or the shell could not start the
+// command. A hook runs through a shell, which reports a missing command
+// as exit status 127 and one that cannot be executed as 126 (cmd.exe:
+// 9009), so the "not found" from exec alone never came for a missing
+// script, and fail_closed let the action go ahead. (Found by review.)
+func notStarted(err error) bool {
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return true
+	}
+	switch exitErr.ExitCode() {
+	case 126, 127:
+		return true
+	case 9009:
+		return runtime.GOOS == "windows"
+	}
+	return false
 }

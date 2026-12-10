@@ -79,6 +79,24 @@ func Parse(text string, now time.Time) (at time.Time, rep Repeat, rest string, e
 			// prompt, which is worse than a refusal because nothing looks
 			// wrong until the answer arrives.
 			rest = strings.TrimSpace(stripParticle(rest))
+			// "마다" after a day or a time of day ("월요일마다",
+			// "아침마다", "9시마다") was left at the head of the prompt,
+			// and the booking ran once. After a repeat already said
+			// ("매일 아침마다") it adds nothing; without one it is a
+			// repeat this parser does not read. (Found by review.)
+			if after, ok := strings.CutPrefix(rest, "마다"); ok {
+				if !rep.On() {
+					return time.Time{}, Repeat{}, "", fmt.Errorf("%q after a day or a time is not read as a repeat. Put the repeat first: %q, %q or %q", "마다", "매주 월요일 9시 ...", "매일 아침 ...", "매일 9시 ...")
+				}
+				rest = strings.TrimSpace(stripParticle(after))
+			}
+			// The English order with the day after the clock ("5pm
+			// tomorrow"): the clock was read for today and "tomorrow" went
+			// to the model as the first word of the request. (Found by
+			// review.)
+			if word, ok := dayAfterClock(rest); ok {
+				return time.Time{}, Repeat{}, "", fmt.Errorf("%q comes after the time, which is not read. Put the day first, e.g. %q", word, "tomorrow 5pm run the tests")
+			}
 			if rest == "" {
 				return time.Time{}, Repeat{}, "", fmt.Errorf("that says when but not what to do. Add the request after the time, e.g. %q", "30분 뒤 run the tests")
 			}
@@ -154,6 +172,11 @@ func parseAbsolute(s string, now time.Time) (time.Time, string, bool) {
 		return time.Time{}, "", false
 	}
 	at := time.Date(year, time.Month(month), day, hour, minute, 0, 0, now.Location())
+	// A date that does not exist, such as February 31: time.Date moves it
+	// into the next month, and that day was booked. (Found by review.)
+	if at.Day() != day || int(at.Month()) != month {
+		return time.Time{}, "", false
+	}
 	return at, s[len(m[0]):], true
 }
 
@@ -563,8 +586,17 @@ func cutPrefixFold(s, prefix string) (string, bool) {
 	if len(t) < len(prefix) || !strings.EqualFold(t[:len(prefix)], prefix) {
 		return "", false
 	}
+	// An English word ends at a word boundary: "nightly" is not "night"
+	// and "ly", nor "an hourly check" "an hour" and "ly check". Korean
+	// needs none, since a particle follows a time word directly ("아침에").
+	// (Found by review.)
+	if last := prefix[len(prefix)-1]; isASCIILetter(last) && len(t) > len(prefix) && isASCIILetter(t[len(prefix)]) {
+		return "", false
+	}
 	return t[len(prefix):], true
 }
+
+func isASCIILetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
 
 // Format is how a parsed time is echoed back for confirmation, which is
 // the whole reason parsing is allowed to guess at all: a wrong reading is
@@ -660,6 +692,31 @@ func stripParticle(rest string) string {
 		}
 	}
 	return rest
+}
+
+// dayAfterClock reports an English day word at the head of what follows a
+// time: "tomorrow", "today", or a weekday with or without "on". Only a
+// whole word followed by a space or nothing, so "today's notes" is a
+// request. Korean puts the day first, and "9시 오늘 일정 정리" is a
+// request about today.
+func dayAfterClock(rest string) (string, bool) {
+	t := rest
+	if cut, ok := cutPrefixFold(t, "on"); ok && strings.HasPrefix(cut, " ") {
+		t = cut
+	}
+	t = strings.TrimLeft(t, " ")
+	words := []string{"day after tomorrow", "tomorrow", "today", "tonight", "tmr"}
+	for _, d := range weekdays {
+		if isASCIILetter(d.word[0]) {
+			words = append(words, d.word)
+		}
+	}
+	for _, w := range words {
+		if len(t) >= len(w) && strings.EqualFold(t[:len(w)], w) && (len(t) == len(w) || t[len(w)] == ' ') {
+			return t[:len(w)], true
+		}
+	}
+	return "", false
 }
 
 // ParseTime reads a time expression that is only a time — the window's

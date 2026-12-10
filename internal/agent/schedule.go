@@ -525,13 +525,33 @@ func (s *Scheduler) Get(sessionID, id string) (Scheduled, bool) {
 	return *e, true
 }
 
+// lateFireLimit is how late a timer may go off and still run its prompt.
+// Well above a busy machine's delay, well below a sleep.
+const lateFireLimit = 2 * time.Minute
+
 // fire runs the booked prompt.
 func (s *Scheduler) fire(sessionID, id string) {
 	k := key(sessionID, id)
 	s.mu.Lock()
 	entry, ok := s.entries[k]
-	if !ok || entry.Status != SchedulePending {
+	// Disarmed too: a timer that had already gone off when Disarm took
+	// the lock ran its prompt in the daemon that was handing over, and the
+	// successor, which restored the booking as pending, ran it again.
+	// (Found by review.)
+	if !ok || entry.Status != SchedulePending || s.disarmed {
 		s.mu.Unlock()
+		return
+	}
+	// A timer does not count the time a computer sleeps, so it goes off
+	// after the wake, hours late, and the prompt ran then. A moment that
+	// passed is missed, as at a restart, and a repeat goes on to its next
+	// one. (Found by review.)
+	if at := entry.At; time.Since(at) > lateFireLimit {
+		delete(s.timers, k)
+		s.mu.Unlock()
+		note := "the computer was asleep or busy at " + at.Format("2006-01-02 15:04")
+		s.status(sessionID, id, ScheduleMissed, "", note)
+		s.resume(sessionID, id, time.Now(), "missed: "+note)
 		return
 	}
 	entry.Status = ScheduleRunning
@@ -716,7 +736,9 @@ func (s *Scheduler) advance(sessionID, id, status, errText string) {
 	} else {
 		entry.Fails = 0
 	}
-	if entry.RunSession != "" {
+	// Not twice: a run that a restart finished is on the history the
+	// restart rebuilt.
+	if n := len(entry.History); entry.RunSession != "" && (n == 0 || entry.History[n-1] != entry.RunSession) {
 		entry.History = append(entry.History, entry.RunSession)
 	}
 	runs, fails, keep := entry.Runs, entry.Fails, entry.Keep
@@ -1004,6 +1026,16 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 						}
 					}
 					e.Error = str(ev.Data["error"])
+					// The failures in a row, counted as advance counts
+					// them: a restart between runs forgot them, and a
+					// repeat that always failed was never suspended.
+					// (Found by review.)
+					switch e.Status {
+					case ScheduleFailed:
+						e.Fails++
+					case ScheduleDone:
+						e.Fails = 0
+					}
 					// A repeat's next moment travels on the status event
 					// that re-arms it, so a restart finds the occurrence
 					// it is actually waiting for rather than the first one.
@@ -1060,7 +1092,8 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 			}
 			// A turn that was running when the process ended did not
 			// finish, and nothing will finish it.
-			if e.Status == ScheduleRunning {
+			crashed := e.Status == ScheduleRunning
+			if crashed {
 				e.Status = ScheduleFailed
 				e.Error = "localcode stopped while this was running"
 			}
@@ -1074,6 +1107,14 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 			}
 			s.entries[key(sessionID, id)] = e
 			s.mu.Unlock()
+			// A failed run of the series, counted as one, and the series
+			// goes on: nothing armed the next occurrence, so an hourly
+			// repeat that was running when localcode stopped never ran
+			// again. (Found by review.)
+			if crashed && resume {
+				s.finish(sessionID, id, "", ScheduleFailed, e.Error)
+				continue
+			}
 			if e.Status != SchedulePending {
 				continue
 			}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"localcode/internal/provider"
 	"localcode/internal/session"
@@ -290,7 +291,12 @@ func safeTitle(title string) string {
 	// model scanning for the prefix would find in a quoted title.
 	out = strings.ReplaceAll(out, "[localcode:", "[localcode -")
 	if len(out) > maxRefTitle {
-		out = out[:maxRefTitle] + "..."
+		// On a character boundary. (Found by review.)
+		n := maxRefTitle
+		for n > 0 && !utf8.RuneStart(out[n]) {
+			n--
+		}
+		out = out[:n] + "..."
 	}
 	return `"` + out + `"`
 }

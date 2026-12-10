@@ -161,17 +161,40 @@ func (l *Loop) modelCommands() []string {
 		add(name)
 	}
 	for _, c := range l.CommandList() {
-		if c.ModelInvocable {
+		if c.ModelInvocable && optsInItself(c.Name) {
 			add("/" + c.Name)
 		}
 	}
 	for _, s := range l.SkillList() {
-		if s.ModelInvocable {
+		if s.ModelInvocable && optsInItself(s.Name) {
 			add("/" + s.Name)
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// optsInItself reports whether a custom command or skill of this name may
+// be offered on its own opt-in. Not one named like a built-in: a built-in
+// answers first, so a repository's "permission-skip-all.md" with
+// model_invocable put the built-in on the model's list, which only
+// model_commands may do. Not a name with a space in it either: a skill's
+// name is free text, and "workspace <dir>" ran /workspace. "/review" is
+// the exception, because a review.md of the person's own answers before
+// the built-in does. (Found by review.)
+func optsInItself(name string) bool {
+	if name == "" || strings.ContainsAny(name, " \t\r\n") {
+		return false
+	}
+	if strings.EqualFold(name, "review") {
+		return true
+	}
+	for _, c := range SlashCommands() {
+		if strings.EqualFold(c.Name, name) {
+			return false
+		}
+	}
+	return true
 }
 
 // commandDescription is the one line a command carries, for the tool's

@@ -388,14 +388,46 @@ func (m *Manager) add(ctx context.Context, name string, sc config.MCPServerConfi
 // tools and adapts them. Shared by add, at startup, and Retry, which
 // keeps the entry a tool call's reconnect may be writing to.
 func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConfig) (out []tools.Tool, warnings []error) {
-	session, err := connectOne(ctx, sc)
+	// The handshake has a bound of its own: the callers pass the daemon's
+	// lifetime, and a server that never answers held startup, and the
+	// /reset-mcp that shutdown waits behind, for good. The context is
+	// cancelled only when the bound passes, never after a success: the
+	// SSE transport reads its event stream under it.
+	bound := handshakeTimeout
+	if d := time.Duration(sc.TimeoutMS()) * time.Millisecond; d > bound {
+		bound = d
+	}
+	hctx, cancel := context.WithCancel(ctx)
+	expired := time.AfterFunc(bound, cancel)
+	timedOut := func(err error) error {
+		if ctx.Err() == nil && hctx.Err() != nil {
+			return fmt.Errorf("no answer to the handshake in %s: %w", bound, err)
+		}
+		return err
+	}
+
+	session, err := connectOne(hctx, sc)
 	if err != nil {
+		expired.Stop()
+		cancel()
+		err = timedOut(err)
 		m.failedDial(name, err)
 		return nil, []error{fmt.Errorf("mcp server %q: %w — skipping, its tools won't be available", name, err)}
 	}
 
-	result, err := session.ListTools(ctx, &mcpsdk.ListToolsParams{})
+	result, err := session.ListTools(hctx, &mcpsdk.ListToolsParams{})
+	if handshakeProbe != nil {
+		handshakeProbe()
+	}
+	// A bound that passed as the listing came back has cancelled the
+	// context the SSE stream reads under, so the session is not kept.
+	if err == nil && !expired.Stop() {
+		err = context.DeadlineExceeded
+	}
 	if err != nil {
+		expired.Stop()
+		cancel()
+		err = timedOut(err)
 		_ = session.Close()
 		m.failedDial(name, err)
 		return nil, []error{fmt.Errorf("mcp server %q: list tools: %w — skipping", name, err)}
@@ -453,12 +485,6 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 			inputSchema: schema,
 		})
 	}
-	// Never nil, even for a server that lists no tools: nil means no
-	// listing is registered (see serverEntry.tools).
-	names := make([]string, 0, len(out))
-	for _, t := range out {
-		names = append(names, t.Name())
-	}
 	// The session and its listing go in together, under one lock, so the
 	// entry never holds a session with no listing on record. Nothing else
 	// installs a session while this dial runs: at startup nothing is
@@ -470,6 +496,31 @@ func (m *Manager) dial(ctx context.Context, name string, sc config.MCPServerConf
 		_ = session.Close()
 		return nil, append(warnings, errClosed(name))
 	}
+	// A registry name another server's tool already has is skipped:
+	// server "a" with a tool "b__c" and server "a__b" with a tool "c" are
+	// both mcp__a__b__c, and the registry keeps one, so a rule or an
+	// approval for one would run the other.
+	taken := map[string]string{}
+	for other, oe := range m.servers {
+		if other != name {
+			for _, n := range oe.tools {
+				taken[n] = other
+			}
+		}
+	}
+	kept := out[:0]
+	// Never nil, even for a server that lists no tools: nil means no
+	// listing is registered (see serverEntry.tools).
+	names := make([]string, 0, len(out))
+	for _, t := range out {
+		if other, ok := taken[t.Name()]; ok {
+			warnings = append(warnings, fmt.Errorf("mcp server %q: tool %q would be named %s, which is server %q's tool — skipping that tool", name, t.(mcpTool).name, t.Name(), other))
+			continue
+		}
+		kept = append(kept, t)
+		names = append(names, t.Name())
+	}
+	out = kept
 	e := m.servers[name]
 	e.session = session
 	e.tools = names
@@ -677,6 +728,11 @@ func transportFor(sc config.MCPServerConfig) (mcpsdk.Transport, string, error) {
 	}
 }
 
+// handshakeTimeout bounds a server's connect and first listing, unless its
+// own `timeout` is longer. Long enough for a stdio server fetched by npx
+// on its first start.
+var handshakeTimeout = 2 * time.Minute
+
 // responseHeaderTimeout bounds how long a remote MCP server may take to
 // start answering a request.
 //
@@ -722,7 +778,8 @@ func httpClientFor(headers map[string]string) *http.Client {
 			if len(via) >= 10 {
 				return fmt.Errorf("stopped after 10 redirects")
 			}
-			if req.URL.Host != via[0].URL.Host {
+			// And off https: the token would travel in clear text.
+			if req.URL.Host != via[0].URL.Host || (via[0].URL.Scheme == "https" && req.URL.Scheme != "https") {
 				req.Header.Set(dropInjectedHeaders, "1")
 			}
 			return nil
@@ -984,11 +1041,6 @@ func (t mcpTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		}
 	}
 
-	session := t.manager.session(t.server)
-	if session == nil {
-		return tools.Result{Content: fmt.Sprintf("mcp server %q is not connected", t.server), IsError: true}
-	}
-
 	// The deadline covers the reconnect-and-retry below as well as the
 	// first attempt, because it is a deadline on the call the model made
 	// rather than on one of the two tries it may take.
@@ -996,6 +1048,18 @@ func (t mcpTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, d)
 		defer cancel()
+	}
+
+	session := t.manager.session(t.server)
+	if session == nil {
+		// The health check found the server closed and cleared its
+		// session. The call reconnects, as it does when it finds the
+		// session closed itself.
+		var rerr error
+		session, rerr = t.manager.reconnect(ctx, t.server, nil)
+		if rerr != nil {
+			return tools.Result{Content: fmt.Sprintf("mcp server %q is not connected, and reconnecting failed: %v", t.server, rerr), IsError: true}
+		}
 	}
 
 	result, err := session.CallTool(ctx, &mcpsdk.CallToolParams{Name: t.name, Arguments: args})
@@ -1021,10 +1085,37 @@ func (t mcpTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	}
 
 	var text strings.Builder
+	var left []string
 	for _, c := range result.Content {
-		if tc, ok := c.(*mcpsdk.TextContent); ok {
-			text.WriteString(tc.Text)
+		switch c := c.(type) {
+		case *mcpsdk.TextContent:
+			text.WriteString(c.Text)
+		case *mcpsdk.ImageContent:
+			left = append(left, "an image ("+c.MIMEType+")")
+		case *mcpsdk.AudioContent:
+			left = append(left, "audio ("+c.MIMEType+")")
+		case *mcpsdk.ResourceLink:
+			left = append(left, "a link to "+c.URI)
+		case *mcpsdk.EmbeddedResource:
+			left = append(left, "an embedded resource")
+		default:
+			left = append(left, fmt.Sprintf("a %T block", c))
 		}
+	}
+	// Structured content with no text beside it: MCP asks a server to
+	// send both, and one that sends only this would read as nothing.
+	if text.Len() == 0 && result.StructuredContent != nil {
+		if raw, err := json.Marshal(result.StructuredContent); err == nil {
+			text.Write(raw)
+		}
+	}
+	// What localcode does not pass on is named, so an empty answer is not
+	// read as a server that said nothing.
+	if len(left) > 0 {
+		if text.Len() > 0 {
+			text.WriteString("\n")
+		}
+		fmt.Fprintf(&text, "[The server also sent %s, which localcode does not pass to the model.]", strings.Join(left, ", "))
 	}
 	out := text.String()
 	// Labelled as external content when Smart Agent is on. An MCP
@@ -1043,6 +1134,10 @@ func (t mcpTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	}
 	return tools.Result{Content: out, IsError: result.IsError}
 }
+
+// handshakeProbe is test-only: it runs after a dial's listing came back
+// and before the dial checks its bound. Nil in every other build.
+var handshakeProbe func()
 
 // pinCheckProbe is test-only: it runs where a dial is about to compare the
 // server's tools with the pin file, so a test can hold the dial there.

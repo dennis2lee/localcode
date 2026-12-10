@@ -194,12 +194,35 @@ func TakeRepeat(s string) (Repeat, string, error) {
 	return Repeat{}, s, nil
 }
 
+// maxStepsPerYear is the largest count of each unit a repeat may step by.
+var maxStepsPerYear = map[string]int{
+	UnitMinute: 366 * 24 * 60,
+	UnitHour:   366 * 24,
+	UnitDay:    366,
+	UnitWeek:   53,
+}
+
 // ruleFor turns a count and a unit word into a rule, or says why not.
 func ruleFor(count, unit string) (Repeat, error) {
 	n, err := strconv.Atoi(count)
 	if err != nil || n <= 0 {
 		return Repeat{}, fmt.Errorf("%q is not a number of times to repeat", count)
 	}
+	rule, err := ruleOf(n, unit)
+	if err != nil {
+		return Repeat{}, err
+	}
+	// A step past a year. Counted in hours it overflowed a duration and
+	// stepped backwards, so every occurrence was in the past and the runs
+	// followed one another at once. (Found by review.)
+	if n > maxStepsPerYear[rule.Unit] {
+		return Repeat{}, fmt.Errorf("repeating every %d %s is longer than a year, which localcode does not book", n, unit)
+	}
+	return rule, nil
+}
+
+// ruleOf is the rule for n of a unit word.
+func ruleOf(n int, unit string) (Repeat, error) {
 	switch strings.ToLower(strings.TrimSuffix(strings.ToLower(unit), "s")) {
 	case "분", "min", "minute":
 		return Repeat{n, UnitMinute}, nil
