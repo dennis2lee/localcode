@@ -402,8 +402,40 @@ Several providers, agents and an MCP server together:
 
 **Limits**
 * No config file at all stops startup, with a message naming the paths looked at and the README's First run section.
-* Invalid configuration stops startup with an error naming the key, for example a profile whose provider is not defined.
-* A key localcode does not know is ignored without a message. A misspelled key is therefore not an error.
+* Invalid configuration stops startup with the file, the line and the reason, for example a profile whose provider is not defined. See [When the file has a mistake](#when-the-file-has-a-mistake).
+* A key localcode does not read is ignored, with a note naming its line. A misspelled key is therefore not an error.
+
+#### When the file has a mistake
+
+A mistake in a config file stops startup with the file, the line and the column it is on, and what is wrong there. The form is `path:line:column: reason`, which an editor or a terminal opens at that place. The column counts characters, so Korean text before the mistake does not move it.
+
+```text
+parse config /Users/me/.localcode/config.json:4:4: a ',' is missing after this value; the next one starts on line 5
+invalid config /Users/me/.localcode/config.json:7:31: providers.local.max_concurrent_tasks is a string; it takes a whole number
+```
+
+| Mistake | Where it is reported |
+|---|---|
+| The file is not JSON: a missing `,` or `:`, a key without double quotes, single quotes, a typographic quote, a string that runs onto the next line, a backslash in a Windows path (`C:\Users` is written `C:\\Users` or `C:/Users`), a brace that is never closed, a `/*` with no `*/` | At the character that breaks it. A missing comma is reported at the end of the value it belongs after. |
+| Content after the closing `}` of the file, such as a stray `}` or a second object | At that content. It was dropped without a message before v0.199.0. |
+| A key written twice in one object, also when one spelling escapes a letter (`"sh\u0065ll"`) | At the second, naming the line of the first. Only the last was read, so under `permission` a `deny` written first was lost. Keys that start with `//` may repeat. |
+| A value of the wrong kind, such as `"4"` where a number goes | At the value, with its key path and what it takes |
+| A value localcode refuses, such as a profile naming a provider no file defines | At the key, in the file that supplied it. With a global and a project file, that is the file whose entry is used. |
+| A file that starts with a byte order mark | At line 1, with what to change in the editor |
+
+* All values of the wrong kind are reported together, one per line, in the order of the file. When there are none, all problems the checks after them find are reported together.
+* A syntax mistake is reported alone: the rest of the file cannot be read past it.
+* A file listed under `"include"` with any of these mistakes is set aside, and the note that says so carries the same `path:line:column`. A key written twice, or content after the closing `}`, sets such a file aside from v0.199.0.
+* No message quotes a value from the file. A line can hold an API key, and these messages are shown in the desktop window and pasted into issues.
+
+A key localcode does not read is not an error. Startup goes on, and a note names the key's place and the key it most likely meant:
+
+```text
+config: /Users/me/.localcode/config.json:9:3: "defualt_profile" is not a key localcode reads, so it is ignored; did you mean "default_profile"?
+```
+
+* Notes go to the terminal that started localcode. The desktop window does not show them.
+* Not noted: keys that start with `//`, `$schema`, the names you choose (provider, profile, agent and MCP server names), a key that differs from a known one only in case (it is read), and keys in a file listed under `"include"`, which was written for another program.
 
 #### How config is merged and when it applies
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.199.0
+
+A mistake in config.json is reported with the file, the line, the column and what is wrong there.
+
+**Added**
+
+* Every config error starts with `path:line:column`, which an editor or a terminal opens at that place: a syntax mistake, a value of the wrong kind, a value the checks refuse, an `{env:NAME}` that is not set, and what the opencode reader refuses. A missing comma said `invalid character '"' after object key:value pair`, with no line. See [When the file has a mistake](USAGE.md#when-the-file-has-a-mistake)
+* A syntax mistake is said in words about the mistake: a missing `,` at the end of the value it belongs after, a key without quotes, single or typographic quotes, a string that runs onto the next line, a Windows path's backslash, a `/*` with no `*/`, a byte order mark
+* A value of the wrong kind is named by its key path and what it takes: `providers.local.max_concurrent_tasks is a string; it takes a whole number`. The message named a Go type
+* A problem in a merged configuration is reported in the file that supplied the value: the project file when its entry is the one used, the global file otherwise
+* A key localcode does not read is noted at its line, with the key it most likely meant: `"defualt_profile" is not a key localcode reads, so it is ignored; did you mean "default_profile"?`. It was ignored without a word. Keys that start with `//`, `$schema`, and keys in a file listed under `include` are not noted
+
+**Changed**
+
+* Every value of the wrong kind, and every problem the checks find, is reported in one run, one per line, in the order of the file. Only the first was reported, so each one cost a restart to find
+* A key written twice in one object stops startup, naming both lines. Only the last was read, so under `permission` a `deny` written first was lost. Keys that start with `//` may repeat
+* Content after the closing `}` of config.json, such as a stray `}` or a second object, stops startup at its line. It was dropped without a word
+* A provider whose `type` is written and unknown is reported at its line when the file is read, with the three types there are
+* No config message quotes a value from the file, since a line can hold an API key
+
 ## v0.198.0
 
 The Web UI draws the formulas in a model's reply, everything Temml documents as supported, instead of showing their LaTeX.

@@ -1,0 +1,545 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// writeConfig writes body to a config.json of its own and returns the path.
+func writeDiagConfig(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// loadErr is the error Load gives for body, with the file's path cut down
+// to its name so a want can be written without it.
+func loadErr(t *testing.T, body string) string {
+	t.Helper()
+	p := writeDiagConfig(t, body)
+	_, _, err := Load(p)
+	if err == nil {
+		t.Fatalf("Load accepted:\n%s", body)
+	}
+	return strings.ReplaceAll(err.Error(), p, "config.json")
+}
+
+const okProvider = `"providers": {"a": {"type": "openai-compat", "base_url": "http://x"}}`
+
+// Every syntax mistake a hand-written config is likely to have, each said
+// at the line and column it is on and in words about the mistake rather
+// than about the parser's state.
+func TestSyntaxErrorsSayWhereAndWhy(t *testing.T) {
+	cases := []struct {
+		name, body, want string
+	}{
+		{"missing comma between members", "{\n  \"shell\": \"bash\"\n  \"mouse\": true\n}\n",
+			`config.json:2:18: a ',' is missing after this value; the next one starts on line 3`},
+		{"missing comma after an object", "{\n  \"providers\": {\n  }\n  \"shell\": \"bash\"\n}\n",
+			`config.json:3:4: a ',' is missing after this value; the next one starts on line 4`},
+		{"missing comma on one line", `{"shell": "bash" "mouse": true}`,
+			`config.json:1:17: a ',' is missing after this value` + "\x00"},
+		{"missing comma in a list", "{\"instructions\": [\"a\" \"b\"]}",
+			`config.json:1:22: a ',' is missing after this value`},
+		{"missing colon", `{"shell" "bash"}`,
+			`config.json:1:10: expected ':' after the key "shell", found '"'`},
+		{"unquoted key", "{\n  shell: \"bash\"\n}",
+			`config.json:2:3: the key shell needs double quotes around it: "shell"`},
+		{"single-quoted key", "{\n  'shell': 'bash'\n}",
+			`config.json:2:3: a key takes double quotes ("), not single ones (')`},
+		{"single-quoted value", `{"shell": 'bash'}`,
+			`config.json:1:11: text takes double quotes ("), not single ones (')`},
+		{"bare word", `{"shell": bash}`,
+			`config.json:1:11: a word with no quotes around it is not a JSON value`},
+		{"capital True", `{"mouse": True}`,
+			`config.json:1:11: JSON writes True in lower case: true`},
+		{"typographic quote", "{\"shell\": \u201cbash\u201d}",
+			`config.json:1:11: expected a value, found the typographic quote ` + "\u201c"},
+		{"string runs off its line", "{\n  \"shell\": \"bash\n}",
+			`config.json:2:12: this text is not closed on its line`},
+		{"string never closed", "{\"shell\": \"bash",
+			`config.json:1:11: this text is never closed`},
+		{"tab in a string", "{\"shell\": \"a\tb\"}",
+			`config.json:1:13: a string cannot hold a tab as typed; write \t`},
+		{"windows path", `{"shell": "C:\Windows\cmd.exe"}`,
+			`config.json:1:14: \W is not an escape JSON knows. A backslash is written \\`},
+		{"short unicode escape", `{"shell": "\u12"}`,
+			`config.json:1:12: \u takes four hex digits`},
+		{"leading zero", `{"max_concurrent_tasks": 04}`,
+			`config.json:1:26: a number cannot start with 0 followed by more digits`},
+		{"plus sign", `{"max_concurrent_tasks": +4}`,
+			`config.json:1:26: a number cannot start with '+'`},
+		{"bare decimal point", `{"max_concurrent_tasks": .5}`,
+			`config.json:1:26: a number needs a digit before its decimal point`},
+		{"decimal point with nothing after", `{"max_concurrent_tasks": 1.}`,
+			`config.json:1:26: a decimal point must be followed by a digit`},
+		{"exponent with no digits", `{"max_concurrent_tasks": 1e}`,
+			`config.json:1:26: an exponent must have digits`},
+		{"number run into letters", `{"max_concurrent_tasks": 10s}`,
+			`config.json:1:26: this is not a JSON number`},
+		{"value missing", `{"shell": }`,
+			`config.json:1:11: a value is missing before this '}'`},
+		{"two commas", `{"shell": "a",, "mouse": true}`,
+			`config.json:1:15: expected a key in double quotes, found ','`},
+		{"two commas at the end", `{"shell": "a",,}`,
+			`config.json:1:16: expected a key before this '}'; a ',' is written twice before it`},
+		{"wrong closer", "{\n  \"shell\": \"a\"\n]",
+			`config.json:3:1: this ']' closes the '{' on line 1, which takes '}'`},
+		{"brace never closed", "{\n  \"providers\": {\n    \"a\": {}\n",
+			`config.json:2:16: the file ends before the '{' here is closed; a '}' is missing`},
+		{"stray closing brace", "{\n  \"shell\": \"a\"\n}\n}\n",
+			`config.json:4:1: '}' after the end of the configuration, which closes on line 3; delete it, or move it inside`},
+		{"second object", "{}\n{\"shell\": \"a\"}\n",
+			`config.json:2:1: '{' after the end of the configuration, which closes on line 1`},
+		{"empty", "",
+			`config.json:1:1: the file is empty; a config file holds one JSON object, as in {}`},
+		{"comments only", "// nothing yet\n",
+			`config.json:1:1: the file is empty`},
+		{"comment never closed", "{\n  \"shell\": \"a\" /* about the shell\n}\n",
+			`config.json:2:16: this comment is never closed: a /* needs a */ after it`},
+		{"byte order mark", "\xef\xbb\xbf{}",
+			`config.json:1:1: the file starts with a byte order mark`},
+		{"column counts characters", "{\"shell\": \"\ud55c\uae00\" \"mouse\": true}",
+			`config.json:1:15: a ',' is missing after this value`},
+		{"windows line ends", "{\r\n  \"shell\": \"a\"\r\n  \"mouse\": true\r\n}\r\n",
+			`config.json:2:15: a ',' is missing after this value; the next one starts on line 3`},
+		{"key twice before a syntax mistake", `{"shell": "a", "shell": "b" "mouse": true}`,
+			`config.json:1:28: a ',' is missing after this value`},
+		{"after a comment", "{\n  // a note\n  /* two\n     lines */ \"shell\": bash\n}",
+			`config.json:4:24: a word with no quotes around it`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := loadErr(t, c.body)
+			want, exact := strings.CutSuffix(c.want, "\x00")
+			want = "parse config " + want
+			if exact && got != want || !strings.HasPrefix(got, want) {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
+// The scanner only describes a refusal; encoding/json makes it. On random
+// documents it must accept every one encoding/json accepts, and find a
+// place for every one it refuses.
+func TestScannerAgreesWithEncodingJSON(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	atoms := []string{"{", "}", "[", "]", ",", ":", `"k"`, `"v"`, "1", "-0.5e3", "true", "null", " ", "\n", `"a\"b"`, `"\u00e9"`, "x", "'", "01", `"\q"`}
+	for n := 0; n < 200000; n++ {
+		var b strings.Builder
+		for k := r.Intn(12); k >= 0; k-- {
+			b.WriteString(atoms[r.Intn(len(atoms))])
+		}
+		agree(t, []byte(b.String()))
+	}
+	for n := 0; n < 20000; n++ {
+		doc, _ := json.MarshalIndent(randomValue(r, 4), "", strings.Repeat(" ", r.Intn(3)))
+		agree(t, doc)
+	}
+}
+
+func FuzzScannerAgreesWithEncodingJSON(f *testing.F) {
+	f.Add([]byte(`{"a": [1, {"b": "c"}], "d": null}`))
+	f.Add([]byte(`{"a": 1 "b": 2}`))
+	f.Add([]byte(`{"a": 1, "a": 2}`))
+	f.Fuzz(func(t *testing.T, data []byte) { agree(t, data) })
+}
+
+// agree checks checkJSON on data against encoding/json and an independent
+// account of duplicate keys.
+func agree(t *testing.T, data []byte) {
+	t.Helper()
+	_, err := checkJSON("f", data, data)
+	valid := json.Valid(data)
+	dup := valid && hasDuplicateKey(data)
+	switch {
+	case valid && !dup && err != nil:
+		t.Fatalf("refused a document encoding/json reads: %q: %v", data, err)
+	case (!valid || dup) && err == nil:
+		t.Fatalf("accepted %q (valid %v, duplicate key %v)", data, valid, dup)
+	case err != nil && len(err.problems) == 1 && err.problems[0].line == 0 && err.problems[0].msg != "the file is not JSON":
+		t.Fatalf("no place for %q: %v", data, err)
+	}
+}
+
+// hasDuplicateKey is a second account of duplicate keys, through
+// encoding/json's own tokenizer: a key written twice in one object, other
+// than a "//" pseudo-comment.
+func hasDuplicateKey(data []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	type frame struct {
+		obj     bool
+		keyNext bool
+		keys    map[string]bool
+	}
+	var stack []*frame
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			return false
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		if d, ok := tok.(json.Delim); ok && (d == '}' || d == ']') {
+			stack = stack[:len(stack)-1]
+			if len(stack) > 0 && stack[len(stack)-1].obj {
+				stack[len(stack)-1].keyNext = true
+			}
+			continue
+		}
+		if top != nil && top.obj && top.keyNext {
+			k := tok.(string)
+			if top.keys[k] && !strings.HasPrefix(k, "//") {
+				return true
+			}
+			top.keys[k] = true
+			top.keyNext = false
+			continue
+		}
+		if d, ok := tok.(json.Delim); ok {
+			stack = append(stack, &frame{obj: d == '{', keyNext: d == '{', keys: map[string]bool{}})
+			continue
+		}
+		if top != nil && top.obj {
+			top.keyNext = true
+		}
+	}
+}
+
+func randomValue(r *rand.Rand, depth int) any {
+	switch k := r.Intn(7); {
+	case depth == 0 || k == 0:
+		return []any{"text", 1.5, true, nil, "é\n\"", -3}[r.Intn(6)]
+	case k < 4:
+		m := map[string]any{}
+		for i := r.Intn(4); i > 0; i-- {
+			m[[]string{"a", "b", "//", "é", "k\"q"}[r.Intn(5)]] = randomValue(r, depth-1)
+		}
+		return m
+	default:
+		var a []any
+		for i := r.Intn(4); i > 0; i-- {
+			a = append(a, randomValue(r, depth-1))
+		}
+		return a
+	}
+}
+
+// A key written twice keeps the last and drops the first without a word
+// in encoding/json, and under "permission" the one dropped can be a deny.
+func TestDuplicateKeysAreRefused(t *testing.T) {
+	got := loadErr(t, "{\n  \"permission\": {\n    \"bash\": \"deny\",\n    \"bash\": \"allow\"\n  }\n}\n")
+	want := `parse config config.json:4:5: "bash" is written twice in this object, here and on line 3; only the last would be read, so keep one`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	// Spelled differently, read the same.
+	got = loadErr(t, "{\"shell\": \"a\", \"sh\\u0065ll\": \"b\"}")
+	if !strings.Contains(got, `"shell" is written twice`) {
+		t.Errorf("an escaped spelling of the same key: %s", got)
+	}
+	// The pseudo-comments a plain JSON config carries are written once per
+	// key they are about, so "//" twice in one object is ordinary.
+	p := writeDiagConfig(t, "{\n  \"//\": \"one\",\n  \"//\": \"two\",\n  "+okProvider+"\n}\n")
+	if _, _, err := Load(p); err != nil {
+		t.Errorf("repeated pseudo-comments: %v", err)
+	}
+	// The same key in two objects is two keys.
+	p = writeDiagConfig(t, `{"providers": {"a": {"type": "openai-compat", "base_url": "x"}, "b": {"type": "openai-compat", "base_url": "x"}}}`)
+	if _, _, err := Load(p); err != nil {
+		t.Errorf("one key in two objects: %v", err)
+	}
+}
+
+// A value of the wrong kind is said at its own line, with the path to it
+// and what it takes, and every one of them at once.
+func TestTypeErrorsSayWhichKeyAndLine(t *testing.T) {
+	got := loadErr(t, "{\n  \"providers\": {\n    \"a\": {\"type\": \"openai-compat\", \"base_url\": \"x\",\n      \"max_concurrent_tasks\": \"4\"}\n  }\n}\n")
+	want := `invalid config config.json:4:31: providers.a.max_concurrent_tasks is a string; it takes a whole number`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	got = loadErr(t, "{\n  \"shell\": 5,\n  \"mouse\": \"on\",\n  \"profiles\": {\"p\": {\"top_k\": 1.5}},\n  \"instructions\": [\"a\", 7]\n}\n")
+	for _, w := range []string{
+		"invalid config: 4 problems",
+		"\n  config.json:2:12: shell is a number; it takes a string, in double quotes",
+		"\n  config.json:3:12: mouse is a string; it takes true or false",
+		"\n  config.json:4:31: profiles.p.top_k is 1.5; it takes a whole number",
+		"\n  config.json:5:25: instructions[1] is a number; it takes a string, in double quotes",
+	} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in:\n%s", w, got)
+		}
+	}
+	// In the order of the file, not of the keys.
+	if strings.Index(got, ":2:12:") > strings.Index(got, ":3:12:") {
+		t.Errorf("out of file order:\n%s", got)
+	}
+
+	got = loadErr(t, "[1, 2]\n")
+	if want := `invalid config config.json:1:1: the file is a list; a config file holds one JSON object, { }`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	// A sentence a type writes about one of its keys is at that key.
+	got = loadErr(t, "{\n  \"shell\": \"a\",\n  \"autoupdate\": 5\n}\n")
+	if want := `invalid config config.json:3:17: autoupdate is 5 (want true, false, or "notify")`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	// A type that reads itself says what it wants, at its own key.
+	got = loadErr(t, "{\n  \"permission\": 5\n}\n")
+	if want := "invalid config config.json:2:17: permission must be a decision string or an object of tool rules"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// What Validate finds is reported all at once, each at the line of the
+// value it is about.
+func TestValidationReportsEveryProblemAtItsLine(t *testing.T) {
+	got := loadErr(t, `{
+  "providers": {"a": {"type": "openai-compat", "base_url": "x"}},
+  "profiles": {
+    "q": {"provider": "a", "model": "m", "effort": "huge"},
+    "p": {"provider": "b", "model": "m"}
+  },
+  "default_profile": "missing"
+}
+`)
+	want := "invalid config: 3 problems" +
+		"\n  config.json:4:42: profile \"q\": effort is \"huge\", which is not one of off, low, medium, high, xhigh" +
+		"\n  config.json:5:11: profile \"p\" references unknown provider \"b\"" +
+		"\n  config.json:7:3: default_profile \"missing\" not found in profiles"
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+
+	got = loadErr(t, `{"providers": {"a": {"type": "nope", "base_url": "x"}}}`)
+	if want := `invalid config config.json:1:22: provider "a" has unknown type "nope" (want one of anthropic, bedrock, openai-compat)`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A problem in a merged configuration is reported in the file that wrote
+// the value, which is the last one to write the unit a later file replaces.
+func TestValidationNamesTheFileThatSuppliedTheValue(t *testing.T) {
+	dir := t.TempDir()
+	global := filepath.Join(dir, "global.json")
+	project := filepath.Join(dir, "project.json")
+	write := func(p, body string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func() string {
+		t.Helper()
+		_, _, err := loadMergedFrom([]source{{path: global}, {path: project}}, dir)
+		if err == nil {
+			t.Fatal("loaded")
+		}
+		return err.Error()
+	}
+
+	write(global, "{\n  "+okProvider+",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}}\n}\n")
+	write(project, "{\n  \"profiles\": {\n    \"q\": {\"provider\": \"b\", \"model\": \"m\"}\n  }\n}\n")
+	if got, want := load(), "invalid config "+project+":3:11: profile \"q\" references unknown provider \"b\""; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	write(global, "{\n  "+okProvider+",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\", \"top_k\": -1}}\n}\n")
+	// The project writes profiles too, and not this one.
+	write(project, "{\"profiles\": {\"q\": {\"provider\": \"a\", \"model\": \"m\"}}, \"default_profile\": \"p\"}\n")
+	if got, want := load(), "invalid config "+global+":3:53: profile \"p\": top_k is -1"; !strings.HasPrefix(got, want) {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	// The project's profile replaces the global one whole, so a provider
+	// it leaves out is its own omission, not the global file's line.
+	write(global, "{\n  "+okProvider+",\n  \"profiles\": {\"p\": {\"provider\": \"zz\", \"model\": \"m\"}}\n}\n")
+	write(project, "{\n  \"profiles\": {\n    \"p\": {\"model\": \"m\"}\n  }\n}\n")
+	if got, want := load(), "invalid config "+project+":3:5: profile \"p\" references unknown provider \"\""; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A placeholder that cannot be filled is said at the value that holds it.
+func TestEnvPlaceholderErrorHasALine(t *testing.T) {
+	got := loadErr(t, "{\n  \"providers\": {\n    \"a\": {\"type\": \"openai-compat\",\n      \"api_key\": \"{env:LOCALCODE_TEST_UNSET_FOR_LINE}\"}\n  }\n}\n")
+	if !strings.HasPrefix(got, "config config.json:4:18: LOCALCODE_TEST_UNSET_FOR_LINE is not set in the environment, and providers.a.api_key asks for it") {
+		t.Errorf("got %s", got)
+	}
+}
+
+// What the opencode reader refuses is said at the block it is about, also
+// when the file spells the block localcode's way.
+func TestOpencodeRefusalHasALine(t *testing.T) {
+	got := loadErr(t, "{\n  \"providers\": {\n    \"a\": {\"type\": \"openai-compat\"}\n  }\n}\n")
+	if !strings.HasPrefix(got, "config config.json:3:5: provider \"a\":") {
+		t.Errorf("got %s", got)
+	}
+}
+
+// A file listed under "include" that cannot be read is set aside with a
+// sentence that says where in it the problem is.
+func TestSetAsideIncludeSaysWhere(t *testing.T) {
+	dir := t.TempDir()
+	other := filepath.Join(dir, "other.json")
+	if err := os.WriteFile(other, []byte("{\n  \"shell\": \"a\"\n  \"mouse\": true\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(p, []byte("{"+okProvider+", \"include\": [\"other.json\"]}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "set aside and not read: parse config " + other + ":2:15: a ',' is missing after this value"
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], want) {
+		t.Errorf("notes %q, want one starting %q", notes, want)
+	}
+}
+
+// A key nothing reads is a note at its line, with the key it most likely
+// meant, and the keys that are not mistakes stay silent.
+func TestUnknownKeysAreNoted(t *testing.T) {
+	p := writeDiagConfig(t, `{
+  "$schema": "https://example.com/schema.json",
+  "//": "a note",
+  "//shell": "about the shell",
+  "providers": {
+    "my provider": {"type": "openai-compat", "base_url": "x", "base_ur": "y"}
+  },
+  "profiles": {"p": {"provider": "my provider", "model": "m"}},
+  "defualt_profile": "p",
+  "Shell": "bash",
+  "permission": "ask",
+  "autoupdate": false,
+  "agents": {"x": {"profile": "p", "maxSteps": 3, "tools": {"bash": false}}},
+  "mcp_servers": {"s": {"command": ["a", "b"], "environment": {"K": "v"}, "type": "local", "comand": "x"}},
+  "zzz": 1
+}
+`)
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		p + `:6:63: "base_ur" is not a key localcode reads in providers.my provider, so it is ignored; did you mean "base_url"?`,
+		p + `:9:3: "defualt_profile" is not a key localcode reads, so it is ignored; did you mean "default_profile"?`,
+		p + `:14:92: "comand" is not a key localcode reads in mcp_servers.s, so it is ignored; did you mean "command"?`,
+		p + `:15:3: "zzz" is not a key localcode reads, so it is ignored`,
+	}
+	if strings.Join(notes, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(notes, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A file listed under "include" was written for another program, so a key
+// localcode does not read in it is that program's business.
+func TestUnknownKeysInAnIncludedFileAreNotNoted(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "other.json"), []byte(`{"someone_elses_key": 1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(p, []byte("{"+okProvider+", \"include\": [\"other.json\"]}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 0 {
+		t.Errorf("notes %q", notes)
+	}
+}
+
+// The shipped example is every key localcode reads, so it has none that
+// nothing reads.
+func TestExampleConfigHasNoUnknownKeys(t *testing.T) {
+	_, notes, err := Load(filepath.Join("..", "..", "config.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range notes {
+		if strings.Contains(n, "is not a key localcode reads") {
+			t.Error(n)
+		}
+	}
+}
+
+// An error is printed, shown in the window and pasted into issues, so it
+// never carries what a value says: a config line can hold a key.
+func TestErrorsDoNotQuoteValues(t *testing.T) {
+	const secret = "sk-SECRETVALUE123"
+	for _, body := range []string{
+		`{"providers": {"a": {"api_key": ` + secret + `}}}`,
+		`{"providers": {"a": {"api_key": "` + secret + `" "type": "x"}}}`,
+		`{"providers": {"a": {"api_key": "` + secret + "\n" + `"}}}`,
+		`{"providers": {"a": {"api_key": "` + secret,
+		`{"providers": {"a": {"api_key": ["` + secret + `"]}}}`,
+		`{"providers": {"a": {"api_key": {"` + secret + `": 1}}}}`,
+		`{"providers": {"a": {"max_concurrent_tasks": "` + secret + `"}}}`,
+	} {
+		got := loadErr(t, body)
+		if strings.Contains(got, "SECRETVALUE") {
+			t.Errorf("the value is in the error: %s", got)
+		}
+	}
+}
+
+// The writer behind every settings toggle reads the file too, and says
+// where it cannot.
+func TestWriterSaysWhereItCannotRead(t *testing.T) {
+	p := writeDiagConfig(t, "{\n  \"shell\": \"a\"\n  \"mouse\": true\n}\n")
+	err := updateRawConfig(p, func(map[string]json.RawMessage) error { return nil })
+	if err == nil || !strings.HasPrefix(err.Error(), "parse config "+p+":2:15: a ',' is missing") {
+		t.Errorf("got %v", err)
+	}
+	_, err = DefaultWorkspaceIn(p)
+	if err == nil || !strings.HasPrefix(err.Error(), "parse config "+p+":2:15:") {
+		t.Errorf("DefaultWorkspaceIn: %v", err)
+	}
+	p = writeDiagConfig(t, "{\n  \"default_workspace\": 5\n}\n")
+	_, err = DefaultWorkspaceIn(p)
+	if err == nil || err.Error() != "config "+p+":2:24: default_workspace is a path in a string" {
+		t.Errorf("DefaultWorkspaceIn: %v", err)
+	}
+}
+
+func TestEditDistanceCountsASwapAsOne(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		d    int
+	}{{"defualt", "default", 1}, {"", "abc", 3}, {"shel", "shell", 1}, {"kitten", "sitting", 3}, {"ab", "ba", 1}} {
+		if got := editDistance(c.a, c.b); got != c.d {
+			t.Errorf("editDistance(%q, %q) = %d, want %d", c.a, c.b, got, c.d)
+		}
+	}
+	fs := fieldsOf(reflect.TypeFor[Config]())
+	for key, want := range map[string]string{"defualt_profile": "default_profile", "shel": "shell", "zz": "", "rd": "", "aut_update": "", "mous": "mouse"} {
+		if got := fs.closest(key); got != want {
+			t.Errorf("closest(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

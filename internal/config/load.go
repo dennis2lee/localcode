@@ -66,6 +66,7 @@ func loadMergedDetail(sources []source, home string) (*Config, []string, []strin
 	var notes []string
 	var setAside []string
 	var listed []string
+	var docs []*docIndex
 
 	for _, src := range sources {
 		// Every source here is localcode's own, so a file that cannot be
@@ -73,7 +74,7 @@ func loadMergedDetail(sources []source, home string) (*Config, []string, []strin
 		// the person wrote it for localcode, and finding out at startup
 		// beats finding out from behaviour. The files it lists are
 		// another matter, and loadOne says what happens to those.
-		one, oneNotes, aside, read, err := loadOne(src.path, home)
+		one, oneNotes, aside, read, oneDocs, err := loadOne(src.path, home)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -83,6 +84,7 @@ func loadMergedDetail(sources []source, home string) (*Config, []string, []strin
 		notes = append(notes, oneNotes...)
 		setAside = append(setAside, aside...)
 		listed = append(listed, read...)
+		docs = append(docs, oneDocs...)
 		if cfg == nil {
 			cfg = one
 			continue
@@ -104,6 +106,9 @@ func loadMergedDetail(sources []source, home string) (*Config, []string, []strin
 			strings.Join(names, ", "), names[0], FirstRunURL)
 	}
 	if err := cfg.Validate(); err != nil {
+		if located := locateIssues(err, docs, ""); located != nil {
+			return nil, nil, nil, located
+		}
 		return nil, nil, nil, fmt.Errorf("invalid merged config: %w%s", err, listedFiles(listed))
 	}
 
@@ -129,13 +134,16 @@ func loadMergedDetail(sources []source, home string) (*Config, []string, []strin
 // the list is the person's, but the files on it were written for another
 // program, and another program's file is not a reason this one cannot
 // start. The second return is the notes from all of them, and the fourth is
-// the listed files that were read, in the order they were laid.
-func loadOne(path, home string) (*Config, []string, []string, []string, error) {
-	one, oneNotes, err := loadOptional(path)
+// the listed files that were read, in the order they were laid. The fifth
+// is where each value of every file read is, in the same order, lowest
+// first, so a problem found once they are merged can be found in them.
+func loadOne(path, home string) (*Config, []string, []string, []string, []*docIndex, error) {
+	one, oneNotes, idx, err := loadOptional(path, true)
 	if err != nil || one == nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
-	layers, notes, setAside, read := loadIncluded(one, path, home)
+	layers, notes, setAside, read, docs := loadIncluded(one, path, home)
+	docs = append(docs, idx)
 
 	var out *Config
 	for _, c := range layers {
@@ -153,7 +161,7 @@ func loadOne(path, home string) (*Config, []string, []string, []string, error) {
 	// Consumed. A merged Config says what the files said, and the list of
 	// files it was read from is not something the files said to be run.
 	out.Include = nil
-	return out, append(notes, oneNotes...), setAside, read, nil
+	return out, append(notes, oneNotes...), setAside, read, docs, nil
 }
 
 // listedFiles is the sentence a validation failure ends with when files
@@ -175,9 +183,10 @@ func listedFiles(read []string) string {
 // dropped. The list is one flat place to read what was read, and a file
 // that could name more files would make that a tree, with a cycle to
 // guard against and a person left to guess which file brought in which.
-func loadIncluded(owner *Config, ownerPath, home string) ([]*Config, []string, []string, []string) {
+func loadIncluded(owner *Config, ownerPath, home string) ([]*Config, []string, []string, []string, []*docIndex) {
 	var layers []*Config
 	var notes, setAside, read []string
+	var docs []*docIndex
 	seen := map[string]bool{filepath.Clean(ownerPath): true}
 	for _, entry := range owner.Include {
 		path, ok, err := resolveInclude(entry, filepath.Dir(ownerPath), home)
@@ -192,7 +201,9 @@ func loadIncluded(owner *Config, ownerPath, home string) ([]*Config, []string, [
 		}
 		seen[path] = true
 
-		c, cNotes, err := loadOptional(path)
+		// Not localcode's own file, so a key localcode does not read in it
+		// is that program's, and not a mistake worth a line.
+		c, cNotes, idx, err := loadOptional(path, false)
 		switch {
 		case err != nil:
 			setAside = append(setAside, err.Error())
@@ -206,9 +217,10 @@ func loadIncluded(owner *Config, ownerPath, home string) ([]*Config, []string, [
 			notes = append(notes, cNotes...)
 			layers = append(layers, c)
 			read = append(read, path)
+			docs = append(docs, idx)
 		}
 	}
-	return layers, notes, setAside, read
+	return layers, notes, setAside, read, docs
 }
 
 // resolveInclude turns one "include" entry into the path to read.
@@ -257,7 +269,7 @@ func Load(path string) (*Config, []string, error) {
 	// be read, and resolveInclude says so for that entry. Failing here
 	// would refuse a file that needs none.
 	home, _ := os.UserHomeDir()
-	cfg, notes, setAside, read, err := loadOne(path, home)
+	cfg, notes, setAside, read, docs, err := loadOne(path, home)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -265,6 +277,9 @@ func Load(path string) (*Config, []string, error) {
 		return nil, nil, fmt.Errorf("config file not found: %s", path)
 	}
 	if err := cfg.Validate(); err != nil {
+		if located := locateIssues(err, docs, path); located != nil {
+			return nil, nil, located
+		}
 		return nil, nil, fmt.Errorf("invalid config %s: %w%s", path, err, listedFiles(read))
 	}
 	for _, s := range setAside {
@@ -277,7 +292,7 @@ func Load(path string) (*Config, []string, error) {
 // mcp`). Unlike Load, a missing file is not an error — it returns an
 // empty, unvalidated Config ready to be filled in and saved.
 func LoadFile(path string) (*Config, error) {
-	cfg, _, err := loadOptional(path)
+	cfg, _, _, err := loadOptional(path, false)
 	if err != nil {
 		return nil, err
 	}
@@ -287,25 +302,36 @@ func LoadFile(path string) (*Config, error) {
 	return cfg, nil
 }
 
-func loadOptional(path string) (*Config, []string, error) {
+// loadOptional reads one file. own is whether it is one of localcode's own
+// files rather than one listed under "include": only in its own files is a
+// key localcode does not read worth a line. The third return is where each
+// of the file's values is, for a problem found after it is merged.
+func loadOptional(path string, own bool) (*Config, []string, *docIndex, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, nil, nil
+			return nil, nil, nil, nil
 		}
-		return nil, nil, fmt.Errorf("read config %s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("read config %s: %w", path, err)
 	}
 	// Comments out first, so everything after this is ordinary JSON and
 	// nothing downstream has to know the file could carry them. Blanked
-	// rather than deleted, so a parse error's offset still points at the
-	// line it came from. See jsonc.go.
-	data = stripComments(data)
+	// rather than deleted, so an offset into it is an offset into the
+	// file. See jsonc.go.
+	clean := stripComments(data)
+	// Then whether it is JSON at all, before anything decodes it: the
+	// {env:} pass below decodes one value and writes it back, which
+	// dropped whatever followed it without a word.
+	idx, perr := checkJSON(path, data, clean)
+	if perr != nil {
+		return nil, nil, nil, perr
+	}
 	// {env:NAME} next, so every field of every version of this struct
 	// gets it without anything here having to know which fields are
 	// secrets. See env.go.
-	expanded, err := expandEnv(data, osLookup)
+	expanded, err := expandEnv(clean, osLookup)
 	if err != nil {
-		return nil, nil, fmt.Errorf("config %s: %w", path, err)
+		return nil, nil, nil, idx.locate("config", err)
 	}
 	// opencode's spellings after that, on values that are already what
 	// they will be: this reads a model string, an npm name and a base
@@ -313,11 +339,11 @@ func loadOptional(path string) (*Config, []string, error) {
 	// would read as literal text.
 	norm, err := NormalizeOpencode(expanded)
 	if err != nil {
-		return nil, nil, fmt.Errorf("config %s: %w", path, err)
+		return nil, nil, nil, idx.locate("config", err)
 	}
 	var cfg Config
 	if err := json.Unmarshal(norm.JSON, &cfg); err != nil {
-		return nil, nil, fmt.Errorf("parse config %s: %w", path, err)
+		return nil, nil, nil, idx.typeError(norm.JSON, err)
 	}
 	// And the one thing the substitution above could not do, because the
 	// file did not ask for it in localcode's spelling: opencode names the
@@ -334,7 +360,11 @@ func loadOptional(path string) (*Config, []string, error) {
 			cfg.Providers[provider] = pc
 		}
 	}
-	return &cfg, norm.Ignored, nil
+	notes := norm.Ignored
+	if own {
+		notes = append(notes, idx.unknownKeyNotes(norm.JSON)...)
+	}
+	return &cfg, notes, idx, nil
 }
 
 // mergeMap copies every entry of src into *dst, creating *dst if it was nil.

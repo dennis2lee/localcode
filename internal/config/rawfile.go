@@ -30,7 +30,12 @@ func updateRawConfig(path string, mutate func(raw map[string]json.RawMessage) er
 		// Comments are blanked to spaces of the same length, so the
 		// offsets below still point into the original bytes. See
 		// jsonc.go.
-		if err := json.Unmarshal(stripComments(append([]byte(nil), data...)), &raw); err != nil {
+		clean := stripComments(data)
+		if err := json.Unmarshal(clean, &raw); err != nil {
+			// Where and why, as the loader says it.
+			if _, perr := checkJSON(path, data, clean); perr != nil {
+				return perr
+			}
 			return fmt.Errorf("parse config %s: %w", path, err)
 		}
 	case !os.IsNotExist(err):

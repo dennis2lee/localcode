@@ -96,7 +96,7 @@ func expandValue(v any, path string, lookup func(string) (string, bool)) (any, e
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			nv, err := expandValue(t[k], join(path, k), lookup)
+			nv, err := expandValue(t[k], joinPath(path, k), lookup)
 			if err != nil {
 				return nil, err
 			}
@@ -105,7 +105,7 @@ func expandValue(v any, path string, lookup func(string) (string, bool)) (any, e
 		return t, nil
 	case []any:
 		for i, item := range t {
-			nv, err := expandValue(item, fmt.Sprintf("%s[%d]", path, i), lookup)
+			nv, err := expandValue(item, indexPath(path, i), lookup)
 			if err != nil {
 				return nil, err
 			}
@@ -117,17 +117,10 @@ func expandValue(v any, path string, lookup func(string) (string, bool)) (any, e
 	}
 }
 
-func join(path, key string) string {
-	if path == "" {
-		return key
-	}
-	return path + "." + key
-}
-
 func expandString(s, path string, lookup func(string) (string, bool)) (string, error) {
 	if ref := fileRef.FindString(s); ref != "" {
-		return "", fmt.Errorf("%s uses %s, which localcode does not expand — it would be sent as that literal text. "+
-			"Read the file into an environment variable and use {env:NAME}, or write the value in", fieldName(path), ref)
+		return "", &pathIssue{path: path, msg: fmt.Sprintf("%s uses %s, which localcode does not expand — it would be sent as that literal text. "+
+			"Read the file into an environment variable and use {env:NAME}, or write the value in", fieldName(path), ref)}
 	}
 	var bad error
 	out := envRef.ReplaceAllStringFunc(s, func(ref string) string {
@@ -143,8 +136,8 @@ func expandString(s, path string, lookup func(string) (string, bool)) (string, e
 		if bad == nil {
 			// The variable's name, never its value: this error goes to a
 			// terminal, into a log, and into an issue report.
-			bad = fmt.Errorf("%s is not set in the environment, and %s asks for it as {env:%s} "+
-				"(use {env:%s:-fallback} if it is meant to be optional)", name, fieldName(path), name, name)
+			bad = &pathIssue{path: path, msg: fmt.Sprintf("%s is not set in the environment, and %s asks for it as {env:%s} "+
+				"(use {env:%s:-fallback} if it is meant to be optional)", name, fieldName(path), name, name)}
 		}
 		return ref
 	})

@@ -27,7 +27,11 @@ func DefaultWorkspaceIn(path string) (string, error) {
 	var doc struct {
 		DefaultWorkspace *json.RawMessage `json:"default_workspace"`
 	}
-	if err := json.Unmarshal(stripComments(data), &doc); err != nil {
+	clean := stripComments(data)
+	if err := json.Unmarshal(clean, &doc); err != nil {
+		if _, perr := checkJSON(path, data, clean); perr != nil {
+			return "", perr
+		}
 		return "", fmt.Errorf("parse config %s: %w", path, err)
 	}
 	if doc.DefaultWorkspace == nil {
@@ -35,7 +39,11 @@ func DefaultWorkspaceIn(path string) (string, error) {
 	}
 	var dir string
 	if err := json.Unmarshal(*doc.DefaultWorkspace, &dir); err != nil {
-		return "", fmt.Errorf("config %s: default_workspace is a path in a string", path)
+		const msg = "default_workspace is a path in a string"
+		if idx, _ := checkJSON(path, data, clean); idx != nil {
+			return "", &configError{kind: "config", problems: []problem{idx.placeValue("default_workspace", msg)}}
+		}
+		return "", fmt.Errorf("config %s: %s", path, msg)
 	}
 	return dir, nil
 }

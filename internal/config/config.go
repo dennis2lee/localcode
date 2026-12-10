@@ -1198,34 +1198,39 @@ func opencodeProfileHint(name string) string {
 
 // Validate checks that all cross-references (agent -> profile -> provider)
 // resolve, so the daemon fails fast at startup rather than mid-task.
+//
+// Every problem is reported, not the first: each one used to cost a
+// restart to find. Each carries the key path it is about, which the
+// loader turns into a file and a line (see ValidationError).
 func (c *Config) Validate() error {
+	var v validation
 	if c.DefaultProfile != "" {
 		if _, ok := c.Profiles[c.DefaultProfile]; !ok {
-			return fmt.Errorf("default_profile %q not found in profiles%s", c.DefaultProfile, opencodeProfileHint(c.DefaultProfile))
+			v.add("default_profile", "default_profile %q not found in profiles%s", c.DefaultProfile, opencodeProfileHint(c.DefaultProfile))
 		}
 	}
 
 	if c.DefaultAgent != "" && c.DefaultAgent != "general-purpose" {
 		if _, ok := c.Agents[c.DefaultAgent]; !ok {
-			return fmt.Errorf("default_agent %q not found in agents", c.DefaultAgent)
+			v.add("default_agent", "default_agent %q not found in agents", c.DefaultAgent)
 		}
 	}
 
 	if c.Shell != "" && strings.TrimSpace(c.Shell) == "" {
-		return fmt.Errorf("shell is blank; leave it out to use the default")
+		v.add("shell", "shell is blank; leave it out to use the default")
 	}
 
 	if c.SubagentDepth != nil && *c.SubagentDepth < 0 {
-		return fmt.Errorf("subagent_depth is %d, which is negative", *c.SubagentDepth)
+		v.add("subagent_depth", "subagent_depth is %d, which is negative", *c.SubagentDepth)
 	}
 
 	if c.MemoryRetireDays != nil && *c.MemoryRetireDays < 0 {
-		return fmt.Errorf("memory_retire_days is %d, which is negative (0 turns retirement off)", *c.MemoryRetireDays)
+		v.add("memory_retire_days", "memory_retire_days is %d, which is negative (0 turns retirement off)", *c.MemoryRetireDays)
 	}
 
-	for _, inst := range c.Instructions {
+	for i, inst := range c.Instructions {
 		if why := instructionsProblem(inst); why != "" {
-			return fmt.Errorf("instructions entry %q %s", inst, why)
+			v.add(indexPath("instructions", i), "instructions entry %q %s", inst, why)
 		}
 	}
 
@@ -1233,17 +1238,23 @@ func (c *Config) Validate() error {
 	// number here is not one anybody meant, and failing at load says so at
 	// the moment it can still be fixed rather than in the middle of a
 	// fan-out.
-	for name, p := range c.Providers {
+	for _, name := range sortedKeys(c.Providers) {
+		p := c.Providers[name]
+		at := joinPath("providers", name)
+		// An empty type is said where the provider is built, as it always
+		// was; a type that is written and wrong is said here, with its line.
+		switch p.Type {
+		case "", ProviderBedrock, ProviderOpenAICompat, ProviderAnthropic:
+		default:
+			v.add(joinPath(at, "type"), "provider %q has unknown type %q (want one of %s, %s, %s)",
+				name, p.Type, ProviderAnthropic, ProviderBedrock, ProviderOpenAICompat)
+		}
 		if p.MaxConcurrentTasks < 0 || p.MaxConcurrentTasks > maxProviderConcurrency {
-			return fmt.Errorf("provider %q: max_concurrent_tasks is %d, outside 0..%d (0 means no per-provider limit)",
+			v.add(joinPath(at, "max_concurrent_tasks"), "provider %q: max_concurrent_tasks is %d, outside 0..%d (0 means no per-provider limit)",
 				name, p.MaxConcurrentTasks, maxProviderConcurrency)
 		}
-	}
-	// In name order, so a config with two bad blocks reports the same one
-	// every time.
-	for _, name := range sortedKeys(c.Providers) {
-		if err := validateProviderHeaders(name, c.Providers[name]); err != nil {
-			return err
+		if err := validateProviderHeaders(name, p); err != nil {
+			v.addErr(joinPath(at, "headers"), err)
 		}
 	}
 
@@ -1251,34 +1262,38 @@ func (c *Config) Validate() error {
 	// works and silently matches nothing, which is the worst shape a
 	// security control can take.
 	if c.Network != nil && c.Network.Egress != nil {
-		for _, rule := range c.Network.Egress.Allow {
+		for i, rule := range c.Network.Egress.Allow {
 			r := strings.TrimSpace(rule)
+			at := indexPath("network.egress.allow", i)
 			switch {
 			case r == "":
-				return fmt.Errorf("network.egress.allow has an empty entry")
+				v.add(at, "network.egress.allow has an empty entry")
 			case strings.Contains(r, "/"), strings.Contains(r, ":"):
-				return fmt.Errorf("network.egress.allow entry %q looks like a URL; it takes host names, as in api.example.com or *.example.com", rule)
+				v.add(at, "network.egress.allow entry %q looks like a URL; it takes host names, as in api.example.com or *.example.com", rule)
 			case strings.Contains(r, "*") && !strings.HasPrefix(r, "*."):
-				return fmt.Errorf("network.egress.allow entry %q: the only wildcard is a leading \"*.\"", rule)
+				v.add(at, "network.egress.allow entry %q: the only wildcard is a leading \"*.\"", rule)
 			}
 		}
 		if c.Network.Egress.Enforced && len(c.Network.Egress.Allow) == 0 {
-			return fmt.Errorf("network.egress is enforced with an empty allow list, which would refuse every model provider; list the hosts to permit, or set enforced to false")
+			v.add("network.egress.enforced", "network.egress is enforced with an empty allow list, which would refuse every model provider; list the hosts to permit, or set enforced to false")
 		}
 	}
 
-	for name, profile := range c.Profiles {
+	for _, name := range sortedKeys(c.Profiles) {
+		profile := c.Profiles[name]
+		at := joinPath("profiles", name)
 		if _, ok := c.Providers[profile.Provider]; !ok {
 			if strings.HasPrefix(name, reservedProfilePrefix) {
 				// The profile localcode wrote for itself out of a model
 				// string, so the person is looking at "openai/gpt-5" in
 				// their file rather than at a profile they named.
-				return fmt.Errorf("model %q names provider %q, which no configuration file defines. "+
+				v.add(at, "model %q names provider %q, which no configuration file defines. "+
 					"opencode resolves that name against its own catalogue; localcode never reaches one, so it has no "+
 					"endpoint, no credential and no limits for it — write a providers.%q block giving its type, base_url and key",
 					profile.Provider+"/"+profile.Model, profile.Provider, profile.Provider)
+			} else {
+				v.add(joinPath(at, "provider"), "profile %q references unknown provider %q", name, profile.Provider)
 			}
-			return fmt.Errorf("profile %q references unknown provider %q", name, profile.Provider)
 		}
 		// The provider named twice, which is what an opencode model id
 		// looks like when it is pasted in here. opencode writes one string,
@@ -1296,7 +1311,7 @@ func (c *Config) Validate() error {
 		// would reject configs that are right.
 		if before, _, found := strings.Cut(profile.Model, "/"); found {
 			if _, isProvider := c.Providers[before]; isProvider {
-				return fmt.Errorf("profile %q: model is %q, which names the provider twice — %q is already provider %q, "+
+				v.add(joinPath(at, "model"), "profile %q: model is %q, which names the provider twice — %q is already provider %q, "+
 					"so model should be just %q (opencode writes them as one string; localcode keeps them apart)",
 					name, profile.Model, before, profile.Provider, strings.TrimPrefix(profile.Model, before+"/"))
 			}
@@ -1305,55 +1320,58 @@ func (c *Config) Validate() error {
 		// This number multiplies turns, and a typo in it — a stray zero —
 		// is a session that keeps prompting itself.
 		if profile.Effort != "" && !provider.ValidEffort(profile.Effort) {
-			return fmt.Errorf("profile %q: effort is %q, which is not one of off, low, medium, high, xhigh",
+			v.add(joinPath(at, "effort"), "profile %q: effort is %q, which is not one of off, low, medium, high, xhigh",
 				name, profile.Effort)
 		}
 		// Bounded here for the same reason: a sampling number outside its
 		// range is refused by the server in the middle of a turn, which
 		// is a worse place to read about a typo than the moment of load.
 		if profile.TopP != nil && (*profile.TopP <= 0 || *profile.TopP > 1) {
-			return fmt.Errorf("profile %q: top_p is %v, which is outside 0..1 (leave it out to say nothing)",
+			v.add(joinPath(at, "top_p"), "profile %q: top_p is %v, which is outside 0..1 (leave it out to say nothing)",
 				name, *profile.TopP)
 		}
 		if profile.TopK != nil && *profile.TopK < 0 {
-			return fmt.Errorf("profile %q: top_k is %d, which is negative (0 means no limit; leave it out to say nothing)",
+			v.add(joinPath(at, "top_k"), "profile %q: top_k is %d, which is negative (0 means no limit; leave it out to say nothing)",
 				name, *profile.TopK)
 		}
 		if profile.KeepGoing < -1 || profile.KeepGoing > maxKeepGoing {
-			return fmt.Errorf("profile %q: keep_going is %d, which is outside -1..%d (-1 means never, 0 means the model's own default)",
+			v.add(joinPath(at, "keep_going"), "profile %q: keep_going is %d, which is outside -1..%d (-1 means never, 0 means the model's own default)",
 				name, profile.KeepGoing, maxKeepGoing)
 		}
 		// Checked at load rather than at the moment of a failure. A
 		// fallback chain is read exactly when something has already gone
 		// wrong, which is the worst possible time to discover a typo in
 		// it.
-		for _, fb := range profile.Fallback {
+		for i, fb := range profile.Fallback {
 			if fb == name {
-				return fmt.Errorf("profile %q lists itself in fallback, which would retry the endpoint that just failed", name)
-			}
-			if _, ok := c.Profiles[fb]; !ok {
-				return fmt.Errorf("profile %q has fallback %q, which is not a profile%s", name, fb, opencodeProfileHint(fb))
+				v.add(indexPath(joinPath(at, "fallback"), i), "profile %q lists itself in fallback, which would retry the endpoint that just failed", name)
+			} else if _, ok := c.Profiles[fb]; !ok {
+				v.add(indexPath(joinPath(at, "fallback"), i), "profile %q has fallback %q, which is not a profile%s", name, fb, opencodeProfileHint(fb))
 			}
 		}
 	}
 
-	for name, agent := range c.Agents {
+	for _, name := range sortedKeys(c.Agents) {
+		agent := c.Agents[name]
+		at := joinPath("agents", name)
 		if len(agent.Tools) > 0 && len(agent.ToolSwitches) > 0 {
-			return fmt.Errorf("agent %q has both tools allowlist and tool switches; specify only one", name)
+			v.add(joinPath(at, "tools"), "agent %q has both tools allowlist and tool switches; specify only one", name)
 		}
 		if agent.Steps < 0 {
-			return fmt.Errorf("agent %q: steps is %d, which is negative", name, agent.Steps)
+			v.add(joinPath(at, "steps"), "agent %q: steps is %d, which is negative", name, agent.Steps)
 		}
-		for tool, tp := range agent.Permission {
+		for _, tool := range sortedKeys(agent.Permission) {
+			tp := agent.Permission[tool]
+			pat := joinPath(joinPath(at, "permission"), tool)
 			if !ValidPermissionKey(tool) {
-				return fmt.Errorf("agent %q permission %q: unknown tool (want one of %s)", name, tool, AcceptedPermissionKeys())
+				v.add(pat, "agent %q permission %q: unknown tool (want one of %s)", name, tool, AcceptedPermissionKeys())
 			}
 			if tp.Flat != "" && !ValidDecision(tp.Flat) {
-				return fmt.Errorf("agent %q permission %q: unknown decision %q (want one of %s)", name, tool, tp.Flat, DecisionNames())
+				v.add(pat, "agent %q permission %q: unknown decision %q (want one of %s)", name, tool, tp.Flat, DecisionNames())
 			}
 			for _, r := range tp.Rules {
 				if !ValidDecision(r.Decision) {
-					return fmt.Errorf("agent %q permission %q match %q: unknown decision %q (want one of %s)", name, tool, r.Match, r.Decision, DecisionNames())
+					v.add(pat, "agent %q permission %q match %q: unknown decision %q (want one of %s)", name, tool, r.Match, r.Decision, DecisionNames())
 				}
 			}
 		}
@@ -1370,18 +1388,18 @@ func (c *Config) Validate() error {
 		// about an empty profile name nobody had written.
 		if agent.Profile == "" {
 			if c.DefaultProfile == "" {
-				return fmt.Errorf("agent %q names no profile and there is no default_profile to fall back to", name)
+				v.add(at, "agent %q names no profile and there is no default_profile to fall back to", name)
 			}
 			continue
 		}
 		if _, ok := c.Profiles[agent.Profile]; !ok {
-			return fmt.Errorf("agent %q references unknown profile %q%s", name, agent.Profile, opencodeProfileHint(agent.Profile))
+			v.add(joinPath(at, "profile"), "agent %q references unknown profile %q%s", name, agent.Profile, opencodeProfileHint(agent.Profile))
 		}
 	}
 
-	for event := range c.Hooks {
+	for _, event := range sortedKeys(c.Hooks) {
 		if !hooks.KnownEvents[event] {
-			return fmt.Errorf("hooks: unknown event %q (want one of %s)", event, strings.Join(hooks.AllEvents, ", "))
+			v.add(joinPath("hooks", event), "hooks: unknown event %q (want one of %s)", event, strings.Join(hooks.AllEvents, ", "))
 		}
 	}
 
@@ -1413,23 +1431,25 @@ func (c *Config) Validate() error {
 	// (3) would break compatibility with real opencode.json configs, while
 	// collapsing (2) into (1) would suggest localcode enforces tools it does
 	// not have.
-	for tool, tp := range c.Permissions {
+	for _, tool := range sortedKeys(c.Permissions) {
+		tp := c.Permissions[tool]
+		at := joinPath("permission", tool)
 		if !ValidPermissionKey(tool) {
-			return fmt.Errorf("permission %q: unknown tool (want one of %s)", tool, AcceptedPermissionKeys())
+			v.add(at, "permission %q: unknown tool (want one of %s)", tool, AcceptedPermissionKeys())
 		}
 		if tp.Flat != "" && !ValidDecision(tp.Flat) {
-			return fmt.Errorf("permission %q: unknown decision %q (want one of %s)", tool, tp.Flat, DecisionNames())
+			v.add(at, "permission %q: unknown decision %q (want one of %s)", tool, tp.Flat, DecisionNames())
 		}
 		for _, r := range tp.Rules {
 			if !ValidDecision(r.Decision) {
-				return fmt.Errorf("permission %q match %q: unknown decision %q (want one of %s)", tool, r.Match, r.Decision, DecisionNames())
+				v.add(at, "permission %q match %q: unknown decision %q (want one of %s)", tool, r.Match, r.Decision, DecisionNames())
 			}
 		}
 	}
 
-	for name, server := range c.MCPServers {
-		if err := server.Validate(); err != nil {
-			return fmt.Errorf("mcp_servers %q: %w", name, err)
+	for _, name := range sortedKeys(c.MCPServers) {
+		if err := c.MCPServers[name].Validate(); err != nil {
+			v.add(joinPath("mcp_servers", name), "mcp_servers %q: %v", name, err)
 		}
 	}
 
@@ -1439,11 +1459,11 @@ func (c *Config) Validate() error {
 	// here made that one choice in the panel stop the next start.
 	if c.AutoDelegate != nil && c.AutoDelegate.Agent != "" {
 		if _, ok := c.Agents[c.AutoDelegate.Agent]; !ok {
-			return fmt.Errorf("auto_delegate references unknown agent %q", c.AutoDelegate.Agent)
+			v.add("auto_delegate.agent", "auto_delegate references unknown agent %q", c.AutoDelegate.Agent)
 		}
 	}
 
-	return nil
+	return v.err()
 }
 
 // instructionsProblem says why an instructions entry may not be used, or

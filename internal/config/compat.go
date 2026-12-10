@@ -3,7 +3,6 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"reflect"
@@ -1587,11 +1586,13 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 		sort.Slice(refusals, func(i, j int) bool {
 			return refusals[i].path < refusals[j].path
 		})
-		msgs := make([]string, len(refusals))
+		// Each with its path, so the loader can say which line it is on.
+		// The text is the messages one to a line, as it always was.
+		issues := make([]pathIssue, len(refusals))
 		for i, r := range refusals {
-			msgs[i] = r.msg
+			issues[i] = pathIssue{path: r.path, msg: r.msg}
 		}
-		return Normalized{}, errors.New(strings.Join(msgs, "\n"))
+		return Normalized{}, &validationError{issues: issues}
 	}
 
 	sort.Strings(ignored)
