@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.202.1
+
+The browser keeps working for the model when the desktop window switches to another conversation.
 
 **Fixed**
 
