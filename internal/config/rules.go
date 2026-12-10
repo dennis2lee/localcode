@@ -210,19 +210,28 @@ func (t ToolPermission) resolveFor(subject, literal string) (Decision, bool) {
 	return last, matched
 }
 
-// resolveFolded is resolveFor with a glob matched in any case, for a
-// tool whose subject is read without regard to case: PowerShell finds
-// New-Item as new-item, and a rule "New-Item *" has to see both. A
-// literal rule still compares as written.
-func (t ToolPermission) resolveFolded(subject, literal string) (Decision, bool) {
+// foldsCase reports a tool whose rules match in any case (resolveCase):
+// powershell, which finds New-Item as new-item, and apps_input, whose
+// program name is in lower case while a rule names it as the system
+// shows it ("TextEdit *", "WINWORD.EXE *").
+func foldsCase(toolName string) bool {
+	return toolName == PowerShellToolName || toolName == AppsInputToolName
+}
+
+// resolveCase is resolveFor, or, when folded, resolveFor with a glob
+// matched in any case. A literal rule still compares as written.
+func (t ToolPermission) resolveCase(subject, literal string, folded bool) (Decision, bool) {
+	if !folded {
+		return t.resolveFor(subject, literal)
+	}
 	if t.Flat != "" {
 		return t.Flat, true
 	}
 	var last Decision
 	matched := false
-	folded := strings.ToLower(subject)
+	lower := strings.ToLower(subject)
 	for _, r := range t.Rules {
-		if (r.Literal && r.Match == literal) || (!r.Literal && globMatch(strings.ToLower(r.Match), folded)) {
+		if (r.Literal && r.Match == literal) || (!r.Literal && globMatch(strings.ToLower(r.Match), lower)) {
 			last = r.Decision
 			matched = true
 		}
@@ -591,7 +600,8 @@ const (
 // The apps tool's rule names. AppsInputToolName's subject is the
 // window's image name in lower case, the action, and for type, set_value
 // and key the text or keys: "notepad.exe connect", "msedge.exe click",
-// "notepad.exe type hello". A deny rule refuses the connect and every
+// "notepad.exe type hello". Its rules match in any case (foldsCase), so
+// "TextEdit *" and "WINWORD.EXE *" cover them. A deny rule refuses the connect and every
 // action, reads included; an allow rule skips the question; an ask rule
 // asks every time. With no rule, the first action in a window asks, and
 // an answer for the session covers that connection (subject "<image>
@@ -726,7 +736,7 @@ func (c *Config) DeniedAnywhere(toolName, subject string) bool {
 		if !ok {
 			continue
 		}
-		if d, matched := tp.resolveFor(subject, subject); matched && d == DecisionDeny {
+		if d, matched := tp.resolveCase(subject, subject, foldsCase(toolName)); matched && d == DecisionDeny {
 			denied = true
 			break
 		}
@@ -750,11 +760,7 @@ func resolveRules(perms map[string]ToolPermission, toolName, subject, literal st
 	// somebody who wrote "write_file" meant write_file, whatever an
 	// opencode key covering it also says.
 	if tp, ok := perms[toolName]; ok {
-		match := tp.resolveFor
-		if toolName == PowerShellToolName {
-			match = tp.resolveFolded
-		}
-		if d, matched := match(subject, literal); matched {
+		if d, matched := tp.resolveCase(subject, literal, foldsCase(toolName)); matched {
 			return d, true
 		}
 	}

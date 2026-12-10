@@ -24,8 +24,9 @@ const (
 	MaxPerConversation = 4
 	MaxConnected       = 16
 	// PresenceWindow is how recent the person's own key or click has to
-	// be for a connect or a release of a hold: the request came from
-	// somebody at this computer, not from a script the model runs.
+	// be for a connect or a release of a hold: somebody is at this
+	// computer. A program running here while they type passes too, a
+	// command the model runs included (USAGE states the limit).
 	PresenceWindow = 3 * time.Second
 	// ActionSettle is how long after an app action the daemon still
 	// refuses an answer to a question, a rule or setting change, a
@@ -367,22 +368,26 @@ func (m *Manager) Connect(ctx context.Context, session, token string, check func
 			return Conn{}, err
 		}
 	}
-	c, err := m.add(session, w, t)
+	c, kept, err := m.add(session, w, t)
 	if err != nil {
 		t.Close()
 		return Conn{}, err
 	}
-	if c.target != t {
+	if !kept {
 		// The window was already this conversation's: the target
-		// attached here is not the one kept.
+		// attached here is not the one kept. Told by add under the lock:
+		// read here, c.target races a release that has already closed
+		// the kept one.
 		t.Close()
 	}
 	return m.snapshot(c), nil
 }
 
 // add keeps a connection, or answers why not, in one step under the lock,
-// so two connects at once cannot both pass a limit.
-func (m *Manager) add(session string, w Window, t Target) (*conn, error) {
+// so two connects at once cannot both pass a limit. kept reports that t
+// is the connection's target: false when the window was already this
+// conversation's.
+func (m *Manager) add(session string, w Window, t Target) (c *conn, kept bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	live, mine := 0, 0
@@ -392,9 +397,9 @@ func (m *Manager) add(session string, w Window, t Target) (*conn, error) {
 		}
 		if c.info.Handle == w.Handle && c.info.PID == w.PID {
 			if c.info.Session == session {
-				return c, nil
+				return c, false, nil
 			}
-			return nil, &TakenError{Session: c.info.Session, ID: c.info.ID}
+			return nil, false, &TakenError{Session: c.info.Session, ID: c.info.ID}
 		}
 		live++
 		if c.info.Session == session {
@@ -402,13 +407,13 @@ func (m *Manager) add(session string, w Window, t Target) (*conn, error) {
 		}
 	}
 	if mine >= MaxPerConversation {
-		return nil, fmt.Errorf("%w: a conversation has at most %d apps connected; disconnect one first", ErrLimit, MaxPerConversation)
+		return nil, false, fmt.Errorf("%w: a conversation has at most %d apps connected; disconnect one first", ErrLimit, MaxPerConversation)
 	}
 	if live >= MaxConnected {
-		return nil, fmt.Errorf("%w: at most %d apps are connected in all; disconnect one first", ErrLimit, MaxConnected)
+		return nil, false, fmt.Errorf("%w: at most %d apps are connected in all; disconnect one first", ErrLimit, MaxConnected)
 	}
 	m.next[session]++
-	c := &conn{
+	c = &conn{
 		info: Conn{
 			ID:          fmt.Sprintf("a%d", m.next[session]),
 			Session:     session,
@@ -427,7 +432,7 @@ func (m *Manager) add(session string, w Window, t Target) (*conn, error) {
 		target: t,
 	}
 	m.conns = append(m.conns, c)
-	return c, nil
+	return c, true, nil
 }
 
 func (m *Manager) findLocked(session, id string) *conn {
@@ -541,8 +546,8 @@ func (m *Manager) Pick(session, id string) (Conn, error) {
 
 // Hold holds an app, or releases it. While held the model neither acts in
 // it nor reads it, and holding stops an action under way. Releasing needs
-// the person at this computer (Present), so the model cannot release it
-// through a script.
+// the person at this computer (Present): a script cannot release it while
+// nobody is there.
 func (m *Manager) Hold(session, id string, held bool) (Conn, error) {
 	if !held {
 		if err := m.Present(); err != nil {

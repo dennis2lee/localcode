@@ -123,6 +123,9 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * **Ctrl+J** in the TUI adds lines past ten, and a paste with CRLF line ends keeps one line break per line
 * **Ctrl+R** in the TUI shows a prompt of several lines as one row. The list was taller than the terminal
 * `/tasks`, `/help`, `/version`, `/commands` and `/exit` run in the TUI during a turn. They were refused, `/tasks` included, which the busy line points at
+* An `apps_input` rule matches in any case, so a deny written `TextEdit *` or `WINWORD.EXE *` refuses connecting, reading and acting in that program. It matched nothing: the program name in the subject is lower case
+* `list` in the `apps` tool gives no title for a window whose program a deny rule covers
+* A connect of a window already in the conversation, beside a disconnect, closes its target once
 
 ## v0.201.0
 

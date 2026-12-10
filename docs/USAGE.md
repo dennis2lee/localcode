@@ -1193,7 +1193,7 @@ A pattern is a glob: `*` matches any run of characters, `/` included, and `?` ex
 | `powershell` | A command `run` sends. Matched in any case. Never split as bash: an allow that would need the split is asked. |
 | `rdp_connect` | `user@host:port`, or `host:port` with no user named |
 | `rdp_input` | The connection's `host:port`. Clicks, keys and text are asked about by where they go; screenshots are not asked. |
-| `apps_input` | `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`. A deny also refuses connecting and reading that program's windows. |
+| `apps_input` | `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello`. Matched in any case, so `TextEdit *` and `WINWORD.EXE *` cover those programs. A deny also refuses connecting and reading that program's windows, and `list` gives no title for them. |
 | Every other tool, and MCP tools | No subject. Use a flat decision, or a `*` pattern. |
 
 <details>
@@ -5965,7 +5965,7 @@ Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit,
 |---|---|
 | Where it works | Windows and macOS, with localcode listening on this computer only (the default `127.0.0.1`) and the computer unlocked. On Windows, localcode does not run as administrator. On macOS, localcode does not run as root, runs in the session on the screen, and macOS allows it under Accessibility (see [Apps on macOS](#apps-on-macos)). Otherwise the **Apps** section and the settings row say why it is unavailable. |
 | Who turns it on | You, from this computer, while localcode serves this computer alone. Turning it on from another device, or on a daemon that serves other devices, is refused. |
-| Who connects | Only you, from this computer. Connecting needs a key press or click of yours in the last 3 seconds. The model cannot connect a window. |
+| Who connects | Only you, from this computer. Connecting needs a key press or click of yours in the last 3 seconds. The `apps` tool cannot connect a window. Limit: a program running on this computer can connect one, and release a hold, while you type or click in any app. A command the model runs through `bash` is such a program; `bash` asks first unless a rule allows it. |
 | Windows that cannot be connected, on Windows | localcode's own windows; terminals and shells (Windows Terminal, console windows, cmd, PowerShell and its ISE, WSL, Git Bash, Alacritty, WezTerm, Hyper, Tabby, Termius, MobaXterm, PuTTY); the taskbar and the desktop; Task Manager, Registry Editor, Settings, Control Panel, System Configuration, management consoles, Process Explorer; 1Password, Bitwarden, KeePassXC and KeePass; Remote Desktop, AnyDesk, TeamViewer and VNC Viewer; VMware Workstation and Player, VirtualBox and Hyper-V's virtual machine windows; the consent and sign-in screens; a program running at a higher level than localcode; a window whose program cannot be identified. The picker shows each with the reason. |
 | Windows that cannot be connected, on macOS | localcode's own windows; terminals (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm and others, also run without their app); Script Editor, Automator, Shortcuts; System Settings, Activity Monitor, Disk Utility, Directory Utility; Keychain Access, Passwords, 1Password, Bitwarden, KeePassXC; Screen Sharing, AnyDesk, VNC Viewer and other remote desktops; Parallels, VMware Fusion, UTM and VirtualBox; the Dock, the menu bar, Control Center, Notification Center, Spotlight, the sign-in screen and password prompts; an app running as another user or as root; a window whose program or app cannot be identified. A hidden app's windows are listed with the reason and can be connected once shown. A window on another Space can be missing from the list: bring it to this Space to connect it. |
 | Warnings in the picker | A browser (on macOS its installed web apps too): the model reaches every tab of that window, signed in as you, including tabs opened later. File Explorer and Finder: they reach every folder and can open programs, so every action there asks. |
@@ -5983,7 +5983,7 @@ Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit,
 | `click`, `drag`, `scroll`, `type`, `key` | Pointer and keyboard input |
 | `wait` | Up to 10 seconds for the window to change |
 
-**What asks first** (rule key `apps_input`, subject `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello` on Windows, `TextEdit click` or `Google Chrome type hello` on macOS):
+**What asks first** (rule key `apps_input`, subject `<program> <action> [text]`, such as `notepad.exe click` or `msedge.exe type hello` on Windows, `TextEdit click` or `Google Chrome type hello` on macOS, matched in any case):
 
 | Action | With no rule |
 |---|---|
@@ -6008,6 +6008,8 @@ Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit,
 }
 ```
 
+A rule is a pattern over the whole subject, and `*` spans spaces. `* click` allows clicks in every program, and also typing a text that ends in ` click`. Name the program in an allow rule (`textedit click`), or put `{ "match": "* type *", "decision": "ask" }` and `{ "match": "* set_value *", "decision": "ask" }` after it: the last rule that matches decides.
+
 **You come first:**
 
 | Rule | Detail |
@@ -6023,6 +6025,7 @@ Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit,
 * Refused keys on Windows: any Windows-key combination, **Alt+Tab**, **Alt+Esc**, **Ctrl+Esc**, **Ctrl+Shift+Esc**, any **Ctrl+Alt** combination, and **Ctrl+V**, **Shift+Insert** and **Ctrl+Shift+V**, which paste your clipboard (the model types the text instead). In a browser also the developer tools keys: **F12**, **Ctrl+Shift+I**, **Ctrl+Shift+J**, **Ctrl+Shift+C**, **Ctrl+Shift+K**.
 * Refused keys on macOS: **Cmd+Tab**, **Cmd+`**, **Cmd+Space**, **Ctrl+Space**, **Cmd+Option+Esc** (Force Quit), **Ctrl+Cmd+Q** (lock), **Cmd+Shift+Q** (log out), **Cmd+Option+H**, **Cmd+Option+D**, **Cmd+F5** (VoiceOver), **Ctrl** with an arrow key (Mission Control and Spaces), **Ctrl+F1**, **Ctrl+F2**, **Ctrl+F3**, **Ctrl+F4**, **Ctrl+F6**, **Ctrl+F7**, **Ctrl+F8** (the keyboard focus keys), **Cmd+Shift+3** to **6** (pictures of the screen), and **Cmd+V**, which pastes your clipboard. In a browser also **F12**, **Cmd+Option+I**, **J**, **C**, **K**, **E**, and **Cmd+Shift+C**, **I**, **J**. Combinations name Command as `cmd` and Option as `option`, such as `cmd+s`.
 * On macOS, input also waits while secure keyboard entry is on (a password field has the keyboard, or an app such as Terminal turned it on).
+* A browser localcode recognizes is checked as below: Edge, Chrome, Firefox, Brave, Vivaldi and Opera on Windows; Safari, Chrome, Chromium, Edge, Firefox, Brave, Vivaldi, Opera and Arc on macOS, with their beta and nightly builds and installed web apps. Another browser is an ordinary app: its pages are not checked.
 * In a browser, the address of every page the window shows (the active tab, and a split view, a side panel or developer tools beside it) is checked before and after every read and action. The model is refused when any of them is on this computer (localcode's own pages included), is not a web address (`file:`, `javascript:`, the browser's own pages), or matches a `browser` deny rule, and when the window has more parts than localcode looks through for its pages (an element with more than 500 children, parts nested more than 16 deep, more than 1500 parts outside the pages). A frame inside a page is not checked on its own.
 * While an app action runs and for 2 seconds after it, localcode refuses every change made through it except the ones that stop or restrict the model: turning apps off, holding or disconnecting an app, stopping a turn or a task, removing tasks, and an ordinary message. A permission answer, a rule or setting change, connecting, releasing a hold, deleting a conversation, a slash command and a `!` line are refused. Answer again a moment later. This keeps the model from approving its own questions through a window it can see.
 * What the model reads from a window comes back between markers it cannot predict, marked as data and not instructions.

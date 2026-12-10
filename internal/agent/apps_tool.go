@@ -1092,6 +1092,12 @@ func (t AppsTool) list(ctx context.Context, sessionID string) tools.Result {
 			fmt.Fprintf(&b, "%s: %s, %s by the user\n", c.ID, c.Exe, c.State)
 			continue
 		}
+		if refusal := t.denied(appctl.InputSubject(c.Exe, "read", "")); refusal != "" {
+			// A title is read from the window, and a deny rule refuses
+			// reading it (one added after the connect included).
+			fmt.Fprintf(&b, "%s: %s, %s, refused: %s\n", c.ID, c.Exe, c.State, refusal)
+			continue
+		}
 		title := fmt.Sprintf("%q", c.Title)
 		if c.Browser {
 			title = t.browserTitle(ctx, sessionID, c)
