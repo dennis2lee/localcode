@@ -27,34 +27,25 @@ type opencodeModelFacts struct {
 // Matching only the key meant a whitelist rejected the very model it
 // listed, and a blacklist let through the one it forbade: the wrong
 // answer in both directions, and the blacklist's was the open one.
-func listedModels(list []string, facts map[string]opencodeModelFacts) map[string]bool {
-	out := make(map[string]bool, len(list)*2)
+//
+// Each name maps to how a message refers to it: the entry the person
+// typed, and the id it resolves to when those differ. The profile carries
+// the served id, so a refusal that quoted only the id sent somebody
+// looking through their own list for a string that is not in it. Of two
+// entries that match one name, the first is named.
+func listedModels(list []string, facts map[string]opencodeModelFacts) map[string]string {
+	out := make(map[string]string, len(list)*2)
 	for _, item := range list {
-		out[item] = true
+		if _, ok := out[item]; !ok {
+			out[item] = fmt.Sprintf("%q", item)
+		}
 		if f, ok := facts[item]; ok && f.wireID != "" {
-			out[f.wireID] = true
+			if _, ok := out[f.wireID]; !ok {
+				out[f.wireID] = fmt.Sprintf("%q (served as %q)", item, f.wireID)
+			}
 		}
 	}
 	return out
-}
-
-// namedAs is how a message should refer to a model the file listed: the
-// entry the person typed, and the id it resolves to when those differ.
-//
-// A models block may rename what it serves, and the profile carries the
-// served id — so a refusal about a blacklist entry that quoted only the
-// id sent somebody looking through their own list for a string that is
-// not in it.
-func namedAs(list []string, facts map[string]opencodeModelFacts, model string) string {
-	for _, item := range list {
-		if item == model {
-			return fmt.Sprintf("%q", item)
-		}
-		if f, ok := facts[item]; ok && f.wireID == model {
-			return fmt.Sprintf("%q (served as %q)", item, model)
-		}
-	}
-	return fmt.Sprintf("%q", model)
 }
 
 // mergeServerBlocks joins two objects of MCP servers, reporting the first
@@ -1574,12 +1565,12 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			blSet := listedModels(blList, providerModelFacts[pName])
 			for _, np := range profilesOf[pName] {
 				profName, p := np.name, np.Profile
-				if blSet[p.Model] {
+				if named, listed := blSet[p.Model]; listed {
 					refusals = append(refusals, refusal{
 						path: joinPath(providerSpelling, pName) + ".blacklist",
 						msg: fmt.Sprintf(`provider %q.blacklist hides %s, and profile %q is that model on that provider. `+
 							`localcode's /model lists profiles and cannot hide one — remove the profile, or the blacklist entry.`,
-							pName, namedAs(blList, providerModelFacts[pName], p.Model), profName),
+							pName, named, profName),
 					})
 				}
 			}
@@ -1589,7 +1580,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			wlSet := listedModels(wlList, providerModelFacts[pName])
 			for _, np := range profilesOf[pName] {
 				profName, p := np.name, np.Profile
-				if !wlSet[p.Model] {
+				if _, listed := wlSet[p.Model]; !listed {
 					refusals = append(refusals, refusal{
 						path: joinPath(providerSpelling, pName) + ".whitelist",
 						msg: fmt.Sprintf(`provider %q.whitelist keeps only the models it lists, and profile %q is %q on that provider, which it does not list. `+

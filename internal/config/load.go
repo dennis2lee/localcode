@@ -333,6 +333,7 @@ func loadOptional(path string, own bool) (*Config, []string, *docIndex, error) {
 	if err != nil {
 		return nil, nil, nil, idx.locate("config", err)
 	}
+	idx.expanded = expanded
 	// opencode's spellings after that, on values that are already what
 	// they will be: this reads a model string, an npm name and a base
 	// URL to decide what they mean, and a placeholder in any of them

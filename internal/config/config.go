@@ -768,43 +768,44 @@ var connectionHeaders = map[string]bool{
 
 // validateProviderHeaders checks one provider's headers block. Every error
 // names the provider and the header, and none quotes a value: the values
-// are secrets, and an error is printed.
-func validateProviderHeaders(name string, p ProviderConfig) error {
+// are secrets, and an error is printed. header is the one the error is
+// about, or "" for the block.
+func validateProviderHeaders(name string, p ProviderConfig) (header string, err error) {
 	if len(p.Headers) == 0 {
-		return nil
+		return "", nil
 	}
 	if p.Type == ProviderBedrock {
-		return fmt.Errorf("provider %q: headers is not supported on a bedrock provider: the AWS SDK builds its requests and localcode adds nothing to them. Remove the headers block", name)
+		return "", fmt.Errorf("provider %q: headers is not supported on a bedrock provider: the AWS SDK builds its requests and localcode adds nothing to them. Remove the headers block", name)
 	}
 	seen := map[string]string{}
 	for _, h := range sortedKeys(p.Headers) {
 		lower := strings.ToLower(h)
 		switch {
 		case h == "":
-			return fmt.Errorf("provider %q: headers has an entry with an empty name", name)
+			return "", fmt.Errorf("provider %q: headers has an entry with an empty name", name)
 		case !isHTTPToken(h):
-			return fmt.Errorf("provider %q: header name %q is not a valid HTTP header name: it may hold only letters, digits and !#$%%&'*+-.^_`|~", name, h)
+			return h, fmt.Errorf("provider %q: header name %q is not a valid HTTP header name: it may hold only letters, digits and !#$%%&'*+-.^_`|~", name, h)
 		case seen[lower] != "":
-			return fmt.Errorf("provider %q: headers names %q and %q, which are the same header (names are not case-sensitive); keep one of them", name, seen[lower], h)
+			return h, fmt.Errorf("provider %q: headers names %q and %q, which are the same header (names are not case-sensitive); keep one of them", name, seen[lower], h)
 		case lower == "accept-encoding" && strings.EqualFold(strings.TrimSpace(p.Headers[h]), "identity"):
 		case connectionHeaders[lower]:
-			return fmt.Errorf("provider %q: header %q is written by the HTTP client from the request itself and cannot be set in headers; remove it", name, h)
+			return h, fmt.Errorf("provider %q: header %q is written by the HTTP client from the request itself and cannot be set in headers; remove it", name, h)
 		}
 		if why, ok := headersLocalcodeSets[p.Type][lower]; ok {
-			return fmt.Errorf("provider %q: header %q is one localcode sets: %s", name, h, why)
+			return h, fmt.Errorf("provider %q: header %q is one localcode sets: %s", name, h, why)
 		}
 		seen[lower] = h
 		// Trimmed first, as SentHeaders sends it: a newline at the end of
 		// a pasted value is taken off rather than refused.
 		v := strings.TrimSpace(p.Headers[h])
 		if strings.ContainsAny(v, "\r\n") {
-			return fmt.Errorf("provider %q: the value of header %q has a line break in it, which a header cannot carry", name, h)
+			return h, fmt.Errorf("provider %q: the value of header %q has a line break in it, which a header cannot carry", name, h)
 		}
 		if strings.IndexFunc(v, func(r rune) bool { return r != '\t' && (r < 0x20 || r == 0x7f) }) >= 0 {
-			return fmt.Errorf("provider %q: the value of header %q has a control character in it, which a header cannot carry", name, h)
+			return h, fmt.Errorf("provider %q: the value of header %q has a control character in it, which a header cannot carry", name, h)
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // isHTTPToken reports whether s is a token in RFC 9110's sense, which is
@@ -1253,8 +1254,14 @@ func (c *Config) Validate() error {
 			v.add(joinPath(at, "max_concurrent_tasks"), "provider %q: max_concurrent_tasks is %d, outside 0..%d (0 means no per-provider limit)",
 				name, p.MaxConcurrentTasks, maxProviderConcurrency)
 		}
-		if err := validateProviderHeaders(name, p); err != nil {
-			v.addErr(joinPath(at, "headers"), err)
+		if h, err := validateProviderHeaders(name, p); err != nil {
+			// At the header, which the file may write in a block other
+			// than the one the rest came from.
+			if h != "" {
+				v.addErr(joinPath(joinPath(at, "headers"), h), err)
+			} else {
+				v.addErr(joinPath(at, "headers"), err)
+			}
 		}
 	}
 

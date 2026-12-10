@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -226,6 +227,9 @@ type docIndex struct {
 	// moved is, for each value the opencode reader moved to another key,
 	// where the file writes it. See spellMade.
 	moved map[string]string
+	// expanded is clean with {env:NAME} expanded, which is what the
+	// opencode reader reads, once there is one.
+	expanded []byte
 	// cfg is what the file decoded to, before it was merged with others.
 	cfg *Config
 }
@@ -252,6 +256,10 @@ func (d *docIndex) spellings() {
 		d.spelled, d.moved = map[string]string{}, map[string]string{}
 		if v, ok := decodeDoc(d.clean); ok {
 			d.spell(v, reflect.TypeFor[Config](), "", "")
+			// The reader decides by what a placeholder holds.
+			if e, ok := decodeDoc(d.expanded); ok && d.expanded != nil {
+				v = e
+			}
 			d.spellMade(v)
 		}
 	}
@@ -308,6 +316,11 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 				own[name] = true
 			}
 		}
+		type use struct {
+			k, name string
+			ft      reflect.Type
+		}
+		var uses []use
 		for _, k := range sortedKeys(m) {
 			name, ft, known := fields.lookup(k)
 			if lc, ok := otherSpellings[k]; !known && ok && canon == "" {
@@ -317,26 +330,54 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 				}
 				name, ft, known = lc, fields[lc], true
 			}
-			if known && name == "agents" && canon == "" && otherSpellings[k] == "" && (m["agent"] != nil || m["mode"] != nil) {
-				// And it reads "agent" or "mode" over "agents": the two
-				// hold the same, or the file is refused.
+			if k == "agents" && canon == "" && (m["agent"] != nil || m["mode"] != nil) {
+				// And it reads "agent" or "mode" over "agents", in that
+				// case only: the two hold the same, or the file is refused.
 				continue
 			}
-			if !known {
-				continue
+			if known {
+				uses = append(uses, use{k, name, ft})
 			}
-			if _, read := d.spelled[joinPath(canon, name)]; read && m[k] == nil {
+		}
+		for i, u := range uses {
+			if _, read := d.spelled[joinPath(canon, u.name)]; read && m[u.k] == nil {
 				// null leaves a field as it was, so another spelling's
 				// value is the one read.
 				continue
 			}
-			d.spellAs(joinPath(canon, name), joinPath(raw, k))
-			if to, ok := aliases[t][name]; ok && !own[to] {
-				d.spellAs(joinPath(canon, to), joinPath(raw, k))
+			d.spellAs(joinPath(canon, u.name), joinPath(raw, u.k))
+			if to, ok := aliases[t][u.name]; ok && !own[to] {
+				d.spellAs(joinPath(canon, to), joinPath(raw, u.k))
 			}
-			if ft != nil {
-				d.spell(m[k], ft, joinPath(raw, k), joinPath(canon, name))
+			if u.ft == nil {
+				continue
 			}
+			// Of a map written in two spellings, encoding/json merges the
+			// entries and replaces an entry the later one also has whole:
+			// that entry is the later one's.
+			v := m[u.k]
+			if entries, ok := v.(map[string]any); ok {
+				var later []map[string]any
+				for _, w := range uses[i+1:] {
+					if o, ok := m[w.k].(map[string]any); ok && w.name == u.name {
+						later = append(later, o)
+					}
+				}
+				ft := u.ft
+				for ft.Kind() == reflect.Pointer {
+					ft = ft.Elem()
+				}
+				if len(later) > 0 && ft.Kind() == reflect.Map {
+					kept := map[string]any{}
+					for e, ev := range entries {
+						if !slices.ContainsFunc(later, func(o map[string]any) bool { _, ok := o[e]; return ok }) {
+							kept[e] = ev
+						}
+					}
+					v = kept
+				}
+			}
+			d.spell(v, u.ft, joinPath(raw, u.k), joinPath(canon, u.name))
 		}
 	case t.Kind() == reflect.Map && isObject:
 		for _, k := range sortedKeys(m) {
@@ -362,7 +403,9 @@ func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
 //     the reader also writes over the permission block's;
 //   - the profile "opencode:default" from a top-level "model", and
 //     "opencode:agent:<name>" from that agent's "model", or the agent, in
-//     the block the reader reads: "agent", or else "mode".
+//     the block the reader reads: "agent", or else "mode"; its top_p from
+//     the agent's;
+//   - that block as "agents", over an "agents" the file also writes.
 //
 // What else it moves (a type from npm, base_url from baseURL, compaction's
 // auto) it takes only when the value is good, and nothing names it.
@@ -402,13 +445,25 @@ func (d *docIndex) spellMade(v any) {
 	if root[block] == nil {
 		block = "mode"
 	}
+	if root[block] != nil {
+		d.moved["agents"] = block
+	}
 	agents, _ := root[block].(map[string]any)
 	for _, name := range sortedKeys(agents) {
-		at := joinPath(block, name)
-		if a, _ := agents[name].(map[string]any); a != nil && a["model"] != nil {
-			at = joinPath(at, "model")
+		a, _ := agents[name].(map[string]any)
+		if a["model"] == nil && a["temperature"] == nil && a["top_p"] == nil {
+			// The reader makes a profile of those three and nothing else.
+			continue
 		}
-		d.spellAs(joinPath("profiles", "opencode:agent:"+name), at)
+		prof, at := joinPath("profiles", "opencode:agent:"+name), joinPath(block, name)
+		if a["model"] != nil {
+			d.spellAs(prof, joinPath(at, "model"))
+		} else {
+			d.spellAs(prof, at)
+		}
+		if a["top_p"] != nil {
+			d.spellAs(joinPath(prof, "top_p"), joinPath(at, "top_p"))
+		}
 	}
 }
 

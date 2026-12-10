@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -692,7 +693,7 @@ func TestPlacesFollowWhereTheValueIsWritten(t *testing.T) {
 		{"Steps beside maxSteps", "{\n  \"agents\": {\n    \"a\": {\n      \"Steps\": -1,\n      \"maxSteps\": -1\n    }\n  }" + rest,
 			`invalid config config.json:4:7: agent "a": steps is -1, which is negative`},
 		{"options.headers", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"options\": {\n        \"headers\": {\n          \"Host\": \"x\"\n        }\n      }\n    }\n  }\n}",
-			`invalid config config.json:6:9: provider "a": header "Host" is written by the HTTP client`},
+			`invalid config config.json:7:11: provider "a": header "Host" is written by the HTTP client`},
 		{"options.apiKey", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"options\": {\n        \"apiKey\": []\n      }\n    }\n  }\n}",
 			`invalid config config.json:6:19: providers.a.api_key is a list`},
 		{"a permission in opencode's agent", "{\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\",\n  \"agent\": {\n    \"a\": {\n      \"permission\": {\n        \"bash\": \"nope\"\n      }\n    }\n  }\n}",
@@ -713,7 +714,7 @@ func TestPlacesFollowTheReader(t *testing.T) {
 		// opencode's options are read in localcode's spelling of the block
 		// too, and over the key written beside them.
 		{"options.headers in providers", "{\n  \"providers\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"options\": {\n        \"headers\": {\n          \"Host\": \"x\"\n        }\n      }\n    }\n  }\n}",
-			`config.json:6:9: provider "a": header "Host"`},
+			`config.json:7:11: provider "a": header "Host"`},
 		{"options.apiKey over api_key", "{\n  \"providers\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"api_key\": \"ok\",\n      \"options\": {\n        \"apiKey\": []\n      }\n    }\n  }\n}",
 			`config.json:7:19: providers.a.api_key is a list`},
 		{"options.region over region on bedrock", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"bedrock\",\n      \"region\": \"us-east-1\",\n      \"options\": {\n        \"region\": 123\n      }\n    }\n  }\n}",
@@ -727,6 +728,57 @@ func TestPlacesFollowTheReader(t *testing.T) {
 			`config.json:7:19: providers.a.region is a number`},
 		{"options.region on bedrock by id", "{\n  \"provider\": {\n    \"a\": {\n      \"id\": \"amazon-bedrock\",\n      \"region\": \"us-east-1\",\n      \"options\": {\n        \"region\": 123\n      }\n    }\n  }\n}",
 			`config.json:7:19: providers.a.region is a number`},
+		// A header's problem is at the header, in whichever block of the
+		// two it is written.
+		{"Headers beside options.headers", "{\n  \"providers\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"Headers\": {\n        \"Host\": \"bad\"\n      },\n      \"options\": {\n        \"headers\": {\n          \"X-Ok\": \"good\"\n        }\n      }\n    }\n  }\n}",
+			`config.json:6:9: provider "a": header "Host"`},
+		{"the header in options.headers beside Headers", "{\n  \"providers\": {\n    \"a\": {\n      \"type\": \"anthropic\",\n      \"Headers\": {\n        \"X-Ok\": \"good\"\n      },\n      \"options\": {\n        \"headers\": {\n          \"Host\": \"bad\"\n        }\n      }\n    }\n  }\n}",
+			`config.json:10:11: provider "a": header "Host"`},
+		// A placeholder in type, npm or id is read for what it holds.
+		{"options.region on bedrock by a placeholder", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"{env:LOCALCODE_TEST_UNSET_TYPE:-bedrock}\",\n      \"region\": \"us-east-1\",\n      \"options\": {\n        \"region\": 123\n      }\n    }\n  }\n}",
+			`config.json:7:19: providers.a.region is a number`},
+		{"options.headers on bedrock by a placeholder", "{\n  \"provider\": {\n    \"a\": {\n      \"npm\": \"{env:LOCALCODE_TEST_UNSET_NPM:-@ai-sdk/amazon-bedrock}\",\n      \"headers\": {\"X-Foo\": \"bar\"},\n      \"options\": {\n        \"headers\": {}\n      }\n    }\n  }\n}",
+			`config.json:5:7: provider "a": headers is not supported on a bedrock provider`},
+		// A decoder's sentence about a key written in two cases is at the
+		// later, which is the one read.
+		{"Auto_Update beside auto_update", "{\n  \"Auto_Update\": true,\n  \"auto_update\": false,\n  \"autoupdate\": true\n}",
+			"config.json:3:18: auto_update is false and autoupdate is true"},
+		{"Steps beside steps and maxSteps", "{\n  \"agents\": {\n    \"a\": {\n      \"Steps\": 2,\n      \"steps\": 1,\n      \"maxSteps\": 2\n    }\n  }\n}",
+			"config.json:5:16: agents.a: steps is 1 and maxSteps is 2"},
+		{"MAXSTEPS beside maxSteps, both wrong", "{\n  \"agents\": {\n    \"a\": {\n      \"MAXSTEPS\": \"a\",\n      \"maxSteps\": \"b\"\n    }\n  }\n}",
+			"config.json:5:19: agents.a: maxSteps must be an integer"},
+		// "Agents" is not "agents" to the reader, and stays beside it.
+		{"Agents beside mode", "{\n  \"Agents\": {\n    \"b\": {\"steps\": -1}\n  },\n  \"mode\": {\n    \"a\": {\"steps\": 1}\n  }" + rest,
+			`config.json:3:11: agent "b": steps is -1, which is negative`},
+		// A wrong kind in the block the reader reads, beside the same
+		// block as "agents".
+		{"a wrong kind in mode beside agents", "{\n  \"agents\": {\n    \"w\": {\"description\": 123}\n  },\n  \"mode\": {\n    \"w\": {\"description\": 123}\n  }\n}",
+			"config.json:6:26: agents.w.description is a number"},
+		{"a wrong kind in agent beside agents", "{\n  \"agent\": {\n    \"w\": {\"description\": 123}\n  },\n  \"agents\": {\n    \"w\": {\"description\": 123}\n  }\n}",
+			"config.json:3:26: agents.w.description is a number"},
+		// The profile made from an agent takes its top_p from where it is
+		// written, and is made only from its model, temperature and top_p.
+		{"top_p beside an agent's model", "{\n  \"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n  \"agent\": {\n    \"w\": {\n      \"model\": \"a/m\",\n      \"top_p\": 5\n    }\n  }\n}",
+			`config.json:6:7: profile "opencode:agent:w": top_p is 5`},
+		{"top_p alone makes a profile", "{\n  \"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\",\n  \"agent\": {\n    \"w\": {\"top_p\": 5}\n  }\n}",
+			`config.json:6:11: profile "opencode:agent:w": top_p is 5`},
+		// From the default profile, which carries its own mistake along.
+		{"temperature alone makes a profile", "{\n  \"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"a/m\"}},\n  \"default_profile\": \"p\",\n  \"agent\": {\n    \"w\": {\"temperature\": 0.5}\n  }\n}",
+			`config.json:6:5: profile "opencode:agent:w": model is "a/m"`},
+		{"an agent that names a profile and makes none", "{\n  \"Profiles\": {\n    \"opencode:agent:w\": {\"provider\": \"missing\", \"model\": \"m\"}\n  },\n  \"agent\": {\n    \"w\": {\"profile\": \"opencode:agent:w\"}\n  }\n}",
+			"config.json:3:5: " + missing},
+		// Of a map written in two spellings, an entry both have is the
+		// later one's, whole.
+		{"an entry in both spellings, a field left out of the later", "{\n  \"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n  \"Profiles\": {\n    \"p\": {\n      \"provider\": \"a\",\n      \"model\": \"m\"\n    }\n  },\n  \"profiles\": {\n    \"p\": {\n      \"model\": \"m\"\n    }\n  }\n}",
+			`config.json:10:5: profile "p" references unknown provider ""`},
+		{"an entry in both spellings, a field null in the later", "{\n  \"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n  \"Profiles\": {\n    \"p\": {\n      \"provider\": \"a\",\n      \"model\": \"m\"\n    }\n  },\n  \"profiles\": {\n    \"p\": {\n      \"provider\": null,\n      \"model\": \"m\"\n    }\n  }\n}",
+			`config.json:11:7: profile "p" references unknown provider ""`},
+		// A struct written in two spellings is merged key by key, and a
+		// null in the later leaves the earlier's value.
+		{"a struct in two spellings, null in the later", "{\n  \"Auto_Delegate\": {\n    \"agent\": \"nope\"\n  },\n  \"auto_delegate\": {\n    \"agent\": null\n  }\n}",
+			`config.json:3:5: auto_delegate references unknown agent "nope"`},
+		{"an entry in one spelling only", "{\n  \"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n  \"Profiles\": {\n    \"p\": {\n      \"model\": \"m\"\n    }\n  },\n  \"profiles\": {\n    \"q\": {\n      \"provider\": \"a\",\n      \"model\": \"m\"\n    }\n  }\n}",
+			`config.json:4:5: profile "p" references unknown provider ""`},
 		// And on bedrock options.headers is not read.
 		{"options.headers on bedrock", "{\n  \"provider\": {\n    \"a\": {\n      \"type\": \"bedrock\",\n      \"headers\": {\"X-Foo\": \"bar\"},\n      \"options\": {\n        \"headers\": {}\n      }\n    }\n  }\n}",
 			`config.json:5:7: provider "a": headers is not supported on a bedrock provider`},
@@ -810,6 +862,17 @@ func TestMCPURLMessagesDoNotQuoteTheURL(t *testing.T) {
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%s: got %v, want %s", c.url, err, c.want)
 		}
+	}
+}
+
+// Of two entries of a list that match one model, the message names the
+// first, as the person reads the list.
+func TestListedModelsNamesTheFirstEntry(t *testing.T) {
+	facts := map[string]opencodeModelFacts{"fast": {wireID: "w"}, "quick": {wireID: "w"}}
+	got := listedModels([]string{"fast", "w", "quick"}, facts)
+	want := map[string]string{"fast": `"fast"`, "w": `"fast" (served as "w")`, "quick": `"quick"`}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

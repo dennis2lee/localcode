@@ -112,7 +112,8 @@ func typeIssues(v any, t reflect.Type, path string, out *[]pathIssue) {
 			// A sentence about one of the object's own keys, such as
 			// "autoupdate is 5 (want true, false, or \"notify\")", is
 			// about that key's line: the key that, read alone, is refused
-			// in the same words.
+			// in the same words. Of two spellings of it, the later, which
+			// is the one read (see spellAs).
 			at := path
 			if m, ok := v.(map[string]any); ok {
 				for _, k := range sortedKeys(m) {
@@ -123,17 +124,18 @@ func typeIssues(v any, t reflect.Type, path string, out *[]pathIssue) {
 					alone := reflect.New(t).Interface().(json.Unmarshaler).UnmarshalJSON(one)
 					if alone != nil && alone.Error() == uerr.Error() {
 						at = joinPath(path, k)
-						break
 					}
 				}
 				// A sentence about two keys at once ("auto_update is
 				// false and autoupdate is true, which disagree") is
 				// refused for neither alone: it is at the key it names
-				// first.
-				first, _, _ := strings.Cut(msg, " ")
-				for _, k := range sortedKeys(m) {
-					if at == path && strings.EqualFold(first, k) {
-						at = joinPath(path, k)
+				// first, in the same way.
+				if at == path {
+					first, _, _ := strings.Cut(msg, " ")
+					for _, k := range sortedKeys(m) {
+						if strings.EqualFold(first, k) {
+							at = joinPath(path, k)
+						}
 					}
 				}
 			}
