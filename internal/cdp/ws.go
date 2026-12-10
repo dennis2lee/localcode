@@ -276,7 +276,14 @@ func (c *wsConn) markClosed() {
 func (c *wsConn) close() error {
 	soon := time.Now().Add(time.Second)
 	_ = c.conn.SetWriteDeadline(soon)
+	// On Windows a send already under way keeps the deadline it started
+	// with, up to writeTimeout, and holds the lock the close frame needs:
+	// Close waited behind it for up to 10 seconds. Closing the connection
+	// when the close frame's time is up ends that send. Found by the
+	// Windows CI run of the review's test.
+	cut := time.AfterFunc(time.Until(soon), func() { _ = c.conn.Close() })
 	_ = c.writeFrame(opClose, []byte{0x03, 0xE8}, soon) // 1000, normal closure
+	cut.Stop()
 	c.markClosed()
 	if err := c.conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 		return err
