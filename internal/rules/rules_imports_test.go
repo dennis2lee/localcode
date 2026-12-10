@@ -83,8 +83,8 @@ func TestAProjectFileOutsideARepositoryImportsFromItsDirectory(t *testing.T) {
 func TestAnAddressIsNotAnImport(t *testing.T) {
 	dir := t.TempDir()
 	writeRules(t, filepath.Join(dir, "example.com"), "SPLICED")
-	got := expandImports("Write to someone@example.com.\n@example.com and also @example.com", dir, dir, 1)
-	if strings.Count(got, "SPLICED") != 2 || !strings.Contains(got, "someone@example.com") {
+	got := expandImports("Write to someone@example.com.\n@example.com and also @example.com\nor to someone@example.com", dir, dir, 1)
+	if strings.Count(got, "SPLICED") != 2 || strings.Count(got, "someone@example.com") != 2 {
 		t.Errorf("%q", got)
 	}
 }

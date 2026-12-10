@@ -578,6 +578,16 @@ func (p *OpenAICompat) Chat(ctx context.Context, req ChatRequest) (<-chan Stream
 				lastIndex = *given
 				return lastIndex
 			}
+			// An id seen before is that call, whatever came between: a
+			// server that interleaves two calls' deltas. (Found by review.)
+			if id != "" {
+				for i, c := range calls {
+					if c != nil && c.id == id {
+						lastIndex = i
+						return lastIndex
+					}
+				}
+			}
 			if lastIndex < 0 || (id != "" && calls[lastIndex] != nil && calls[lastIndex].id != "" && calls[lastIndex].id != id) {
 				next := 0
 				for i := range calls {

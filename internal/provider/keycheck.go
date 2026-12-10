@@ -132,7 +132,9 @@ func (p *OpenAICompat) ModelList(ctx context.Context) (ids []string, status int,
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, resp.StatusCode, shortDetail(string(raw)), nil
+		// Without the key and secret header values, as a turn's refusal.
+		// (Found by review.)
+		return nil, resp.StatusCode, shortDetail(p.RedactSecrets(string(raw))), nil
 	}
 	// A model list is an object with a data array. A sign-in page or an
 	// {"error": ...} answered with 200 is not one, and was read as an
@@ -143,7 +145,7 @@ func (p *OpenAICompat) ModelList(ctx context.Context) (ids []string, status int,
 		} `json:"data"`
 	}
 	if json.Unmarshal(raw, &body) != nil || body.Data == nil {
-		return nil, resp.StatusCode, "the answer is not a model list: " + shortDetail(string(raw)), nil
+		return nil, resp.StatusCode, "the answer is not a model list: " + shortDetail(p.RedactSecrets(string(raw))), nil
 	}
 	for _, m := range *body.Data {
 		if m.ID != "" {

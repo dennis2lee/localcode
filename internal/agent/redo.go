@@ -155,6 +155,10 @@ func (l *Loop) replayPostImages(sessionID string, marker events.Event) (written,
 			mode = fs.FileMode(m)
 		}
 		// Not through a link put here since: see restoreCheckpoints.
+		if _, moved := folderMoved(path, dataString(entry, "dir")); moved {
+			skipped = append(skipped, path+" (a folder on its path leads somewhere else now)")
+			continue
+		}
 		if info, err := os.Lstat(path); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 			skipped = append(skipped, path+" (a symlink now)")
 			continue

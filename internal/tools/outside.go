@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -146,6 +147,17 @@ func UnderDir(dir, path string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
+// globMeta is what makes a pattern element a pattern to filepath.Glob.
+// Outside Windows a backslash escapes the next character, so "l\ink"
+// matches "link" and is not the literal path it reads as. (Found by
+// review.)
+var globMeta = func() string {
+	if runtime.GOOS == "windows" {
+		return "*?["
+	}
+	return "*?[\\"
+}()
+
 // globSubject is the part of a glob pattern that is a path: everything
 // before the first element containing a wildcard.
 //
@@ -162,7 +174,7 @@ func globSubject(pattern string) string {
 	parts := strings.Split(filepath.ToSlash(pattern), "/")
 	kept := make([]string, 0, len(parts))
 	for _, p := range parts {
-		if strings.ContainsAny(p, "*?[") {
+		if strings.ContainsAny(p, globMeta) {
 			break
 		}
 		kept = append(kept, p)

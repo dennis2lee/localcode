@@ -716,6 +716,61 @@ func TestAMessageTypedAsATurnEndsStaysQueued(t *testing.T) {
 		}
 	})
 
+	// Stopped while the tool ran: the model is not asked again, so the
+	// message is not taken; the stop discards it with the rest of the
+	// queue. (Found by review.)
+	t.Run("stopped_during_the_step", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		prov := &stubProviderA01{
+			fn: func(ctx context.Context, req provider.ChatRequest, call int) (<-chan provider.StreamEvent, error) {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				return streamOfA01(
+					provider.StreamEvent{Type: provider.EventToolUseStart, ToolUseID: "t1", ToolName: "work"},
+					provider.StreamEvent{Type: provider.EventToolUseEnd, ToolUseID: "t1", ToolInput: json.RawMessage(`{}`)},
+					provider.StreamEvent{Type: provider.EventMessageStop, StopReason: "tool_use"},
+				), nil
+			},
+		}
+		cfg := &config.Config{
+			Providers:      map[string]config.ProviderConfig{"p": {Type: config.ProviderAnthropic}},
+			Profiles:       map[string]config.Profile{"main": {Provider: "p", Model: "claude-sonnet-4-6"}},
+			Agents:         map[string]config.AgentConfig{"general-purpose": {Profile: "main"}},
+			DefaultProfile: "main",
+		}
+		reg := tools.NewRegistry(nil)
+		reg.Register(&stubToolA01{
+			name: "work",
+			fn: func(ctx context.Context, input json.RawMessage) tools.Result {
+				cancel()
+				return tools.Result{Content: "(no exit status: cancelled)", IsError: true}
+			},
+		})
+		loop, store, sid := newTestLoopA01(t, t.TempDir(), map[string]provider.Provider{"p": prov}, cfg, reg)
+		queue := []string{"typed while the tool ran"}
+		loop.PendingInput = func(id string) (string, bool) {
+			if len(queue) == 0 {
+				return "", false
+			}
+			msg := queue[0]
+			queue = queue[1:]
+			return msg, true
+		}
+		if err := loop.SendMessage(ctx, sid, "general-purpose", "run work"); err == nil {
+			t.Fatal("a stopped turn reported no error")
+		}
+		if len(queue) != 1 {
+			t.Error("the message typed during the step was taken by a stopped turn")
+		}
+		evs, _ := store.Events(sid, 0)
+		for _, ev := range evs {
+			if ev.Type == events.TypeUserMessage && ev.Data["injected"] == true {
+				t.Fatalf("recorded as delivered to the model: %v", ev.Data)
+			}
+		}
+	})
 }
 
 // Finding 7: Stream dying with EventError after emitting a tool_use (with no
@@ -916,6 +971,27 @@ func TestTruncationCutsOnCharacters(t *testing.T) {
 	if !utf8.ValidString(got) {
 		t.Fatalf("truncateMiddle produced invalid UTF-8 on Korean input: %q", got)
 	}
+
+	// Never longer than asked, and the count is what was left out. A
+	// count with one digit more than the first guess made the result a
+	// byte too long, and forceFit "cut" a message without shrinking it.
+	// (Found by review.)
+	for _, text := range []string{strings.Repeat("x", 513), strings.Repeat("x", 600), strings.Repeat("가", 200), strings.Repeat("x", 100000)} {
+		for _, max := range []int{512, 100, 1000, 4096} {
+			got := truncateMiddle(text, max, "cut")
+			if len(text) > max && len(got) > max {
+				t.Errorf("%d bytes cut to %d came out %d bytes", len(text), max, len(got))
+			}
+			if before, after, ok := strings.Cut(got, "... ["); ok {
+				var n int
+				fmt.Sscanf(after, "%d", &n)
+				rest := after[strings.Index(after, "] ...\n\n")+len("] ...\n\n"):]
+				if kept := len(before) - 2 + len(rest); len(rest) > 0 && kept+n != len(text) {
+					t.Errorf("%d bytes cut to %d: says %d omitted, kept %d", len(text), max, n, kept)
+				}
+			}
+		}
+	}
 }
 
 // Finding 13: resolveContextWindow caches 0 permanently when the caller's ctx
@@ -1040,4 +1116,113 @@ func TestADeletedSessionLeavesNoCheckpointsOrCompactionNote(t *testing.T) {
 	if hasCP || hasCF {
 		t.Fatalf("ClearSessionState leaked per-session map entries: turnCheckpoints=%v compactFailed=%v", hasCP, hasCF)
 	}
+}
+
+// A folder on a changed file's path replaced by a link after the turn:
+// /rewind neither writes nor removes through it, and /redo does not write
+// through one linked after the rewind. The check above sees only the
+// file's own name. (Found by review.)
+func TestRewindAndRedoDoNotWriteThroughAFolderLinkedSince(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a symlink needs a privilege on Windows")
+	}
+	setup := func(t *testing.T) (loop *Loop, sid, sub, outside string) {
+		ws := t.TempDir()
+		outside = t.TempDir()
+		sub = filepath.Join(ws, "sub")
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		edited, created := filepath.Join(sub, "config.txt"), filepath.Join(sub, "created.txt")
+		if err := os.WriteFile(edited, []byte("before the turn\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range map[string]string{"config.txt": "OUTSIDE\n", "created.txt": "OUTSIDE\n"} {
+			if err := os.WriteFile(filepath.Join(outside, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		prov := &stubProviderA01{
+			fn: func(ctx context.Context, req provider.ChatRequest, call int) (<-chan provider.StreamEvent, error) {
+				if call == 0 {
+					return streamOfA01(
+						provider.StreamEvent{Type: provider.EventToolUseStart, ToolUseID: "t1", ToolName: "write_file"},
+						provider.StreamEvent{Type: provider.EventToolUseEnd, ToolUseID: "t1", ToolInput: json.RawMessage(fmt.Sprintf(`{"path":%q,"content":"by the turn\n"}`, edited))},
+						provider.StreamEvent{Type: provider.EventToolUseStart, ToolUseID: "t2", ToolName: "write_file"},
+						provider.StreamEvent{Type: provider.EventToolUseEnd, ToolUseID: "t2", ToolInput: json.RawMessage(fmt.Sprintf(`{"path":%q,"content":"by the turn\n"}`, created))},
+						provider.StreamEvent{Type: provider.EventMessageStop, StopReason: "tool_use"},
+					), nil
+				}
+				return streamOfA01(
+					provider.StreamEvent{Type: provider.EventTextDelta, TextDelta: "done"},
+					provider.StreamEvent{Type: provider.EventMessageStop, StopReason: "end_turn"},
+				), nil
+			},
+		}
+		cfg := &config.Config{
+			Providers:      map[string]config.ProviderConfig{"p": {Type: config.ProviderAnthropic}},
+			Profiles:       map[string]config.Profile{"main": {Provider: "p", Model: "claude-sonnet-4-6"}},
+			Agents:         map[string]config.AgentConfig{"general-purpose": {Profile: "main"}},
+			DefaultProfile: "main",
+		}
+		reg := tools.NewRegistry(nil)
+		loop, _, sid = newTestLoopA01(t, t.TempDir(), map[string]provider.Provider{"p": prov}, cfg, reg)
+		loop.SetProjectDir(ws)
+		reg.Register(&stubToolA01{
+			name: "write_file",
+			fn: func(ctx context.Context, input json.RawMessage) tools.Result {
+				var args struct{ Path, Content string }
+				_ = json.Unmarshal(input, &args)
+				loop.CheckpointWrite(ctx, "write_file", args.Path)
+				_ = os.WriteFile(args.Path, []byte(args.Content), 0o644)
+				return tools.Result{Content: "ok"}
+			},
+		})
+		if err := loop.SendMessage(context.Background(), sid, "general-purpose", "edit files"); err != nil {
+			t.Fatalf("turn: %v", err)
+		}
+		return loop, sid, sub, outside
+	}
+	linkOut := func(t *testing.T, sub, outside string) {
+		if err := os.RemoveAll(sub); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+	untouched := func(t *testing.T, outside, after string) {
+		for _, name := range []string{"config.txt", "created.txt"} {
+			got, err := os.ReadFile(filepath.Join(outside, name))
+			if err != nil {
+				t.Errorf("%s %s outside the workspace: %v", after, name, err)
+			} else if string(got) != "OUTSIDE\n" {
+				t.Errorf("%s wrote %s outside the workspace: %q", after, name, got)
+			}
+		}
+	}
+
+	t.Run("rewind", func(t *testing.T) {
+		loop, sid, sub, outside := setup(t)
+		linkOut(t, sub, outside)
+		if err := loop.SendMessage(context.Background(), sid, "general-purpose", "/rewind"); err != nil {
+			t.Fatalf("/rewind: %v", err)
+		}
+		untouched(t, outside, "/rewind")
+	})
+
+	t.Run("redo", func(t *testing.T) {
+		loop, sid, sub, outside := setup(t)
+		if err := loop.SendMessage(context.Background(), sid, "general-purpose", "/rewind"); err != nil {
+			t.Fatalf("/rewind: %v", err)
+		}
+		if got, _ := os.ReadFile(filepath.Join(sub, "config.txt")); string(got) != "before the turn\n" {
+			t.Fatalf("the control: /rewind left %q", got)
+		}
+		linkOut(t, sub, outside)
+		if err := loop.SendMessage(context.Background(), sid, "general-purpose", "/redo"); err != nil {
+			t.Fatalf("/redo: %v", err)
+		}
+		untouched(t, outside, "/redo")
+	})
 }

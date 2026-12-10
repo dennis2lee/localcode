@@ -59,6 +59,12 @@ func updateRawConfig(path string, mutate func(raw map[string]json.RawMessage) er
 			}
 			return fmt.Errorf("parse config %s: %w", path, err)
 		}
+		// A file that is only null loads as an empty config, and
+		// unmarshals to no map at all: the first key set into it
+		// panicked. (Found by review.)
+		if raw == nil {
+			raw = map[string]json.RawMessage{}
+		}
 	case !os.IsNotExist(err):
 		return fmt.Errorf("read config %s: %w", path, err)
 	}

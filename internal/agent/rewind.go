@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"localcode/internal/events"
 	"localcode/internal/session"
+	"localcode/internal/tools"
 )
 
 // Undoing the last turn.
@@ -294,6 +296,15 @@ func (l *Loop) restoreCheckpoints(sessionID string, undone []events.Event) (rest
 			continue
 		}
 
+		// A folder on the path replaced by a link since, by a command or
+		// by hand: the write or the removal would land wherever the link
+		// leads. The leaf is checked below. (Found by review.)
+		physDir, moved := folderMoved(path, dataString(e.Data, "dir"))
+		if moved {
+			skipped = append(skipped, path+" (a folder on its path leads somewhere else now)")
+			continue
+		}
+
 		if !isTrue(e.Data["existed"]) {
 			// The turn created it. Undoing that is a removal, and only if
 			// it is still the file the turn left: something else may have
@@ -302,7 +313,7 @@ func (l *Loop) restoreCheckpoints(sessionID string, undone []events.Event) (rest
 			// Its content is copied first, because this is the last
 			// moment it exists — see keepPostImage, and /redo.
 			if h, mode, ok := l.keepPostImage(sessionID, path); ok {
-				redo = append(redo, map[string]any{"path": path, "sha256": h, "mode": mode, "created": true})
+				redo = append(redo, map[string]any{"path": path, "sha256": h, "mode": mode, "created": true, "dir": physDir})
 			}
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 				skipped = append(skipped, fmt.Sprintf("%s (could not remove: %v)", path, err))
@@ -331,7 +342,7 @@ func (l *Loop) restoreCheckpoints(sessionID string, undone []events.Event) (rest
 		// What the turn left here, before the pre-image goes back over
 		// it. The only moment it is on disk to copy.
 		if h, pmode, ok := l.keepPostImage(sessionID, path); ok {
-			redo = append(redo, map[string]any{"path": path, "sha256": h, "mode": pmode})
+			redo = append(redo, map[string]any{"path": path, "sha256": h, "mode": pmode, "dir": physDir})
 		}
 		if err := os.WriteFile(path, blob, mode); err != nil {
 			skipped = append(skipped, fmt.Sprintf("%s (%v)", path, err))
@@ -343,6 +354,17 @@ func (l *Loop) restoreCheckpoints(sessionID string, undone []events.Event) (rest
 		restored = append(restored, path)
 	}
 	return restored, removed, skipped, redo
+}
+
+// folderMoved reports whether path's folder no longer leads where it did
+// when want was recorded, and where it leads now. A record from before
+// the folder was recorded (want "") is not checked.
+func folderMoved(path, want string) (string, bool) {
+	now, err := tools.PhysicalPath(filepath.Dir(path))
+	if want == "" {
+		return now, false
+	}
+	return now, err != nil || now != want
 }
 
 // rewindReport is what the person is told.

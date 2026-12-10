@@ -609,7 +609,7 @@ func leadsOutside(base, root, path string) bool {
 // the boundary judged all of it. (Found by review.)
 func withoutLinkedOut(ctx context.Context, pattern string, matches []string) ([]string, int) {
 	base := WorkingDir(ctx)
-	if base == "" || !strings.ContainsAny(filepath.ToSlash(pattern), "*?[") {
+	if base == "" || !strings.ContainsAny(filepath.ToSlash(pattern), globMeta) {
 		return matches, 0
 	}
 	root := resolve(ctx, globSubject(filepath.Clean(pattern)))

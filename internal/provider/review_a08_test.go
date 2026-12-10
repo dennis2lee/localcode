@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -83,6 +84,14 @@ func TestARefusalDoesNotRepeatTheKey(t *testing.T) {
 	oa.Headers = map[string]string{"X-Team-Key": header}
 	_, err := oa.Chat(context.Background(), ChatRequest{Model: "m", Messages: hi()})
 	check("openai-compat", err)
+	// localcode doctor's request, and the model list a key check reads.
+	_, err = oa.RawChat(context.Background(), []byte(`{}`))
+	check("openai-compat doctor", err)
+	if _, status, detail, err := oa.ModelList(context.Background()); err != nil || status != http.StatusUnauthorized {
+		t.Fatalf("model list: %d %v", status, err)
+	} else {
+		check("openai-compat model list", errors.New(detail))
+	}
 
 	an := NewAnthropicDirect(key)
 	an.BaseURL = refusing(fmt.Sprintf(`{"error":{"message":"bad key %s / header %s"}}`, key, header))
@@ -210,6 +219,27 @@ func TestToolCallsWithoutAnIndexStayApart(t *testing.T) {
 	if calls[0].ToolUseID != "call_a" || string(calls[0].ToolInput) != `{"path":"a.go"}` ||
 		calls[1].ToolUseID != "call_b" || string(calls[1].ToolInput) != `{"pattern":"*.go"}` {
 		t.Errorf("the calls: %+v", calls)
+	}
+
+	// Interleaved, each delta naming its call: the rest of call_a after
+	// call_b began is still call_a's. (Found by review.)
+	url = sseServer(t,
+		`data: {"choices":[{"delta":{"tool_calls":[{"id":"call_a","type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"id":"call_b","type":"function","function":{"name":"glob","arguments":"{\"pattern\":\"*.go\"}"}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"id":"call_a","function":{"arguments":"\"a.go\"}"}}]},"finish_reason":"tool_calls"}]}`,
+		"data: [DONE]")
+	_, calls, failure = streamed(t, func() (<-chan StreamEvent, error) {
+		return NewOpenAICompat(url, "").Chat(context.Background(), ChatRequest{Model: "m", Messages: hi()})
+	})
+	if failure != nil || len(calls) != 2 {
+		t.Fatalf("interleaved: %d calls, %v: %+v", len(calls), failure, calls)
+	}
+	byID := map[string]string{}
+	for _, c := range calls {
+		byID[c.ToolUseID] = string(c.ToolInput)
+	}
+	if byID["call_a"] != `{"path":"a.go"}` || byID["call_b"] != `{"pattern":"*.go"}` {
+		t.Errorf("interleaved, the calls: %+v", calls)
 	}
 }
 

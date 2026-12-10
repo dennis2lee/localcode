@@ -444,7 +444,10 @@ func truncateMiddle(text string, maxBytes int, note string) string {
 	if maxBytes <= 0 || len(text) <= maxBytes {
 		return text
 	}
-	marker := fmt.Sprintf("\n\n... [%d bytes omitted — %s] ...\n\n", len(text)-maxBytes, note)
+	// Sized for the largest count it can carry, the whole text, so the
+	// true count put in below never makes the result longer than
+	// maxBytes. (Found by review.)
+	marker := fmt.Sprintf("\n\n... [%d bytes omitted — %s] ...\n\n", len(text), note)
 	if len(marker) >= maxBytes {
 		// Pathological budget: no room for both ends and the explanation.
 		// The explanation wins, because a silent truncation is worse than
@@ -456,9 +459,7 @@ func truncateMiddle(text string, maxBytes int, note string) string {
 	cut := len(text) - (room - head)
 	// On character boundaries: a cut through a Korean or Japanese
 	// character left broken bytes on both sides of the marker. The count
-	// is of what was really left out, and the result is no longer than
-	// before, since moving off a boundary drops at least the byte a
-	// longer count could add. (Found by review.)
+	// is of what was really left out. (Found by review.)
 	for head > 0 && !utf8.RuneStart(text[head]) {
 		head--
 	}

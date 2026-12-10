@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -101,9 +102,15 @@ func TestGlobLeavesOutWhatALinkOutOfTheWorkspaceReaches(t *testing.T) {
 	linkOrSkip(t, outside, filepath.Join(ws, "link"))
 	linkOrSkip(t, filepath.Join(ws, "src"), filepath.Join(ws, "alias"))
 
+	patterns := []string{"[l]ink/*", "*/*"}
+	if runtime.GOOS != "windows" {
+		// A backslash escapes the next letter: the pattern is a pattern,
+		// not the literal path it reads as. (Found by review.)
+		patterns = append(patterns, `l\ink/le\ak.txt`)
+	}
 	for _, smart := range []bool{false, true} {
 		ctx := WithSmartAgent(WithWorkingDir(context.Background(), ws), smart)
-		for _, pattern := range []string{"[l]ink/*", "*/*"} {
+		for _, pattern := range patterns {
 			in, _ := json.Marshal(map[string]string{"pattern": pattern})
 			res := Glob{}.Execute(ctx, in)
 			if strings.Contains(res.Content, "leak.txt") {

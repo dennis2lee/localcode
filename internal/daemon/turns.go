@@ -11,6 +11,7 @@ import (
 	"sync"
 	"unicode"
 
+	"localcode/internal/agent"
 	"localcode/internal/events"
 	"localcode/internal/provider"
 )
@@ -429,6 +430,11 @@ func (d *Daemon) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	// the client disconnects. It is cancellable only on purpose, via
 	// handleCancelTurn.
 	turnCtx, cancel := context.WithCancel(context.Background())
+	// A command that only somebody at this computer may give says so
+	// itself: "/apps on". (Found by review.)
+	if !loopbackClient(r) {
+		turnCtx = agent.WithRemoteClient(turnCtx)
+	}
 
 	// Two outcomes are ordinary here — starting a turn, and handing the
 	// text to one already running — and one is a race that used to be

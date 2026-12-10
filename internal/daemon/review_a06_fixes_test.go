@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A message sent while a conversation is being deleted is refused, as it
@@ -135,5 +136,71 @@ func TestAppsAreTurnedOnOnlyHereAndOnlyWhereTheyWork(t *testing.T) {
 	h.d.SetAppsListen("127.0.0.1", true)
 	if w := set(false, true); w.Code != http.StatusOK || !h.d.Loop.Config.AppsLive() {
 		t.Errorf("on from here: %d %s live=%v", w.Code, w.Body, h.d.Loop.Config.AppsLive())
+	}
+}
+
+// The same two refusals for "/apps on" typed as a message: from another
+// device, and on a daemon that serves other devices. The command went
+// around the settings route's checks. (Found by review.)
+func TestAppsAreTurnedOnByCommandOnlyHereAndOnlyWhereTheyWork(t *testing.T) {
+	h := appsDaemon(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(cfgPath, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.d.Broker.ConfigPath = cfgPath
+	h.d.Loop.ConfigPath = cfgPath
+	if _, err := h.d.Loop.Store.Get("s1"); err != nil {
+		if _, err := h.d.Loop.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := func(remote bool, text string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/api/sessions/s1/messages", strings.NewReader(`{"text":"`+text+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Host = "127.0.0.1"
+		r.RemoteAddr = "127.0.0.1:51000"
+		if remote {
+			r.RemoteAddr = "192.0.2.7:51000"
+		}
+		w := httptest.NewRecorder()
+		h.d.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("%s: %d %s", text, w.Code, w.Body)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for len(h.d.turns.anyBusy([]string{"s1"})) != 0 {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the turn did not end", text)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	saved := func() string { raw, _ := os.ReadFile(cfgPath); return string(raw) }
+
+	h.d.SetAppsListen("127.0.0.1", true)
+	h.d.Loop.Config.SetAppsRuntime(false)
+	send(true, "/apps on")
+	if h.d.Loop.Config.AppsLive() || strings.Contains(saved(), "apps") {
+		t.Errorf("/apps on from another computer took: live=%v saved %s", h.d.Loop.Config.AppsLive(), saved())
+	}
+
+	h.d.SetAppsListen("0.0.0.0", false)
+	send(false, "/apps on")
+	if h.d.Loop.Config.AppsLive() || strings.Contains(saved(), "apps") {
+		t.Errorf("/apps on where other devices can reach the daemon took: live=%v saved %s", h.d.Loop.Config.AppsLive(), saved())
+	}
+
+	// The control: here, on a daemon that serves this computer alone.
+	h.d.SetAppsListen("127.0.0.1", true)
+	send(false, "/apps on")
+	if !h.d.Loop.Config.AppsLive() {
+		t.Error("/apps on from here, on a daemon that serves this computer alone, did not take")
+	}
+	// Off is open from anywhere.
+	send(true, "/apps off")
+	if h.d.Loop.Config.AppsLive() {
+		t.Error("/apps off from another computer did not take")
 	}
 }

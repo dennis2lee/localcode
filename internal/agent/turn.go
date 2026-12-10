@@ -927,10 +927,11 @@ turn:
 		// model is asked again. A turn ending here, at a tool that
 		// finished the work or at the repeat guard below, leaves it
 		// queued, and the daemon answers it as the next message. Taken
-		// first, it was recorded as delivered and never answered. (Found
-		// by review.)
+		// first, it was recorded as delivered and never answered. A turn
+		// stopped during the step leaves it too: the stop discards it, as
+		// a stop discards every queued message. (Found by review.)
 		repeatLimit := l.RepeatLimit()
-		if !ended && (repeatLimit <= 0 || repeats < repeatLimit) {
+		if !ended && ctx.Err() == nil && (repeatLimit <= 0 || repeats < repeatLimit) {
 			resultBlocks = append(resultBlocks, l.takeInjected(sessionID)...)
 		}
 		l.appendHistory(sessionID, provider.Message{Role: provider.RoleUser, Content: resultBlocks})

@@ -141,7 +141,10 @@ func expandRaw(raw json.RawMessage, path string, order keyOrder, lookup func(str
 			switch {
 			case order == orderPermission:
 				inner = orderFile
-			case path == "" && strings.EqualFold(m.key, "permission"):
+			case strings.EqualFold(m.key, "permission"):
+				// The top level's, and an agent's own (agents.<name>,
+				// opencode's agent.<name>), which is read the same way.
+				// (Found by review.)
 				inner = orderPermission
 			}
 			v, err := expandRaw(m.value, joinPath(path, m.key), inner, lookup)

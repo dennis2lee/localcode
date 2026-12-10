@@ -1870,7 +1870,7 @@ Order in the prompt: project rules, then global rules, then `instructions` files
 | Form | Resolves against |
 |---|---|
 | `@relative/path` | The directory of the file doing the importing |
-| `@~/path` | Your home directory. Global rules files only: a project's file cannot reach it. |
+| `@~/path` | Your home directory. From a project's file, only a path that lands inside its repository. |
 | `@/absolute/path` | That path |
 
 ```markdown
@@ -1883,8 +1883,8 @@ Read @README.md for a project overview.
 Personal workflow: @~/.localcode/my-workflow.md
 ```
 
-* A project's rules file imports from inside its repository only: the nearest directory above it holding `.git`, or its own directory when there is none. Symlinks are followed first, so a link out of the repository is not read. Global rules files import from anywhere.
-* `@` starts an import at the start of a line or after a space. `name@example.com` is text.
+* A project's rules file imports from inside its repository only: the nearest directory above it holding `.git`, or its own directory and those below it when there is none. Symlinks are followed first, so a link out of the repository is not read. Global rules files import from anywhere.
+* `@` starts an import at the start of a line or after whitespace. `name@example.com` is text.
 * Only regular files are read. A FIFO, a device or a directory stays in the text as written.
 * All imports of one load share a 192 KiB cap. An import past it stays in the text as written.
 * Imported files may import further files, up to 4 levels deep.
@@ -2620,7 +2620,7 @@ Undoes the last turn: the model loses that exchange, and files `write_file` and 
 * Files `bash` wrote, moved, deleted or generated.
 * A background agent's changes: checkpointed in its own child conversation.
 * Your later edits to a restored path: overwritten. The reply lists those paths.
-* Symlinks: skipped. So is a path that is a symlink now, whatever it was when the turn changed it: the content would go to the link's target. `/redo` skips it the same way.
+* Symlinks: skipped. So is a path that is a symlink now, or whose folder leads somewhere else now through a link put on its path, whatever it was when the turn changed it: the content would go to the link's target. `/redo` skips it the same way.
 * Files over 8 MiB: recorded but not copied; reported as unchanged.
 
 **Refused:** in a scheduled run, in `localcode run`, while a background child of the conversation runs, and while a turn runs. Use version control for anything beyond this.

@@ -163,6 +163,10 @@ func OutsideWorkspace(ctx context.Context, path string) bool {
 // creates the file at the target. So a missing component is Lstat'ed
 // first, and if it is itself a symlink, resolution follows the link
 // rather than discarding it.
+// PhysicalPath is resolvePhysical, for the rewind's check that a path's
+// folders still lead where they did.
+func PhysicalPath(path string) (string, error) { return resolvePhysical(path) }
+
 func resolvePhysical(path string) (string, error) {
 	p := filepath.Clean(path)
 	tail := ""

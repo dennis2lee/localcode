@@ -50,6 +50,26 @@ func TestPatternsKeepTheFilesOrderThroughTheEnvPass(t *testing.T) {
 	if cfg.Providers["p"].BaseURL != "http://127.0.0.1:1234/v1" {
 		t.Errorf("the placeholder: %q", cfg.Providers["p"].BaseURL)
 	}
+
+	// An agent's own block is read the same way, under every spelling of
+	// the agents key.
+	for _, key := range []string{"agents", "agent", "mode"} {
+		cfg, err := loadConfigText(t, `{
+  "providers": { "p": { "type": "openai-compat", "base_url": "{env:LOCALCODE_TEST_BASE}" } },
+  "profiles":  { "m": { "provider": "p", "model": "test" } },
+  "default_profile": "m",
+  "`+key+`": { "rev": { "permission": {
+    "read_file": { "docs/*": "allow", "*.env": "deny" }
+  } } }
+}`)
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		a := cfg.Agents["rev"]
+		if d, _ := resolveRules(a.Permission, "read_file", "docs/.env", "docs/.env"); d != DecisionDeny {
+			t.Errorf("%s: the agent's read_file docs/.env = %q, want deny: %+v", key, d, a.Permission["read_file"].Rules)
+		}
+	}
 }
 
 // "always" on a command run with a variable set is the command, not every
@@ -106,6 +126,17 @@ func TestASettingIsSavedOverANullSectionAndAOneWordPermission(t *testing.T) {
 	}
 	if d := cfg.ResolvePermission("write_file", "a.txt", false); d != DecisionAsk {
 		t.Errorf("the one word the file said, for every other tool: %q", d)
+	}
+
+	// A file that is only null, which loads as an empty config. (Found
+	// by review.)
+	path = write("null\n")
+	if err := SetShowThinkingInFile(path, true); err != nil {
+		t.Fatalf("a setting saved over a null file: %v", err)
+	}
+	if cfg, _, err := Load(path); err != nil || cfg.ShowThinking == nil || !*cfg.ShowThinking {
+		raw, _ := os.ReadFile(path)
+		t.Errorf("after saving over a null file: %v\n%s", err, raw)
 	}
 }
 

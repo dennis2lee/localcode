@@ -269,7 +269,9 @@ func (p *OpenAICompat) RawChat(ctx context.Context, body []byte) (RawReply, erro
 		return RawReply{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		msg := strings.TrimSpace(string(raw))
+		// The key and secret header values out of it, as a turn's refusal
+		// has them, before it is cut. (Found by review.)
+		msg := strings.TrimSpace(p.RedactSecrets(string(raw)))
 		if r := []rune(msg); len(r) > 300 {
 			msg = string(r[:300]) + "…"
 		}

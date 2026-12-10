@@ -314,6 +314,15 @@ func (l *Loop) routeApps(ctx context.Context, sessionID, text string) (bool, err
 	if want && byModel {
 		return true, l.replyText(sessionID, appsNotByModel)
 	}
+	// The settings route's two refusals, for the command too: on only
+	// from this computer, and only on a daemon that serves this computer
+	// alone. (Found by review.)
+	if want && fromRemoteClient(ctx) {
+		return true, l.replyText(sessionID, "refused: apps on this computer are turned on only from this computer")
+	}
+	if want && l.Apps != nil && !l.Apps.LoopbackOnly() {
+		return true, l.replyText(sessionID, "refused: apps on this computer work only while localcode serves this computer alone, and this one serves other devices too")
+	}
 	l.Config.SetAppsRuntime(want)
 	if !want && l.CloseApps != nil {
 		l.CloseApps()
@@ -340,6 +349,21 @@ func (l *Loop) routeApps(ctx context.Context, sessionID, text string) (bool, err
 
 	l.announceConfig(sessionID)
 	return true, l.replyText(sessionID, b.String())
+}
+
+// remoteClientKey marks a message sent from another device.
+type remoteClientKey struct{}
+
+// WithRemoteClient marks ctx as carrying a message from a client that is
+// not on this computer. The daemon sets it; "/apps on" is refused under
+// it.
+func WithRemoteClient(ctx context.Context) context.Context {
+	return context.WithValue(ctx, remoteClientKey{}, true)
+}
+
+func fromRemoteClient(ctx context.Context) bool {
+	v, _ := ctx.Value(remoteClientKey{}).(bool)
+	return v
 }
 
 // appsNotByModel refuses what only the person may do.

@@ -16,7 +16,26 @@ import (
 // before either wrote it, and the second write dropped the first change
 // while both answered "saved".
 func TestTwoSettingsSavedAtOnceAreBothKept(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.json")
+	saveTwoAtOnce(t, filepath.Join(t.TempDir(), "config.json"))
+}
+
+// The same with a lock file this process cannot open, which the write
+// goes on without: within one daemon the writes still take turns.
+func TestTwoSettingsSavedAtOnceAreBothKeptWithoutTheLockFile(t *testing.T) {
+	dir := t.TempDir()
+	lock := filepath.Join(dir, ".config.json.lock")
+	if err := os.WriteFile(lock, nil, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := os.OpenFile(lock, os.O_RDWR, 0); err == nil {
+		f.Close()
+		t.Skip("this user can open a read-only file for writing")
+	}
+	saveTwoAtOnce(t, filepath.Join(dir, "config.json"))
+}
+
+func saveTwoAtOnce(t *testing.T, path string) {
+	t.Helper()
 	for round := range 200 {
 		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)

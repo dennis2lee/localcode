@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"localcode/internal/events"
+	"localcode/internal/tools"
 )
 
 // The file half of "/rewind": a copy of each file as it stood before the
@@ -101,6 +102,11 @@ func (l *Loop) CheckpointWrite(ctx context.Context, tool, path string) {
 	}
 
 	data := map[string]any{"tool": tool, "path": path, "existed": true}
+	// Where the file's folder leads, links resolved: "/rewind" writes
+	// back only while it still leads there. (Found by review.)
+	if d, err := tools.PhysicalPath(filepath.Dir(path)); err == nil {
+		data["dir"] = d
+	}
 
 	// Lstat, not Stat: a symlink is the thing at this path, and restoring
 	// through one would write the target instead — which is a file the
