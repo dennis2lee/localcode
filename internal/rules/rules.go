@@ -9,9 +9,11 @@ package rules
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"localcode/internal/userdirs"
@@ -22,6 +24,12 @@ const sectionHeader = "Project/user rules:"
 // maxImportDepth caps recursive "@path" imports (an imported file can
 // itself import others), matching Claude Code's own limit.
 const maxImportDepth = 4
+
+// maxImportBytes bounds what imports add to the prompt, every splice of
+// every rules file counted together. An import past it stays as written.
+// Unbounded, one import of a large file, or of a device that never ends,
+// made the prompt as large as the file, on every turn.
+const maxImportBytes = 192 << 10
 
 var projectNames = []string{"AGENTS.md", "CLAUDE.md"}
 
@@ -38,13 +46,22 @@ var projectNames = []string{"AGENTS.md", "CLAUDE.md"}
 // session's workspace moves which AGENTS.md/CLAUDE.md it obeys. It is read
 // per turn rather than cached at startup, so editing the file takes effect
 // on the next message instead of on the next restart.
+//
+// A project file's imports stay inside its repository (or, outside one,
+// its own directory). The file comes with the code, and a repository
+// someone cloned could otherwise import "@~/.ssh/id_ed25519" into the
+// prompt, which goes to the model's provider. The global files are the
+// person's own and reach anywhere.
 func Load(dir, home string) string {
 	var found []string
+	left := maxImportBytes
 	if project, projectDir := findProjectRules(dir); project != "" {
-		found = append(found, expandImports(project, projectDir, home, 1))
+		im := importer{home: home, within: physical(repoRoot(projectDir)), left: &left}
+		found = append(found, im.expand(project, projectDir, 1))
 	}
 	for _, g := range findGlobalRules(home) {
-		found = append(found, expandImports(g.content, filepath.Dir(g.path), home, 1))
+		im := importer{home: home, left: &left}
+		found = append(found, im.expand(g.content, filepath.Dir(g.path), 1))
 	}
 	if len(found) == 0 {
 		return ""
@@ -70,6 +87,29 @@ func findProjectRules(cwd string) (content, dir string) {
 		}
 		d = parent
 	}
+}
+
+// repoRoot is the repository a project rules file is in: the nearest
+// directory at or above dir with a .git, or dir itself outside one.
+func repoRoot(dir string) string {
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return dir
+		}
+		d = parent
+	}
+}
+
+// physical is p with its links resolved, or p where that fails.
+func physical(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 // globalFile is one user-level rules file that exists.
@@ -115,32 +155,86 @@ func findGlobalRules(home string) []globalFile {
 var (
 	fencedBlockPattern = regexp.MustCompile("(?s)```.*?```")
 	inlineCodePattern  = regexp.MustCompile("`[^`\n]*`")
-	importPattern      = regexp.MustCompile(`@(\S+)`)
+	// At the start of a line or after a space, so the "@" of an address
+	// (someone@example.com) is not an import of example.com.
+	importPattern = regexp.MustCompile(`(^|\s)@(\S+)`)
 )
 
-// expandImports replaces "@path/to/file" references in content with that
-// file's contents (recursively expanded up to maxImportDepth), resolving
-// relative paths against baseDir (the directory of the file containing the
-// reference, not the process cwd) and "~/" against home. References inside
-// fenced code blocks or inline code spans are left untouched, so
-// mentioning a path in backticks doesn't trigger an import. An
-// unreadable/missing import is left as literal text rather than erroring —
-// a rules file shouldn't break the whole system prompt over a typo.
-func expandImports(content, baseDir, home string, depth int) string {
+// importer expands the imports of one rules file: "@path/to/file"
+// references become that file's contents (recursively expanded up to
+// maxImportDepth), with relative paths resolved against the directory of
+// the file containing the reference, not the process cwd, and "~/"
+// against home. References inside fenced code blocks or inline code spans
+// are left untouched, so mentioning a path in backticks doesn't trigger
+// an import. An unreadable or missing import is left as literal text
+// rather than erroring: a rules file shouldn't break the whole system
+// prompt over a typo.
+type importer struct {
+	home string
+	// within, when set, is the directory every import must resolve
+	// into, its links resolved. See Load.
+	within string
+	// left is what imports may still add, shared by every file Load
+	// reads. See maxImportBytes.
+	left *int
+}
+
+func (im importer) expand(content, baseDir string, depth int) string {
 	if depth > maxImportDepth {
 		return content
 	}
 	return withCodeProtected(content, func(text string) string {
 		return importPattern.ReplaceAllStringFunc(text, func(match string) string {
-			ref := importPattern.FindStringSubmatch(match)[1]
-			path := resolveImportPath(ref, baseDir, home)
-			data, err := os.ReadFile(path)
-			if err != nil {
+			m := importPattern.FindStringSubmatch(match)
+			lead, ref := m[1], m[2]
+			path, data, ok := im.read(resolveImportPath(ref, baseDir, im.home))
+			if !ok {
 				return match
 			}
-			return expandImports(string(data), filepath.Dir(path), home, depth+1)
+			return lead + im.expand(data, filepath.Dir(path), depth+1)
 		})
 	})
+}
+
+// read is the file an import names, with its links resolved: a regular
+// file, inside im.within when that is set, and no larger than what is
+// left. A device or a pipe could be read without end.
+func (im importer) read(path string) (string, string, bool) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", "", false
+	}
+	if im.within != "" && !inside(im.within, real) {
+		return "", "", false
+	}
+	// Before the open, which waits for a writer on a pipe.
+	if fi, err := os.Stat(real); err != nil || !fi.Mode().IsRegular() {
+		return "", "", false
+	}
+	f, err := os.Open(real)
+	if err != nil {
+		return "", "", false
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return "", "", false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, int64(*im.left)+1))
+	if err != nil || len(data) > *im.left {
+		return "", "", false
+	}
+	*im.left -= len(data)
+	return real, string(data), true
+}
+
+// inside reports whether path is root or under it. Case is ignored on
+// Windows, whose file names ignore it.
+func inside(root, path string) bool {
+	if runtime.GOOS == "windows" {
+		root, path = strings.ToLower(root), strings.ToLower(path)
+	}
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 func resolveImportPath(ref, baseDir, home string) string {

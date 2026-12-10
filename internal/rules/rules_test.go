@@ -263,3 +263,11 @@ func TestLoadExpandsImportsInProjectRules(t *testing.T) {
 		t.Errorf("Load() = %q, want the AGENTS.md's @docs.md import expanded", section)
 	}
 }
+
+// expandImports expands content's imports the way Load does for a global
+// rules file: no confinement, the whole byte budget.
+func expandImports(content, baseDir, home string, depth int) string {
+	left := maxImportBytes
+	im := importer{home: home, left: &left}
+	return im.expand(content, baseDir, depth)
+}
