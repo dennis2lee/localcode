@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.202.0
 
 Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks, MCP, the browser, the Web UI and the TUI.
 
