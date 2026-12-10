@@ -14,11 +14,10 @@ A mistake in config.json is reported with the file, the line, the column and wha
 
 **Changed**
 
-* Every value of the wrong kind, and every problem the checks find, is reported in one run, one per line, in the order of the file. Only the first was reported, so each one cost a restart to find
+* Every value of the wrong kind, and every problem the checks find, is reported in one run, one per line, in the order of the file, the first 20 listed and the rest counted. Only the first was reported, so each one cost a restart to find
 * A key written twice in one object stops startup, naming both lines. Only the last was read, so under `permission` a `deny` written first was lost. Keys that start with `//` may repeat
 * Content after the closing `}` of config.json, such as a stray `}` or a second object, stops startup at its line. It was dropped without a word
-* A provider whose `type` is written and unknown is reported at its line when the file is read, with the three types there are
-* No config message quotes a value from the file, since a line can hold an API key
+* A provider whose `type` is written and unknown is reported at its line when the file is read, with the three types there are. It stopped startup before too, when the providers were built, with no line
 
 ## v0.198.0
 

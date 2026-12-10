@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/rand"
 	"os"
@@ -304,6 +305,12 @@ func TestTypeErrorsSayWhichKeyAndLine(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 
+	// And one it writes about a key that is not its first word.
+	got = loadErr(t, "{\n  \"agents\": {\n    \"a\": {\n      \"tools\": 42\n    }\n  }\n}")
+	if want := `invalid config config.json:4:16: agents.a: agent tools must be an array of tool names or an object of booleans`; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
 	// A type that reads itself says what it wants, at its own key.
 	got = loadErr(t, "{\n  \"permission\": 5\n}\n")
 	if want := "invalid config config.json:2:17: permission must be a decision string or an object of tool rules"; got != want {
@@ -377,6 +384,32 @@ func TestValidationNamesTheFileThatSuppliedTheValue(t *testing.T) {
 	write(project, "{\n  \"profiles\": {\n    \"p\": {\"model\": \"m\"}\n  }\n}\n")
 	if got, want := load(), "invalid config "+project+":3:5: profile \"p\" references unknown provider \"\""; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+
+	// A value Config.merge does not take from the later file leaves the
+	// problem in the earlier one: null, and "" or 0 where the field is not
+	// a pointer.
+	for _, c := range []struct{ global, project, want string }{
+		{`"default_profile": "nope"`, `"default_profile": ""`, global + `:2:3: default_profile "nope" not found in profiles`},
+		// An entry of a map is replaced by null too.
+		{okProvider + `, "profiles": {"p": {"provider": "a", "model": "m"}}`, `"profiles": {"p": null}`,
+			project + `:2:16: profile "p" references unknown provider ""`},
+		{`"memory_retire_days": -1`, `"memory_retire_days": null`, global + `:2:3: memory_retire_days is -1, which is negative (0 turns retirement off)`},
+		{`"shell": " "`, `"Shell": ""`, global + ":2:3: shell is blank; leave it out to use the default"},
+		{`"shell": "bash"`, `"Shell": " "`, project + ":2:3: shell is blank; leave it out to use the default"},
+		// A provider "my" in one file is not the provider "my.p" of another.
+		{`"providers": {"my": {"type": "openai-compat", "base_url": "http://x"}}`,
+			`"providers": {"my.p": {"type": "openai-compat", "base_url": "http://x", "max_concurrent_tasks": -1}}`,
+			project + `:2:75: provider "my.p": max_concurrent_tasks is -1, outside 0..64 (0 means no per-provider limit)`},
+		{`"providers": {"a": {"type": "anthropic", "max_concurrent_tasks": 1}}`,
+			`"provider": {"a": {"type": "anthropic", "max_concurrent_tasks": -1}}`,
+			project + `:2:43: provider "a": max_concurrent_tasks is -1, outside 0..64 (0 means no per-provider limit)`},
+	} {
+		write(global, "{\n  "+c.global+"\n}\n")
+		write(project, "{\n  "+c.project+"\n}\n")
+		if got := load(); got != "invalid config "+c.want {
+			t.Errorf("%s then %s:\ngot  %s\nwant invalid config %s", c.global, c.project, got, c.want)
+		}
 	}
 }
 
@@ -527,6 +560,134 @@ func TestWriterSaysWhereItCannotRead(t *testing.T) {
 	}
 }
 
+// A problem is said where the file writes the value, in whatever
+// spelling encoding/json and the opencode reader take for localcode's own:
+// a key in another case, a top-level block named the opencode way, and a
+// name with a dot or a bracket in it, which a path joined with dots read
+// as two names.
+func TestPlacesFollowTheFilesSpelling(t *testing.T) {
+	for _, c := range []struct{ name, body, want string }{
+		{"key in another case", "{\n  // 한글\r\n  \"Sh\\u0065ll\": \" \"\r\n}",
+			"invalid config config.json:3:3: shell is blank; leave it out to use the default"},
+		// Of two spellings, the one read is the one that sorts last, which
+		// is the one written in the field's own case.
+		{"two spellings, the field's own first", "{\n  \"shell\": \" \",\n  \"Shell\": \"bash\"\n}",
+			"invalid config config.json:2:3: shell is blank; leave it out to use the default"},
+		{"two spellings, neither the field's own", "{\n  \"Shell\": \" \",\n  \"SHELL\": \"bash\"\n}",
+			"invalid config config.json:2:3: shell is blank; leave it out to use the default"},
+		{"name with a dot", "{\n  \"profiles\": {\n    \"fast.v2\": {\"provider\": \"a\", \"model\": \"m\", \"top_p\": 5}\n  },\n  " + okProvider + "\n}",
+			`invalid config config.json:3:48: profile "fast.v2": top_p is 5, which is outside 0..1 (leave it out to say nothing)`},
+		{"name with a bracket", "{\n  \"profiles\": {\n    \"v[1].2\": {\"provider\": \"a\", \"model\": \"m\", \"top_p\": 5}\n  },\n  " + okProvider + "\n}",
+			`invalid config config.json:3:47: profile "v[1].2": top_p is 5, which is outside 0..1 (leave it out to say nothing)`},
+		{"wrong kind under a name with a dot", "{\n  \"providers\": {\"my.p\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\", \"max_concurrent_tasks\": \"3\"}}\n}",
+			`invalid config config.json:2:99: providers["my.p"].max_concurrent_tasks is a string; it takes a whole number`},
+		{"opencode's provider", "{\n  \"provider\": {\n    \"a\": {\"type\": \"anthropic\", \"max_concurrent_tasks\": -1}\n  }\n}",
+			`invalid config config.json:3:32: provider "a": max_concurrent_tasks is -1, outside 0..64 (0 means no per-provider limit)`},
+		{"opencode's agent", "{\n  \"agent\": {\"a\": {\"steps\": -1}},\n  " + okProvider + ",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\"\n}",
+			`invalid config config.json:2:19: agent "a": steps is -1, which is negative`},
+	} {
+		if got := loadErr(t, c.body); got != c.want {
+			t.Errorf("%s:\ngot  %s\nwant %s", c.name, got, c.want)
+		}
+	}
+
+	p := writeDiagConfig(t, "{\n  "+okProvider+",\n  \"profiles\": {\"p\": {\"provider\": \"a\", \"model\": \"m\"}},\n  \"default_profile\": \"p\",\n  \"agent\": {\"build\": {\"foo\": 1}}\n}\n")
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := p + `:5:23: "foo" is not a key localcode reads in agents.build, so it is ignored`; len(notes) != 1 || notes[0] != want {
+		t.Errorf("got  %q\nwant %q", notes, want)
+	}
+}
+
+// A later file supplies a top-level value exactly when Config.merge takes
+// it, so a problem with the value is said in the file it came from.
+func TestSuppliesIsMergesRule(t *testing.T) {
+	for _, c := range []struct{ key, value string }{
+		{"shell", `""`}, {"shell", `" "`}, {"shell", "null"},
+		{"max_concurrent_tasks", "0"}, {"max_concurrent_tasks", "-0"}, {"max_concurrent_tasks", "2"},
+		{"subagent_depth", "0"}, {"subagent_depth", "null"},
+		{"instructions", "[]"}, {"instructions", "null"},
+		{"mouse", "false"}, {"network", "{}"},
+	} {
+		body := "{\"" + c.key + "\": " + c.value + "}"
+		var one Config
+		if err := json.Unmarshal([]byte(body), &one); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		var merged Config
+		merged.merge(&one)
+		took := false
+		rv := reflect.ValueOf(&merged).Elem()
+		for i := 0; i < rv.NumField(); i++ {
+			if name, _, _ := strings.Cut(rv.Type().Field(i).Tag.Get("json"), ","); name == c.key {
+				took = !rv.Field(i).IsZero()
+			}
+		}
+		idx, perr := checkJSON("f", []byte(body), []byte(body))
+		if perr != nil {
+			t.Fatal(perr)
+		}
+		if got := idx.supplies(c.key, false); got != took {
+			t.Errorf("%s: supplies says %v, merge took it: %v", body, got, took)
+		}
+	}
+}
+
+// A file with more problems than anybody reads lists the first of them
+// and says how many more there are.
+func TestLongListsAreCut(t *testing.T) {
+	items := strings.Repeat("1, ", 24) + "1"
+	got := loadErr(t, "{\n  \"instructions\": ["+items+"]\n}")
+	lines := strings.Split(got, "\n")
+	if len(lines) != 22 || lines[0] != "invalid config: 25 problems" || lines[21] != "  and 5 more" ||
+		lines[20] != "  config.json:2:77: instructions[19] is a number; it takes a string, in double quotes" {
+		t.Errorf("got\n%s", got)
+	}
+
+	var b strings.Builder
+	b.WriteString("{\n")
+	for i := 0; i < 25; i++ {
+		fmt.Fprintf(&b, "  \"zz%c\": 1,\n", 'a'+i)
+	}
+	b.WriteString("  \"shell\": \"bash\"\n}")
+	p := writeDiagConfig(t, b.String())
+	_, notes, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 21 || notes[20] != p+": and 5 more keys localcode does not read" ||
+		notes[19] != p+`:21:3: "zzt" is not a key localcode reads, so it is ignored` {
+		t.Errorf("got %q", notes)
+	}
+}
+
+// The index's line and column are lineCol's, on any text.
+func TestIndexedPlacesAreLineCol(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	parts := []string{"a", "\n", "한", "\r\n", " ", "é", "😀", "\t"}
+	for n := 0; n < 200; n++ {
+		if n == 100 {
+			// Long lines, across the index's marks.
+			parts = []string{"a", "한", " ", "é", "😀"}
+		}
+		var b strings.Builder
+		for size := rng.Intn(3 * markEvery); b.Len() < size; {
+			b.WriteString(parts[rng.Intn(len(parts))])
+		}
+		data := []byte(b.String())
+		d := &docIndex{data: data}
+		for off := 0; off <= len(data); off++ {
+			if l, c := lineCol(data, off); true {
+				if dl, dc := d.lineCol(off); dl != l || dc != c {
+					t.Fatalf("offset %d of %q: index %d:%d, lineCol %d:%d", off, data, dl, dc, l, c)
+				}
+			}
+		}
+	}
+}
+
 func TestEditDistanceCountsASwapAsOne(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
@@ -537,7 +698,7 @@ func TestEditDistanceCountsASwapAsOne(t *testing.T) {
 		}
 	}
 	fs := fieldsOf(reflect.TypeFor[Config]())
-	for key, want := range map[string]string{"defualt_profile": "default_profile", "shel": "shell", "zz": "", "rd": "", "aut_update": "", "mous": "mouse"} {
+	for key, want := range map[string]string{"defualt_profile": "default_profile", "shel": "shell", "zz": "", "rd": "", "aut_update": "", "mous": "mouse", "defaultprofil": "default_profile"} {
 		if got := fs.closest(key); got != want {
 			t.Errorf("closest(%q) = %q, want %q", key, got, want)
 		}

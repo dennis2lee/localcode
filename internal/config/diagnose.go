@@ -48,13 +48,22 @@ type configError struct {
 	problems []problem
 }
 
+// maxListed is how many problems one error, or one file's notes, lists
+// before it says how many more there are. A file of a hundred thousand
+// refused entries made an error of 22 MB.
+const maxListed = 20
+
 func (e *configError) Error() string {
 	if len(e.problems) == 1 {
 		return e.kind + " " + e.problems[0].String()
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %d problems", e.kind, len(e.problems))
-	for _, p := range e.problems {
+	for i, p := range e.problems {
+		if i == maxListed {
+			fmt.Fprintf(&b, "\n  and %d more", len(e.problems)-maxListed)
+			break
+		}
 		b.WriteString("\n  ")
 		b.WriteString(p.String())
 	}
@@ -104,12 +113,67 @@ func (v *validation) err() error {
 	return &validationError{issues: v.issues}
 }
 
-// lineCol is the 1-based line and column of byte offset off in data.
+// lineCol is the 1-based line and column of byte offset off in data. The
+// column counts characters, as an editor does: every byte but a UTF-8
+// continuation byte.
 func lineCol(data []byte, off int) (int, int) {
 	off = max(0, min(off, len(data)))
 	before := data[:off]
 	start := bytes.LastIndexByte(before, '\n') + 1
-	return 1 + bytes.Count(before, []byte{'\n'}), 1 + utf8.RuneCount(before[start:])
+	return 1 + bytes.Count(before, []byte{'\n'}), 1 + charStarts(before[start:])
+}
+
+// charStarts is how many characters begin in b.
+func charStarts(b []byte) int {
+	n := 0
+	for _, c := range b {
+		if c&0xC0 != 0x80 {
+			n++
+		}
+	}
+	return n
+}
+
+// markEvery is how many bytes apart docIndex.marks are.
+const markEvery = 512
+
+// lineCol is lineCol for an offset into d's file, without reading the
+// file up to it: a file with thousands of problems, all on one long line,
+// took eight seconds to report when each read from the start.
+func (d *docIndex) lineCol(off int) (int, int) {
+	off = max(0, min(off, len(d.data)))
+	if d.lines == nil {
+		d.lines = []int{0}
+		d.marks = []int{0}
+		n := 0
+		for i, c := range d.data {
+			if i%markEvery == 0 && i > 0 {
+				d.marks = append(d.marks, n)
+			}
+			if c&0xC0 != 0x80 {
+				n++
+			}
+			if c == '\n' {
+				d.lines = append(d.lines, i+1)
+			}
+		}
+	}
+	line := sort.Search(len(d.lines), func(i int) bool { return d.lines[i] > off })
+	return line, 1 + d.charsBefore(off) - d.charsBefore(d.lines[line-1])
+}
+
+// charsBefore is how many characters begin in d's file before off.
+func (d *docIndex) charsBefore(off int) int {
+	// The end of a file whose length is a multiple of markEvery has no
+	// mark of its own.
+	k := min(off/markEvery, len(d.marks)-1)
+	return d.marks[k] + charStarts(d.data[k*markEvery:off])
+}
+
+// at is a problem at byte offset off of d's file.
+func (d *docIndex) at(off int, msg string) problem {
+	line, col := d.lineCol(off)
+	return problem{file: d.file, line: line, col: col, msg: msg}
 }
 
 // at is a problem at byte offset off of a file.
@@ -121,15 +185,100 @@ func at(file string, data []byte, off int, msg string) problem {
 // A docIndex is where each value of a file is, by its key path.
 //
 // Paths are written the way every message in this package writes them:
-// keys joined with dots, a list item as [i]. "providers.a.base_url",
-// "instructions[2]". A key with a dot in it makes two paths read alike;
-// the cost of that is a line number from the wrong one of two.
+// keys joined with dots, a list item as [i], and a key that would read as
+// more than one quoted in brackets. "providers.a.base_url",
+// "instructions[2]", `providers["my.p"].model`. See joinPath.
 type docIndex struct {
 	file string
-	data []byte
+	// data is the file, and clean the file with its comments blanked.
+	data, clean []byte
 	// keys and values hold the byte offset of each path's key and value.
 	// A list item has a value and no key.
 	keys, values map[string]int
+	// lines is the offset each line starts at, and marks how many
+	// characters begin before every markEvery bytes; both are made the
+	// first time lineCol is asked.
+	lines, marks []int
+	// spelled is, for each path of the configuration this file writes,
+	// the path it writes it at. See raw.
+	spelled map[string]string
+}
+
+// raw is the path in d's file that encoding/json reads into path p of the
+// configuration, which is how Validate names a problem: p, unless the file
+// spells a key of it in another case ("Shell"), which encoding/json reads
+// as the same field, or names a top-level block the way opencode or
+// Claude Code does ("provider").
+func (d *docIndex) raw(p string) string {
+	if d.spelled == nil {
+		d.spelled = map[string]string{}
+		if v, ok := decodeDoc(d.clean); ok {
+			d.spell(v, reflect.TypeFor[Config](), "", "")
+		}
+	}
+	if r, ok := d.spelled[p]; ok {
+		return r
+	}
+	return p
+}
+
+// otherSpellings are the top-level keys the opencode reader takes for
+// localcode's own.
+var otherSpellings = map[string]string{
+	"provider": "providers", "agent": "agents", "mcp": "mcp_servers", "mcpServers": "mcp_servers",
+}
+
+// spell records where d's file writes (raw) each path of the
+// configuration (canon) that v, read as a t, holds.
+func (d *docIndex) spell(v any, t reflect.Type, raw, canon string) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if s, ok := shapeOf[t]; ok {
+		t = s
+	} else if _, listed := readAs[t]; !listed && customDecoder(t) {
+		return
+	}
+	m, isObject := v.(map[string]any)
+	switch {
+	case t.Kind() == reflect.Struct && isObject:
+		fields := fieldsOf(t)
+		for _, k := range sortedKeys(m) {
+			name, ft, known := fields.lookup(k)
+			if lc, ok := otherSpellings[k]; !known && ok && canon == "" {
+				name, ft, known = lc, fields[lc], true
+			}
+			if !known {
+				// Not read, so not renamed: the note about it names it
+				// under its parent's other spelling.
+				d.spellAs(joinPath(canon, k), joinPath(raw, k))
+				continue
+			}
+			d.spellAs(joinPath(canon, name), joinPath(raw, k))
+			if ft != nil {
+				d.spell(m[k], ft, joinPath(raw, k), joinPath(canon, name))
+			}
+		}
+	case t.Kind() == reflect.Map && isObject:
+		for _, k := range sortedKeys(m) {
+			d.spellAs(joinPath(canon, k), joinPath(raw, k))
+			d.spell(m[k], t.Elem(), joinPath(raw, k), joinPath(canon, k))
+		}
+	case t.Kind() == reflect.Slice:
+		a, _ := v.([]any)
+		for i, item := range a {
+			d.spell(item, t.Elem(), indexPath(raw, i), indexPath(canon, i))
+		}
+	}
+}
+
+// spellAs records that canon is written at raw. Of two spellings of one
+// field in one object ("Shell" and "shell"), the one read is the one whose
+// key sorts last: expandEnv decodes the file into maps and encodes it
+// again, which sorts the keys, and encoding/json keeps the last value it
+// meets. spell visits keys in that order, so the last call is that one.
+func (d *docIndex) spellAs(canon, raw string) {
+	d.spelled[canon] = raw
 }
 
 // place is the problem msg at path, at its key when there is one (the
@@ -144,11 +293,12 @@ type docIndex struct {
 func (d *docIndex) place(path, msg string) problem {
 	for _, cand := range []string{path, localSpelling(path)} {
 		for p := cand; p != ""; p = parentPath(p) {
-			if off, ok := d.keys[p]; ok {
-				return at(d.file, d.data, off, msg)
+			r := d.raw(p)
+			if off, ok := d.keys[r]; ok {
+				return d.at(off, msg)
 			}
-			if off, ok := d.values[p]; ok {
-				return at(d.file, d.data, off, msg)
+			if off, ok := d.values[r]; ok {
+				return d.at(off, msg)
 			}
 		}
 	}
@@ -159,7 +309,7 @@ func (d *docIndex) place(path, msg string) problem {
 // way localcode spells it.
 func localSpelling(path string) string {
 	for oc, lc := range map[string]string{"provider": "providers", "agent": "agents", "mcp": "mcp_servers"} {
-		if path == oc || strings.HasPrefix(path, oc+".") {
+		if path == oc || strings.HasPrefix(path, oc+".") || strings.HasPrefix(path, oc+"[") {
 			return lc + path[len(oc):]
 		}
 	}
@@ -171,29 +321,82 @@ func localSpelling(path string) string {
 func (d *docIndex) placeValue(path, msg string) problem {
 	// The root is a value too: "the file is a list" is about the first
 	// thing in it.
-	if off, ok := d.values[path]; ok {
-		return at(d.file, d.data, off, msg)
+	if off, ok := d.values[d.raw(path)]; ok {
+		return d.at(off, msg)
 	}
 	return d.place(path, msg)
 }
 
-// has reports whether the file writes path.
-func (d *docIndex) has(path string) bool {
-	_, ok := d.values[path]
-	return ok
+// supplies reports whether d's file supplies unit, a part of the
+// configuration Config.merge takes from the last file that writes it. An
+// entry of a map is replaced by whatever a later file writes for it. A
+// top-level key is left as it was by null, and, where it is not a
+// pointer, by "" or 0.
+func (d *docIndex) supplies(unit string, entry bool) bool {
+	off, ok := d.values[d.raw(unit)]
+	if !ok {
+		return false
+	}
+	if entry {
+		return true
+	}
+	v := d.clean[off:]
+	if bytes.HasPrefix(v, []byte("null")) {
+		return false
+	}
+	ft := fieldsOf(reflect.TypeFor[Config]())[unit]
+	switch {
+	case ft == nil:
+		return true
+	case ft.Kind() == reflect.String:
+		return !bytes.HasPrefix(v, []byte(`""`))
+	case ft.Kind() >= reflect.Int && ft.Kind() <= reflect.Float64:
+		end := bytes.IndexAny(v, ",} \t\r\n")
+		if end < 0 {
+			end = len(v)
+		}
+		f, err := strconv.ParseFloat(string(v[:end]), 64)
+		return err != nil || f != 0
+	}
+	return true
 }
 
 // parentPath drops the last key or index of a path.
 func parentPath(p string) string {
-	i := strings.LastIndexAny(p, ".[")
-	if i < 0 {
-		return ""
+	last := 0
+	for i := 0; i < len(p); {
+		switch p[i] {
+		case '.':
+			last = i
+			i++
+		case '[':
+			last = i
+			end := strings.IndexByte(p[i:], ']')
+			if i+1 < len(p) && p[i+1] == '"' {
+				if q, err := strconv.QuotedPrefix(p[i+1:]); err == nil {
+					end = 1 + len(q)
+				}
+			}
+			if end < 0 {
+				return p[:last]
+			}
+			i += end + 1
+		default:
+			i++
+		}
 	}
-	return p[:i]
+	return p[:last]
 }
 
-// joinPath adds a key to a path.
+// joinPath adds a key to a path. A key that would read as more than one,
+// or as none (one with '.', '[', ']' or '"' in it, or the empty key), is
+// written quoted in brackets: providers["my.p"]. Joined with a dot, a
+// provider named "my.p" read as a provider "my" with a key "p", and its
+// problem was said at another file's provider "my".
 func joinPath(path, key string) string {
+	if key == "" || strings.ContainsAny(key, `.[]"`) {
+		return path + "[" + strconv.Quote(key) + "]"
+	}
 	if path == "" {
 		return key
 	}
@@ -247,7 +450,7 @@ func checkJSON(file string, raw, clean []byte) (*docIndex, *configError) {
 		}
 		return nil, &configError{kind: "parse config", problems: []problem{p}}
 	}
-	return &docIndex{file: file, data: raw, keys: s.keys, values: s.values}, nil
+	return &docIndex{file: file, data: raw, clean: clean, keys: s.keys, values: s.values}, nil
 }
 
 // goSyntaxError is encoding/json's own account of a file it refused.
@@ -789,9 +992,13 @@ func (d *docIndex) unknownKeyNotes(doc []byte) []string {
 	for i, u := range keys {
 		ps[i] = d.place(u.path, unknownKeyNote(u))
 	}
-	notes := make([]string, len(ps))
+	var notes []string
 	for i, p := range sortedProblems(ps) {
-		notes[i] = p.String()
+		if i == maxListed {
+			notes = append(notes, fmt.Sprintf("%s: and %d more keys localcode does not read", d.file, len(ps)-maxListed))
+			break
+		}
+		notes = append(notes, p.String())
 	}
 	return notes
 }
@@ -845,11 +1052,12 @@ func placeInDocs(docs []*docIndex, path, msg string) (problem, bool) {
 		return problem{}, false
 	}
 	unit := prefixes[len(prefixes)-1]
-	if entryMaps[unit] && len(prefixes) > 1 {
+	entry := entryMaps[unit] && len(prefixes) > 1
+	if entry {
 		unit = prefixes[len(prefixes)-2]
 	}
 	for i := len(docs) - 1; i >= 0; i-- {
-		if docs[i] != nil && docs[i].has(unit) {
+		if docs[i] != nil && docs[i].supplies(unit, entry) {
 			return docs[i].place(path, msg), true
 		}
 	}

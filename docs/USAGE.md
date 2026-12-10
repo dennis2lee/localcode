@@ -420,13 +420,15 @@ invalid config /Users/me/.localcode/config.json:7:31: providers.local.max_concur
 | Content after the closing `}` of the file, such as a stray `}` or a second object | At that content. It was dropped without a message before v0.199.0. |
 | A key written twice in one object, also when one spelling escapes a letter (`"sh\u0065ll"`) | At the second, naming the line of the first. Only the last was read, so under `permission` a `deny` written first was lost. Keys that start with `//` may repeat. |
 | A value of the wrong kind, such as `"4"` where a number goes | At the value, with its key path and what it takes |
-| A value localcode refuses, such as a profile naming a provider no file defines | At the key, in the file that supplied it. With a global and a project file, that is the file whose entry is used. |
+| A value localcode refuses, such as a profile naming a provider no file defines | At the key, in the file that supplied it. With a global and a project file, that is the file whose value is used: a later file's `null`, its `""`, and for some number keys its `0`, leave the earlier file's value in use. |
 | A file that starts with a byte order mark | At line 1, with what to change in the editor |
 
-* All values of the wrong kind are reported together, one per line, in the order of the file. When there are none, all problems the checks after them find are reported together.
+* All values of the wrong kind are reported together, one per line, in the order of the file. When there are none, all problems the checks after them find are reported together. Past 20, the rest are counted (`and 5 more`).
 * A syntax mistake is reported alone: the rest of the file cannot be read past it.
+* A key written in another case (`"Shell"`), which localcode reads, or in opencode's spelling (`"provider"`, `"agent"`, `"mcp"`) is reported where it is written.
+* A key path writes a name that has `.`, `[`, `]` or `"` in it in brackets: `providers["my.p"].max_concurrent_tasks`.
 * A file listed under `"include"` with any of these mistakes is set aside, and the note that says so carries the same `path:line:column`. A key written twice, or content after the closing `}`, sets such a file aside from v0.199.0.
-* No message quotes a value from the file. A line can hold an API key, and these messages are shown in the desktop window and pasted into issues.
+* No message shows the line it points at, and none quotes an `api_key`, a header value or the value of an `{env:NAME}` variable. A line can hold an API key, and these messages are shown in the desktop window and pasted into issues. A message about a setting such as a profile name, a model or a provider type names the value it refuses.
 
 A key localcode does not read is not an error. Startup goes on, and a note names the key's place and the key it most likely meant:
 
@@ -435,6 +437,7 @@ config: /Users/me/.localcode/config.json:9:3: "defualt_profile" is not a key loc
 ```
 
 * Notes go to the terminal that started localcode. The desktop window does not show them.
+* Past 20 in one file, the rest are counted in one note.
 * Not noted: keys that start with `//`, `$schema`, the names you choose (provider, profile, agent and MCP server names), a key that differs from a known one only in case (it is read), and keys in a file listed under `"include"`, which was written for another program.
 
 #### How config is merged and when it applies

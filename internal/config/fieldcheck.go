@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Two questions about a config file that encoding/json answers without
@@ -111,11 +111,17 @@ func typeIssues(v any, t reflect.Type, path string, out *[]pathIssue) {
 			}
 			// A sentence about one of the object's own keys, such as
 			// "autoupdate is 5 (want true, false, or \"notify\")", is
-			// about that key's line.
+			// about that key's line: the key that, read alone, is refused
+			// in the same words.
 			at := path
 			if m, ok := v.(map[string]any); ok {
 				for _, k := range sortedKeys(m) {
-					if strings.HasPrefix(msg, k+" ") {
+					one, err := json.Marshal(map[string]any{k: m[k]})
+					if err != nil {
+						continue
+					}
+					alone := reflect.New(t).Interface().(json.Unmarshaler).UnmarshalJSON(one)
+					if alone != nil && alone.Error() == uerr.Error() {
 						at = joinPath(path, k)
 						break
 					}
@@ -177,7 +183,7 @@ func shapeIssues(v any, t reflect.Type, path string, out *[]pathIssue) {
 		}
 		fields := fieldsOf(t)
 		for _, k := range sortedKeys(m) {
-			if ft, known := fields.lookup(k); known && ft != nil {
+			if _, ft, known := fields.lookup(k); known && ft != nil {
 				typeIssues(m[k], ft, joinPath(path, k), out)
 			}
 		}
@@ -295,7 +301,7 @@ func unknownKeys(v any, t reflect.Type, path string, out *[]unknownKey) {
 			if strings.HasPrefix(k, "//") || k == "$schema" {
 				continue
 			}
-			ft, known := fields.lookup(k)
+			_, ft, known := fields.lookup(k)
 			if !known {
 				*out = append(*out, unknownKey{path: joinPath(path, k), in: path, key: k, suggest: fields.closest(k)})
 				continue
@@ -367,31 +373,36 @@ func addFields(t reflect.Type, out fieldSet) {
 	}
 }
 
-// lookup finds the field encoding/json would put key into: the exact name
-// first, then one that differs only in case, which encoding/json accepts.
-func (fs fieldSet) lookup(key string) (reflect.Type, bool) {
+// lookup finds the field encoding/json would put key into, and its name:
+// the exact name first, then one that differs only in case, which
+// encoding/json accepts.
+func (fs fieldSet) lookup(key string) (string, reflect.Type, bool) {
 	if ft, ok := fs[key]; ok {
-		return ft, true
+		return key, ft, true
 	}
-	for name, ft := range fs {
+	for _, name := range sortedKeys(fs) {
 		if strings.EqualFold(name, key) {
-			return ft, true
+			return name, fs[name], true
 		}
 	}
-	return nil, false
+	return "", nil, false
 }
 
 // closest is the one field name a mistyped key most likely meant, or ""
 // when none is close or two are equally close.
 func (fs fieldSet) closest(key string) string {
-	names := make([]string, 0, len(fs))
-	for name := range fs {
-		names = append(names, name)
-	}
-	sort.Strings(names)
 	best, bestD, tie := "", 3, false
 	lk := strings.ToLower(key)
-	for _, name := range names {
+	n := utf8.RuneCountInString(key)
+	// In any order: a tie suggests nothing, so which name came first
+	// cannot change the answer.
+	for name := range fs {
+		// Two names further apart in length than that are further apart
+		// than that, and a key with sixty thousand siblings took most of a
+		// second to report when each was measured against every field.
+		if diff := n - utf8.RuneCountInString(name); diff > 2 || diff < -2 {
+			continue
+		}
 		d := editDistance(lk, strings.ToLower(name))
 		switch {
 		case d < bestD:

@@ -181,7 +181,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			sort.Strings(taken)
 			for _, name := range taken {
 				reserved = append(reserved, refusal{
-					path: "profiles." + name,
+					path: joinPath("profiles", name),
 					msg: fmt.Sprintf(
 						"profile %q: a profile whose name begins with %q is reserved for keys read from an opencode file; rename yours",
 						name, reservedProfilePrefix),
@@ -232,7 +232,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			})
 		case clash != "":
 			refusals = append(refusals, refusal{
-				path: spelling + "." + clash,
+				path: joinPath(spelling, clash),
 				msg:  fmt.Sprintf(`server %q is in both %q and "mcp_servers"; keep one of them`, clash, spelling),
 			})
 		default:
@@ -297,7 +297,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			var val bool
 			if err := json.Unmarshal(rawVal, &val); err != nil {
 				refusals = append(refusals, refusal{
-					path: "tools." + k,
+					path: joinPath("tools", k),
 					msg:  fmt.Sprintf(`tools %q is %s, and every entry there is true or false`, k, jsonText(rawVal)),
 				})
 				continue
@@ -332,7 +332,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				// The message names what the person wrote on both sides,
 				// since that is what they will look for in their file.
 				refusals = append(refusals, refusal{
-					path: "tools." + k,
+					path: joinPath("tools", k),
 					msg: fmt.Sprintf(`tools %q and permission %q are the same tools (%s); keep one of them`,
 						k, other, strings.Join(ToolsCoveredBy(targetTool), ", ")),
 				})
@@ -343,7 +343,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			for _, name := range switched {
 				if prev, seen := mappedPerms[name]; seen && prev != decision {
 					refusals = append(refusals, refusal{
-						path: "tools." + k,
+						path: joinPath("tools", k),
 						msg:  fmt.Sprintf(`tools %q conflicts with another entry for %q; keep one of them`, k, name),
 					})
 					conflict = true
@@ -656,7 +656,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			for _, dName := range dpList {
 				if _, exists := providersMap[dName]; exists {
 					refusals = append(refusals, refusal{
-						path: "disabled_providers." + dName,
+						path: joinPath("disabled_providers", dName),
 						msg:  fmt.Sprintf(`disabled_providers lists %q, and this file also defines providers.%s — localcode has no automatic provider loading to switch off, so it would load that block and use it. Remove %q from disabled_providers, or remove the providers.%s block.`, dName, dName, dName, dName),
 					})
 				}
@@ -678,7 +678,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			for _, pName := range pNames {
 				if !epSet[pName] {
 					refusals = append(refusals, refusal{
-						path: "enabled_providers." + pName,
+						path: joinPath("enabled_providers", pName),
 						msg:  fmt.Sprintf(`enabled_providers does not list %q, and this file defines providers.%s — enabled_providers means every other provider is ignored, but localcode would still load that block and use it. Add %q to enabled_providers, or remove the providers.%s block.`, pName, pName, pName, pName),
 					})
 				}
@@ -699,7 +699,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 
 		// provider.<name>.name is INERT (localcode surfaces display map keys).
 		if _, ok := provMap["name"]; ok {
-			ignored = append(ignored, fmt.Sprintf("provider.%s.name", pName))
+			ignored = append(ignored, joinPath("provider", pName)+".name")
 			delete(provMap, "name")
 			provChanged = true
 		}
@@ -738,7 +738,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				provType = "bedrock"
 			default:
 				refusals = append(refusals, refusal{
-					path: fmt.Sprintf("provider.%s.npm", pName),
+					path: joinPath("provider", pName) + ".npm",
 					msg:  fmt.Sprintf(`provider %q: npm is %q, and localcode has no client for it — localcode speaks three protocols (Anthropic messages, Bedrock Converse, OpenAI chat/completions) and installs nothing at runtime. Use "@ai-sdk/openai-compatible" if the endpoint serves /v1/chat/completions.`, pName, npmVal),
 				})
 			}
@@ -750,7 +750,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				provType = "bedrock"
 			default:
 				refusals = append(refusals, refusal{
-					path: fmt.Sprintf("provider.%s.id", pName),
+					path: joinPath("provider", pName) + ".id",
 					msg:  fmt.Sprintf(`provider %q: id is %q and there is no npm, so which client to use is a fact localcode would have to look up in models.dev — it does not. Say npm: "@ai-sdk/openai-compatible" with options.baseURL, or use a provider localcode has a client for.`, pName, idVal),
 				})
 			}
@@ -791,7 +791,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 
 		if hasBaseURL && hasAPI && baseURLVal != apiVal {
 			refusals = append(refusals, refusal{
-				path: fmt.Sprintf("provider.%s.options.baseURL", pName),
+				path: joinPath("provider", pName) + ".options.baseURL",
 				msg:  fmt.Sprintf(`provider %q: api is %q and options.baseURL is %q, which disagree; keep one of them`, pName, apiVal, baseURLVal),
 			})
 		}
@@ -817,7 +817,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				u, err := url.Parse(trimmed)
 				if err != nil {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.%s", pName, usedKey),
+						path: joinPath("provider", pName) + "." + usedKey,
 						msg:  fmt.Sprintf(`provider %q: %s is %q, and localcode's anthropic client always appends /v1/messages, so there is no base_url that reaches the path this names.`, pName, usedKey, rawURL),
 					})
 				} else {
@@ -834,7 +834,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						provChanged = true
 					} else {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("provider.%s.%s", pName, usedKey),
+							path: joinPath("provider", pName) + "." + usedKey,
 							msg:  fmt.Sprintf(`provider %q: %s is %q, and localcode's anthropic client always appends /v1/messages, so there is no base_url that reaches the path this names.`, pName, usedKey, rawURL),
 						})
 					}
@@ -843,7 +843,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 		} else if provType == "openai-compat" {
 			if _, hasExistingBU := provMap["base_url"]; !hasExistingBU {
 				refusals = append(refusals, refusal{
-					path: fmt.Sprintf("provider.%s.npm", pName),
+					path: joinPath("provider", pName) + ".npm",
 					msg:  fmt.Sprintf(`provider %q: npm is "@ai-sdk/openai-compatible" requires options.baseURL or api`, pName),
 				})
 			}
@@ -906,7 +906,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			// Refused provider options
 			if _, ok := optionsMap["endpoint"]; ok {
 				refusals = append(refusals, refusal{
-					path: fmt.Sprintf("provider.%s.options.endpoint", pName),
+					path: joinPath("provider", pName) + ".options.endpoint",
 					msg:  fmt.Sprintf(`provider %q: options.endpoint names a Bedrock VPC endpoint, and localcode's bedrock provider is built from region and profile alone (there is no endpoint to set), so requests would go to the public regional endpoint instead — remove it, or use a provider type whose base_url localcode can set.`, pName),
 				})
 				delete(optionsMap, "endpoint")
@@ -926,7 +926,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				switch {
 				case provType == "bedrock" && !emptyObject(fromOptions):
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.options.headers", pName),
+						path: joinPath("provider", pName) + ".options.headers",
 						msg:  fmt.Sprintf(`provider %q: options.headers sets headers on every request to this provider, and localcode's bedrock requests are built by the AWS SDK, which localcode adds no headers to — the headers named here would not be sent.`, pName),
 					})
 				case provType == "bedrock":
@@ -934,7 +934,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					// block does in localcode's own spelling.
 				case hasExisting && !reflect.DeepEqual(trimmedValues(fromOptions), trimmedValues(existing)):
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.options.headers", pName),
+						path: joinPath("provider", pName) + ".options.headers",
 						msg:  fmt.Sprintf(`provider %q: headers and options.headers are two spellings of the same block, and they disagree; keep one of them`, pName),
 					})
 				default:
@@ -945,7 +945,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			}
 			if _, ok := optionsMap["enterpriseUrl"]; ok {
 				refusals = append(refusals, refusal{
-					path: fmt.Sprintf("provider.%s.options.enterpriseUrl", pName),
+					path: joinPath("provider", pName) + ".options.enterpriseUrl",
 					msg:  fmt.Sprintf(`provider %q: options.enterpriseUrl is GitHub Copilot's enterprise authentication host, and localcode has no Copilot provider — it reaches model endpoints directly rather than through another vendor's client.`, pName),
 				})
 				delete(optionsMap, "enterpriseUrl")
@@ -953,7 +953,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 			}
 			if _, ok := optionsMap["setCacheKey"]; ok {
 				refusals = append(refusals, refusal{
-					path: fmt.Sprintf("provider.%s.options.setCacheKey", pName),
+					path: joinPath("provider", pName) + ".options.setCacheKey",
 					msg:  fmt.Sprintf(`provider %q: options.setCacheKey asks for a prompt cache key on every request, and localcode sends none — the caching this turns on would not happen.`, pName),
 				})
 				delete(optionsMap, "setCacheKey")
@@ -965,7 +965,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					// false is accepted
 				} else {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.options.timeout", pName),
+						path: joinPath("provider", pName) + ".options.timeout",
 						msg:  fmt.Sprintf(`provider %q: options.timeout bounds a request at %s ms, and localcode's model requests have no deadline — the bound written here would not be applied.`, pName, string(rawTO)),
 					})
 				}
@@ -978,7 +978,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					// false is accepted
 				} else {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.options.headerTimeout", pName),
+						path: joinPath("provider", pName) + ".options.headerTimeout",
 						msg:  fmt.Sprintf(`provider %q: options.headerTimeout waits %s ms for response headers and then aborts, and localcode's model requests have no deadline of any kind — this bound would not be applied.`, pName, string(rawHT)),
 					})
 				}
@@ -991,7 +991,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					// false is accepted
 				} else {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.options.chunkTimeout", pName),
+						path: joinPath("provider", pName) + ".options.chunkTimeout",
 						msg:  fmt.Sprintf(`provider %q: options.chunkTimeout aborts a stream when no chunk arrives for %s ms, and localcode does not watch the gap between chunks — a stalled stream would hang until the turn is cancelled.`, pName, string(rawCT)),
 					})
 				}
@@ -1053,7 +1053,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						var fStr string
 						_ = json.Unmarshal(rawFam, &fStr)
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("provider.%s.models.%s.family", pName, mKey),
+							path: joinPath(joinPath("provider", pName)+".models", mKey) + ".family",
 							msg:  fmt.Sprintf(`provider %q model %q: family is %q, and localcode classifies a model by its id — context window, per-family system-prompt text, keep-going budget — with nowhere to record a declared family, so the declaration would be silently dropped. Give the model its real id, or pin the window with the profile's context_window.`, pName, mKey, fStr),
 						})
 					}
@@ -1061,7 +1061,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						var tc bool
 						if json.Unmarshal(rawTC, &tc) == nil && !tc {
 							refusals = append(refusals, refusal{
-								path: fmt.Sprintf("provider.%s.models.%s.tool_call", pName, mKey),
+								path: joinPath(joinPath("provider", pName)+".models", mKey) + ".tool_call",
 								msg:  fmt.Sprintf(`provider %q model %q: tool_call is false, and localcode offers its tools on every turn — this model would be sent the tool schemas the file says it cannot use.`, pName, mKey),
 							})
 						}
@@ -1070,7 +1070,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						var att bool
 						if json.Unmarshal(rawAtt, &att) == nil && !att {
 							refusals = append(refusals, refusal{
-								path: fmt.Sprintf("provider.%s.models.%s.attachment", pName, mKey),
+								path: joinPath(joinPath("provider", pName)+".models", mKey) + ".attachment",
 								msg:  fmt.Sprintf(`provider %q model %q: attachment is false, and localcode sends an attached image to whatever model is in hand — an attachment would be sent to a model the file says cannot take one.`, pName, mKey),
 							})
 						}
@@ -1088,7 +1088,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 								}
 								if !hasImg {
 									refusals = append(refusals, refusal{
-										path: fmt.Sprintf("provider.%s.models.%s.modalities", pName, mKey),
+										path: joinPath(joinPath("provider", pName)+".models", mKey) + ".modalities",
 										msg:  fmt.Sprintf(`provider %q model %q: modalities.input does not include "image", and localcode sends an attached image to whatever model is in hand — remove the field, or attach nothing to this model.`, pName, mKey),
 									})
 								}
@@ -1099,7 +1099,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						var temp bool
 						if json.Unmarshal(rawTemp, &temp) == nil && !temp {
 							refusals = append(refusals, refusal{
-								path: fmt.Sprintf("provider.%s.models.%s.temperature", pName, mKey),
+								path: joinPath(joinPath("provider", pName)+".models", mKey) + ".temperature",
 								msg:  fmt.Sprintf(`provider %q model %q: temperature is false, and localcode sends a profile's temperature to whatever model is in hand — a profile with a temperature would be refused by this model.`, pName, mKey),
 							})
 						}
@@ -1108,7 +1108,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						var reas bool
 						if json.Unmarshal(rawReas, &reas) == nil && !reas {
 							refusals = append(refusals, refusal{
-								path: fmt.Sprintf("provider.%s.models.%s.reasoning", pName, mKey),
+								path: joinPath(joinPath("provider", pName)+".models", mKey) + ".reasoning",
 								msg:  fmt.Sprintf(`provider %q model %q: reasoning is false, and localcode sends a profile's effort as reasoning_effort or as an extended-thinking block — a profile with an effort would ask this model for reasoning the file says it has none of.`, pName, mKey),
 							})
 						}
@@ -1134,32 +1134,32 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 								nameVal = fmt.Sprintf("%q", fld)
 							}
 							refusals = append(refusals, refusal{
-								path: fmt.Sprintf("provider.%s.models.%s.interleaved", pName, mKey),
+								path: joinPath(joinPath("provider", pName)+".models", mKey) + ".interleaved",
 								msg:  fmt.Sprintf(`provider %q model %q: interleaved names %s as the field this model's reasoning arrives in, and localcode reads reasoning only from "reasoning_content" and "reasoning" on an openai-compat stream and cannot be told another field name. Remove it.`, pName, mKey, nameVal),
 							})
 						}
 					}
 					if _, ok := mEntry["options"]; ok {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("provider.%s.models.%s.options", pName, mKey),
+							path: joinPath(joinPath("provider", pName)+".models", mKey) + ".options",
 							msg:  fmt.Sprintf(`provider %q model %q: options carries request settings for this model, and localcode cannot read them — it sends the parameters its own profile describes (max_tokens, temperature, top_p, top_k, effort) and nothing else. Move what you need into the profile, or remove it.`, pName, mKey),
 						})
 					}
 					if _, ok := mEntry["headers"]; ok {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("provider.%s.models.%s.headers", pName, mKey),
+							path: joinPath(joinPath("provider", pName)+".models", mKey) + ".headers",
 							msg:  fmt.Sprintf(`provider %q model %q: headers sets headers on requests for this model, and localcode sends headers per provider, not per model — the headers named here would not be sent. Move them to the provider's options.headers if every model on it may carry them, or give this model a provider block of its own.`, pName, mKey),
 						})
 					}
 					if _, ok := mEntry["variants"]; ok {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("provider.%s.models.%s.variants", pName, mKey),
+							path: joinPath(joinPath("provider", pName)+".models", mKey) + ".variants",
 							msg:  fmt.Sprintf(`provider %q model %q: variants define alternative settings for this model, and localcode has no variants — one profile is one set of settings. Write the settings you want into the profile (effort, temperature, top_p), or remove the block.`, pName, mKey),
 						})
 					}
 					if _, ok := mEntry["provider"]; ok {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("provider.%s.models.%s.provider", pName, mKey),
+							path: joinPath(joinPath("provider", pName)+".models", mKey) + ".provider",
 							msg:  fmt.Sprintf(`provider %q model %q: provider.npm names a different client for this one model, and localcode picks a client per provider, not per model — give the model its own provider block with its own npm and baseURL.`, pName, mKey),
 						})
 					}
@@ -1368,7 +1368,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				// Refusals for agent keys
 				if _, ok := aEntry["disable"]; ok {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("agent.%s.disable", aName),
+						path: joinPath("agent", aName) + ".disable",
 						msg:  fmt.Sprintf(`agent %q: disable is true, and localcode has no switch that turns an agent off — an agent named here is available to /agent, to Tab, and to delegation. Remove the entry instead.`, aName),
 					})
 				}
@@ -1379,14 +1379,14 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						delete(aEntry, "mode")
 					} else {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("agent.%s.mode", aName),
+							path: joinPath("agent", aName) + ".mode",
 							msg:  fmt.Sprintf(`agent %q: mode is %q, and localcode makes every agent in this file both switchable (/agent, Tab) and delegatable (the Task tool) — the half this mode excludes would still be available.`, aName, mStr),
 						})
 					}
 				}
 				if _, ok := aEntry["hidden"]; ok {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("agent.%s.hidden", aName),
+						path: joinPath("agent", aName) + ".hidden",
 						msg:  fmt.Sprintf(`agent %q: hidden asks for this agent to stay out of the menu a person picks from while staying delegatable, and localcode keeps one roster that both the person and the model choose from — /agent, Tab, the /model picker, the Web UI dropdown, the Debate reviewer list. It cannot be hidden from one and not the other. Remove it.`, aName),
 					})
 				}
@@ -1394,7 +1394,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				rawMaxSteps, hasMaxSteps := aEntry["maxSteps"]
 				if hasSteps && hasMaxSteps && !bytes.Equal(bytes.TrimSpace(rawSteps), bytes.TrimSpace(rawMaxSteps)) {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("agent.%s.steps", aName),
+						path: joinPath("agent", aName) + ".steps",
 						msg:  fmt.Sprintf(`agent %q: steps and maxSteps disagree; keep one of them`, aName),
 					})
 				} else if hasMaxSteps && !hasSteps {
@@ -1405,18 +1405,18 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					var vStr string
 					_ = json.Unmarshal(rawV, &vStr)
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("agent.%s.variant", aName),
+						path: joinPath("agent", aName) + ".variant",
 						msg:  fmt.Sprintf(`agent %q: variant is %q, and localcode has no variants — what a variant means lives in opencode's built-in table or in a provider's variants block, neither of which localcode reads. Set the profile's effort instead (off, low, medium, high, xhigh).`, aName, vStr),
 					})
 				}
 				if _, ok := aEntry["options"]; ok {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("agent.%s.options", aName),
+						path: joinPath("agent", aName) + ".options",
 						msg:  fmt.Sprintf(`agent %q: options carries settings localcode cannot read — an agent's model settings live in its profile (max_tokens, temperature, top_p, top_k, effort). Move what you need there, or remove it.`, aName),
 					})
 				}
 				if _, ok := aEntry["color"]; ok {
-					ignored = append(ignored, fmt.Sprintf("agent.%s.color", aName))
+					ignored = append(ignored, joinPath("agent", aName)+".color")
 					delete(aEntry, "color")
 				}
 
@@ -1447,7 +1447,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					profName := "opencode:agent:" + aName
 					if profilesMap[profName] != nil {
 						refusals = append(refusals, refusal{
-							path: fmt.Sprintf("agent.%s.model", aName),
+							path: joinPath("agent", aName) + ".model",
 							msg:  fmt.Sprintf(`agent %q wants to create profile %q, but a hand-written profile already holds that name; rename yours`, aName, profName),
 						})
 					}
@@ -1457,7 +1457,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 						before, after, found := strings.Cut(agentModelStr, "/")
 						if !found {
 							refusals = append(refusals, refusal{
-								path: fmt.Sprintf("agent.%s.model", aName),
+								path: joinPath("agent", aName) + ".model",
 								msg:  fmt.Sprintf(`agent %q: model is %q with no provider in front of it, and localcode does not look models up in a catalogue to find out who serves them.`, aName, agentModelStr),
 							})
 						} else {
@@ -1498,10 +1498,10 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 					// references unknown provider ""`.
 					if provKey == "" {
 						if hasTemp {
-							ignored = append(ignored, fmt.Sprintf("agent.%s.temperature", aName))
+							ignored = append(ignored, joinPath("agent", aName)+".temperature")
 						}
 						if hasTopP {
-							ignored = append(ignored, fmt.Sprintf("agent.%s.top_p", aName))
+							ignored = append(ignored, joinPath("agent", aName)+".top_p")
 						}
 						if curDefaultProfile != "" {
 							aEntry["profile"], _ = json.Marshal(curDefaultProfile)
@@ -1550,7 +1550,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				var p Profile
 				if json.Unmarshal(profilesMap[profName], &p) == nil && p.Provider == pName && blSet[p.Model] {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.blacklist", pName),
+						path: joinPath("provider", pName) + ".blacklist",
 						msg: fmt.Sprintf(`provider %q.blacklist hides %s, and profile %q is that model on that provider. `+
 							`localcode's /model lists profiles and cannot hide one — remove the profile, or the blacklist entry.`,
 							pName, namedAs(blList, providerModelFacts[pName], p.Model), profName),
@@ -1565,7 +1565,7 @@ func NormalizeOpencode(raw []byte) (Normalized, error) {
 				var p Profile
 				if json.Unmarshal(profilesMap[profName], &p) == nil && p.Provider == pName && !wlSet[p.Model] {
 					refusals = append(refusals, refusal{
-						path: fmt.Sprintf("provider.%s.whitelist", pName),
+						path: joinPath("provider", pName) + ".whitelist",
 						msg: fmt.Sprintf(`provider %q.whitelist keeps only the models it lists, and profile %q is %q on that provider, which it does not list. `+
 							`localcode's /model lists profiles and cannot hide one — remove the profile, or add the model.`,
 							pName, profName, p.Model),
