@@ -1,5 +1,59 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes and updates.
+
+**Changed**
+
+* A project's `AGENTS.md` or `CLAUDE.md` imports only from inside its repository, or from its own directory outside one. Only regular files are read, and all imports share a 192 KiB cap. `@` starts an import at the start of a line or after a space. Any path was read, a FIFO included, with no limit. See [AGENTS.md project rules](USAGE.md#agentsmd-project-rules)
+* Apps on this computer turn on only from this computer, and only while localcode serves this computer alone. See [Apps on this computer](USAGE.md#apps-on-this-computer)
+
+**Fixed**
+
+* A question about a path outside the workspace is answered for that use only, whatever scope the answer names. A grant "for this session" answered it, so a link out of the workspace, or a switched workspace, asked nothing
+* An approved directory does not cover a symlink in it that leads out of it
+* `glob` and `grep` do not follow a symlink that leads out of the workspace, and say what they left out. `grep` skips FIFOs, sockets and devices, and could hang on one
+* A `glob` whose wildcard is at the root (`/*`, `C:\*`) asks about the root
+* A permission lookup made while a conversation's log is first read waits for the read. A conversation forgotten during the read keeps none of its grants
+* "Always" on a command that starts with a variable assignment (`FOO=1 make`) is that command. It was every command
+* Reading an empty file says the file is empty. It was an error
+* `check` keeps a bounded share of its output, and a stopped check says it was stopped. Its output was unbounded, and a stop read as a finished check
+* `bash` keeps the exit status of a command that left a background process holding its output, and says what was lost. It reported a failure
+* Windows: with `LocalAppData` unset, the search for Git's shell does not look in the working directory
+* Turning off `/model-invocable` stops a command the model has already called or booked
+* The guidance on verifying work does not say that `check` waits for approval
+* A message typed during a turn's last step is answered as the next message when a tool or the repeat guard ends the turn. It was recorded as delivered and never answered. The Stop hook runs for those turns too
+* A fallback that cannot be built is passed over for the next one. The turn ended on the first model's error
+* A stream that dies after a tool call is not asked again of a fallback
+* Trimming an overflowing history keeps a tool result with its call, and opens on your message. Bedrock and others refused the trimmed history. A trim that can cut nothing ends the turn on the refusal rather than sending the request again
+* Truncated text is cut on character boundaries. Korean and Japanese came out with broken bytes
+* `/rewind` keeps each file's permissions, and `/rewind` and `/redo` skip a path that is a symlink now. A `0600` file came back `0644`, and a link put there since was written through. See [/rewind](USAGE.md#rewind)
+* After a restart, a rewound conversation does not carry the `/rewind` report as the model's own words
+* `/effort` and the effort control follow the model `/model` chose. They read the agent's own model
+* `/context` lists the tools this conversation offers. It listed tools of MCP servers turned off in it
+* A context window probe the turn's end cut short is not remembered. The window was guessed until a restart
+* Compaction names a custom command its summary replaced
+* A rewound or forked conversation keeps the source spans of a sub-agent's result
+* A message sent while a conversation is being deleted is refused. It was accepted for a turn that never ran
+* A refused upload leaves no temporary files
+* The Anthropic key is not sent to another host on a redirect
+* A provider's error text has the key and secret header values removed, for OpenAI-compatible and Anthropic endpoints
+* OpenAI-compatible streams: a `data:` line without a space is read, an error inside the stream fails the turn, and tool calls without an `index` stay apart
+* `localcode doctor` cuts a long refusal on a character boundary
+* Pattern permissions keep the file's order through `{env:}` expansion. Sorted, `{"docs/*": "allow", "*.env": "deny"}` allowed `docs/.env`
+* Saving a setting works over a `null` section and over a one-word `permission`
+* Two settings saved at once are both kept, from two localcode processes too
+* A `tools` entry that switches several tools is checked against each of them for a collision
+* `network.egress.allow` refuses a `*` anywhere but a leading `*.` before a host name
+* An MCP server `cwd` that is drive-relative on Windows (`C:tools`) is refused
+* `null` for `autoupdate`, or for an agent's `tools`, `steps` or `maxSteps`, leaves the key unset
+* `localcode login bedrock` works while `AWS_PROFILE` names the profile it is about to write. A profile named only in a comment is written
+* A checksum published beside an asset is used on a mirror whose URLs carry a query, such as Bitbucket's `?at=`
+* The installation script runs a downloaded command before it replaces the installed one
+* The desktop window's startup update stands this daemon's bookings down while the new version starts, so a booking due then runs once
+* The MSI build refuses a WebView2 bootstrapper whose signature check compared no digests
+
 ## v0.201.0
 
 The desktop window can serve other devices: a browser elsewhere opens the same daemon and conversations the window shows.

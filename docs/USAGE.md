@@ -987,7 +987,7 @@ Each entry under `mcp_servers` is one server. Its tools are named `mcp__<server>
 | `command` | stdio | The program. An array (`["npx", "-y", "pkg"]`) carries the arguments too; `args` beside it stops startup. |
 | `args` | stdio | Arguments |
 | `env` | stdio | Variables added on top of the daemon's environment. `environment` is an alias; both on one server stop startup. |
-| `cwd` | stdio | Working directory, an absolute path. Unset: the daemon's working directory. A relative path stops startup. |
+| `cwd` | stdio | Working directory, an absolute path. Unset: the daemon's working directory. A relative path stops startup, and so does a Windows drive-relative one such as `C:tools`. |
 | `url` | http, sse | `http` or `https` address |
 | `headers` | http, sse | Request headers, such as `Authorization`. Cannot replace protocol headers. `mcp list` and `mcp get` print names, never values. |
 | `enabled` | all | `false` keeps the server from starting |
@@ -1870,15 +1870,23 @@ Order in the prompt: project rules, then global rules, then `instructions` files
 | Form | Resolves against |
 |---|---|
 | `@relative/path` | The directory of the file doing the importing |
-| `@~/path` | Your home directory |
+| `@~/path` | Your home directory. Global rules files only: a project's file cannot reach it. |
 | `@/absolute/path` | That path |
 
 ```markdown
 # AGENTS.md
 Read @README.md for a project overview.
+```
+
+```markdown
+# ~/.localcode/AGENTS.md (global rules)
 Personal workflow: @~/.localcode/my-workflow.md
 ```
 
+* A project's rules file imports from inside its repository only: the nearest directory above it holding `.git`, or its own directory when there is none. Symlinks are followed first, so a link out of the repository is not read. Global rules files import from anywhere.
+* `@` starts an import at the start of a line or after a space. `name@example.com` is text.
+* Only regular files are read. A FIFO, a device or a directory stays in the text as written.
+* All imports of one load share a 192 KiB cap. An import past it stays in the text as written.
 * Imported files may import further files, up to 4 levels deep.
 * `@path` inside a fenced code block or inline code is left alone.
 * An import that cannot be read stays in the text as written.
@@ -2399,7 +2407,7 @@ Without rules, a request appears for: `write_file`, `edit`, `bash` other than a 
 | `read_file`, `write_file`, `edit` | One file each: nothing long to interrupt |
 
 * Queued prompts are dropped with the turn. The transcript records `[cancelled]`.
-* A stopped tool records `not run: the turn was cancelled`, whether the stop came before it started or part way through.
+* A tool stopped before it started records `not run: the turn was cancelled`. A `bash` or `check` command stopped part way keeps what it printed, followed by `(no exit status: cancelled)`.
 * **Ctrl+B** in the TUI is the other answer while a turn waits on one sub-agent: the turn stops waiting and goes on, and the sub-agent keeps running. Its answer is not delivered to that turn; it lands in the task, readable with `/tasks <id>`.
 * During a debate, **Ctrl+B** lets go of every reviewer still reading and the debate ends. **Esc** throws their work away.
 
@@ -2604,7 +2612,7 @@ Undoes the last turn: the model loses that exchange, and files `write_file` and 
 | Target | Result |
 |---|---|
 | The conversation | The model no longer has that exchange. The transcript and log keep it. |
-| Files | Every path `write_file` or `edit` changed goes back to how it was before the turn's first write. A file the turn created is removed. |
+| Files | Every path `write_file` or `edit` changed goes back to how it was before the turn's first write, permissions included. A file the turn created is removed. |
 | The prompt box | The undone prompt returns to the box, when the box is empty |
 
 **Not covered** (the reply lists what it could not restore; coverage follows [Claude Code's checkpointing scope](https://code.claude.com/docs/en/checkpointing)):
@@ -2612,7 +2620,7 @@ Undoes the last turn: the model loses that exchange, and files `write_file` and 
 * Files `bash` wrote, moved, deleted or generated.
 * A background agent's changes: checkpointed in its own child conversation.
 * Your later edits to a restored path: overwritten. The reply lists those paths.
-* Symlinks: skipped.
+* Symlinks: skipped. So is a path that is a symlink now, whatever it was when the turn changed it: the content would go to the link's target. `/redo` skips it the same way.
 * Files over 8 MiB: recorded but not copied; reported as unchanged.
 
 **Refused:** in a scheduled run, in `localcode run`, while a background child of the conversation runs, and while a turn runs. Use version control for anything beyond this.
@@ -3014,7 +3022,7 @@ Profile fields that set the sampling recipe. Leave one out to send nothing for i
 | Rule | Behaviour |
 |---|---|
 | `host.example` | That host exactly |
-| `*.base` | Any sub-domain of `base`, and `base` itself. The only wildcard. |
+| `*.base` | Any sub-domain of `base`, and `base` itself. The only wildcard. A `*` anywhere else, `*.` alone, and `*..base` are refused when the config loads. |
 | A scheme or a port in a rule | Refused when the config loads |
 | Loopback | Always allowed, no entry needed |
 | `enforced: false` | The list is inert: write and read it back before relying on it |
@@ -5922,6 +5930,7 @@ Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit,
 | Condition | Rule |
 |---|---|
 | Where it works | Windows and macOS, with localcode listening on this computer only (the default `127.0.0.1`) and the computer unlocked. On Windows, localcode does not run as administrator. On macOS, localcode does not run as root, runs in the session on the screen, and macOS allows it under Accessibility (see [Apps on macOS](#apps-on-macos)). Otherwise the **Apps** section and the settings row say why it is unavailable. |
+| Who turns it on | You, from this computer, while localcode serves this computer alone. Turning it on from another device, or on a daemon that serves other devices, is refused. |
 | Who connects | Only you, from this computer. Connecting needs a key press or click of yours in the last 3 seconds. The model cannot connect a window. |
 | Windows that cannot be connected, on Windows | localcode's own windows; terminals and shells (Windows Terminal, console windows, cmd, PowerShell and its ISE, WSL, Git Bash, Alacritty, WezTerm, Hyper, Tabby, Termius, MobaXterm, PuTTY); the taskbar and the desktop; Task Manager, Registry Editor, Settings, Control Panel, System Configuration, management consoles, Process Explorer; 1Password, Bitwarden, KeePassXC and KeePass; Remote Desktop, AnyDesk, TeamViewer and VNC Viewer; VMware Workstation and Player, VirtualBox and Hyper-V's virtual machine windows; the consent and sign-in screens; a program running at a higher level than localcode; a window whose program cannot be identified. The picker shows each with the reason. |
 | Windows that cannot be connected, on macOS | localcode's own windows; terminals (Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm and others, also run without their app); Script Editor, Automator, Shortcuts; System Settings, Activity Monitor, Disk Utility, Directory Utility; Keychain Access, Passwords, 1Password, Bitwarden, KeePassXC; Screen Sharing, AnyDesk, VNC Viewer and other remote desktops; Parallels, VMware Fusion, UTM and VirtualBox; the Dock, the menu bar, Control Center, Notification Center, Spotlight, the sign-in screen and password prompts; an app running as another user or as root; a window whose program or app cannot be identified. A hidden app's windows are listed with the reason and can be connected once shown. A window on another Space can be missing from the list: bring it to this Space to connect it. |
@@ -6048,6 +6057,8 @@ A file tool reaching a path outside the conversation's workspace asks a question
 * A background task uses the directories approved by the conversations above it.
 * Both the approvals and the forgets are in the session's log, so a restart brings back exactly what the session had: an approved directory stays approved, and a forgotten one stays forgotten.
 * The boundary compares resolved physical paths, including symlink targets.
+* `grep` and `glob` do not follow a symlink inside the search that leads out of the workspace. The result says what was left out. Searching the link's own path asks the question.
+* A pattern whose wildcard is at the root (`/*`, `C:\*`) is a question about the root.
 * A path that cannot be resolved requires confirmation.
 * A new file is judged by its closest existing ancestor.
 * A dangling symlink is evaluated at its target path.
@@ -6681,7 +6692,7 @@ The proxy is named by host and port only. A proxy variable is named and its valu
 |---|---|
 | Versions | Read from the asset names: `localcode-1.2.3-darwin-universal.tar.gz`, `localcode-1.2.3-windows-amd64.msi`, `localcode-1.2.3-linux-amd64.deb`. The highest version found wins |
 | Source formats | Directory indexes, Bitbucket download listings, artifact-server JSON, git's tree listing (Bitbucket Server `raw`), direct file URLs |
-| Checksum | A sibling `<filename>.sha256` in `sha256sum` format, when published. Without one, the install goes ahead with a **could not be verified** warning |
+| Checksum | A sibling `<filename>.sha256` in `sha256sum` format, when published: `.sha256` is added to the asset's path, and a query such as `?at=` stays. Without one, the install goes ahead with a **could not be verified** warning |
 | Source shown | The panel names the source when it is not the public releases page. The TUI's `/update` reply names it too |
 | Plain http | Allowed. Marked unverified on every check and every install offer, and in the `/update` reply |
 
