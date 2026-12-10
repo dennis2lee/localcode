@@ -47,6 +47,15 @@ func (l *Loop) verifyPolicyFor(advertised []string, skipped bool) string {
 			"covers what you changed, then widen. A change you did not run is a change you are "+
 			"guessing about, and saying so is better than implying otherwise.", how)
 	}
+	// The check tool does not ask, so the sentence about approvals is not
+	// about it. Said of it anyway, the model was told every command waits
+	// for the person and not to run the one that does not. (Found by
+	// review.)
+	if has("check") {
+		return "Verifying your work: the check tool runs without asking, so finish by running it " +
+			"and report what it said. A change you did not run is a change you are guessing about, " +
+			"and saying so is better than implying otherwise."
+	}
 	return fmt.Sprintf("Verifying your work: every command in this session waits for the person to "+
 		"approve it, which costs them attention mid-thought. Do not run %s on your own initiative "+
 		"while iterating. Finish the change, then say in one line what you would run to verify it "+

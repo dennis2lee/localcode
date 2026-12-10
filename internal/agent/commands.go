@@ -198,7 +198,9 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID, agentName, text strin
 	// reason and in the same place: it is a turn in this session, and the
 	// tool call that booked it was inside one. Marked as a command run,
 	// so the one it produces cannot book a third.
-	if line, booked := l.takePendingCommand(sessionID); booked && err == nil {
+	// The switch again, as it stands now: turned off after the booking,
+	// the command does not run. (Found by review.)
+	if line, booked := l.takePendingCommand(sessionID); booked && err == nil && l.ModelInvocableEnabled() {
 		return l.SendMessage(withCommandRun(ctx), sessionID, agentName, line)
 	}
 	return err

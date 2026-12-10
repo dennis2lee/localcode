@@ -93,6 +93,15 @@ func (t CommandTool) Execute(ctx context.Context, input json.RawMessage) tools.R
 			IsError: true, Refused: true,
 		}
 	}
+	// The switch is live. The tool list a request carries was built before
+	// the call, and turning the switch off in between did not stop it.
+	// (Found by review.)
+	if !t.loop.ModelInvocableEnabled() {
+		return tools.Result{
+			Content: "commands run by the model are turned off (/model-invocable). Say what should happen next instead.",
+			IsError: true, Refused: true,
+		}
+	}
 
 	var args struct {
 		Name      string `json:"name"`
@@ -151,12 +160,12 @@ func (l *Loop) modelCommands() []string {
 	for _, name := range l.Config.ModelCommandNames() {
 		add(name)
 	}
-	for _, c := range l.Commands {
+	for _, c := range l.CommandList() {
 		if c.ModelInvocable {
 			add("/" + c.Name)
 		}
 	}
-	for _, s := range l.Skills {
+	for _, s := range l.SkillList() {
 		if s.ModelInvocable {
 			add("/" + s.Name)
 		}
@@ -169,12 +178,12 @@ func (l *Loop) modelCommands() []string {
 // own listing. Empty for a built-in, whose name is its description.
 func (l *Loop) commandDescription(slashed string) string {
 	name := strings.TrimPrefix(slashed, "/")
-	for _, c := range l.Commands {
+	for _, c := range l.CommandList() {
 		if c.Name == name {
 			return c.Description
 		}
 	}
-	for _, s := range l.Skills {
+	for _, s := range l.SkillList() {
 		if s.Name == name {
 			return s.Description
 		}

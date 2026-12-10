@@ -72,12 +72,13 @@ func (l *Loop) statusReport() string {
 	sort.Strings(skillNames)
 	fmt.Fprintf(&b, "\nSkills (%d)%s\n", len(skills), listSuffix(skillNames))
 
-	cmdNames := make([]string, 0, len(l.Commands))
-	for _, c := range l.Commands {
+	cmds := l.CommandList()
+	cmdNames := make([]string, 0, len(cmds))
+	for _, c := range cmds {
 		cmdNames = append(cmdNames, c.Name)
 	}
 	sort.Strings(cmdNames)
-	fmt.Fprintf(&b, "Custom commands (%d)%s\n", len(l.Commands), listSuffix(cmdNames))
+	fmt.Fprintf(&b, "Custom commands (%d)%s\n", len(cmds), listSuffix(cmdNames))
 
 	if agents := l.agentLines(); len(agents) > 0 {
 		fmt.Fprintf(&b, "\nAgents (%d)\n", len(agents))
@@ -136,7 +137,7 @@ func (l *Loop) debugReport(sessionID, agentName string) string {
 	}
 	fmt.Fprintf(&b, "mcp         %d configured, %d connected\n", len(states), connected)
 	fmt.Fprintf(&b, "skills      %d\n", len(l.SkillList()))
-	fmt.Fprintf(&b, "commands    %d\n", len(l.Commands))
+	fmt.Fprintf(&b, "commands    %d\n", len(l.CommandList()))
 	return strings.TrimRight(b.String(), "\n")
 }
 

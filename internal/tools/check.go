@@ -174,7 +174,18 @@ func (c Check) Execute(ctx context.Context, _ json.RawMessage) Result {
 
 	cmd := shell.Command(ctx, command)
 	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	// Capped the way bash's output is, and for its reason: a test run that
+	// prints without end was held in memory whole. (Found by review.)
+	out, err := combinedOutputCapped(cmd)
+	out, err = heldOutput(ctx, out, err)
+	// Stopped, out of time, or never started: no status the command chose,
+	// so not an answer about the code. Reported as bash reports it, rather
+	// than as a check that failed. (Found by review.)
+	if err != nil {
+		if _, exited := exitStatus(err); !commandChoseItsStatus(ctx.Err(), exited) {
+			return Result{Content: withNotice(string(out), killNotice(ctx, timeout, err)), IsError: true}
+		}
+	}
 	// A failing check is not a failing tool. The exit status is the
 	// answer, and reporting it as an error made a red tool line for the
 	// one outcome the caller most wants to read — and, for a reviewer,

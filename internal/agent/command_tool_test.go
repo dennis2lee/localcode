@@ -214,6 +214,10 @@ type booksThenAnswers struct {
 	name  string
 	turns int
 	seen  []string
+	// beforeAnswer, when set, runs as each request after the first
+	// arrives: after the tool call booked the command, before the turn
+	// that booked it ends.
+	beforeAnswer func()
 }
 
 func (m *booksThenAnswers) server(t *testing.T) *httptest.Server {
@@ -241,7 +245,11 @@ func (m *booksThenAnswers) server(t *testing.T) *httptest.Server {
 		m.turns++
 		first := m.turns == 1
 		m.seen = append(m.seen, user)
+		hook := m.beforeAnswer
 		m.mu.Unlock()
+		if !first && hook != nil {
+			hook()
+		}
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		defer w.(http.Flusher).Flush()

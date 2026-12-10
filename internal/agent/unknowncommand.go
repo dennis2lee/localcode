@@ -205,7 +205,7 @@ func (l *Loop) knownCommandNames() []string {
 	for _, c := range SlashCommands() {
 		add(c.Name)
 	}
-	for _, c := range l.Commands {
+	for _, c := range l.CommandList() {
 		add(c.Name)
 	}
 	for _, s := range l.SkillList() {

@@ -880,6 +880,16 @@ func (l *Loop) SetCommands(list []commands.Command) {
 	l.Commands = list
 }
 
+// CommandList reads the loaded custom commands under the lock SetCommands
+// writes them with. "/reset-skills" swaps the list while other
+// conversations' turns read it; read bare, that was a data race on the
+// slice. (Found by review.)
+func (l *Loop) CommandList() []commands.Command {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.Commands
+}
+
 // SessionDir is the directory sessionID's tools work in: the workspace
 // stamped on the session, or the daemon's default when it has none.
 //

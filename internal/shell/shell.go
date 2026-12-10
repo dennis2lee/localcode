@@ -119,7 +119,16 @@ func resolve(goos, configured string, lookPath func(string) (string, error), get
 
 	// Git for Windows, installed without exposing its tools on PATH.
 	// Both the system-wide and the per-user installer locations.
-	for _, root := range []string{getenv("ProgramFiles"), getenv("ProgramFiles(x86)"), filepath.Join(getenv("LocalAppData"), "Programs")} {
+	//
+	// No per-user root without LocalAppData. Joined anyway, it was the
+	// relative "Programs", so a Programs\Git\bin\bash.exe in the working
+	// directory, a repository's own, was picked as the shell. (Found by
+	// review.)
+	perUser := ""
+	if local := getenv("LocalAppData"); local != "" {
+		perUser = filepath.Join(local, "Programs")
+	}
+	for _, root := range []string{getenv("ProgramFiles"), getenv("ProgramFiles(x86)"), perUser} {
 		if root == "" {
 			continue
 		}

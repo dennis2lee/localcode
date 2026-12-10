@@ -1247,7 +1247,7 @@ func (l *Loop) routeModelInvocable(sessionID, text string) (bool, error) {
 // the list deserves to know it was read and refused.
 func (l *Loop) refusedInvocable() []string {
 	var out []string
-	for _, c := range l.Commands {
+	for _, c := range l.CommandList() {
 		if c.Refused != "" {
 			out = append(out, "/"+c.Name+" — "+c.Refused)
 		}

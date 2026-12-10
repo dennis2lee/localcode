@@ -19,12 +19,19 @@ func TestTheVerifyPolicyFollowsThePermissionMode(t *testing.T) {
 		t.Errorf("with permissions skipped: %q", skipped)
 	}
 
-	asking := loop.verifyPolicyFor([]string{"check", "bash"}, false)
+	asking := loop.verifyPolicyFor([]string{"bash"}, false)
 	if !strings.Contains(asking, "waits for the person") {
 		t.Errorf("with approvals on: %q", asking)
 	}
 	if skipped == asking {
 		t.Error("the two modes were told the same thing")
+	}
+
+	// The check tool does not ask in either mode, so the sentence about
+	// approvals is not said of it.
+	checking := loop.verifyPolicyFor([]string{"check", "bash"}, false)
+	if strings.Contains(checking, "waits for the person") || !strings.Contains(checking, "the check tool runs without asking") {
+		t.Errorf("with approvals on and the check tool offered: %q", checking)
 	}
 
 	// A turn with no way to run anything is told nothing, rather than
@@ -52,7 +59,7 @@ func TestTheVerifyPolicyIsTheConversationsMode(t *testing.T) {
 	if loop.skipAllFor(sid) {
 		t.Error("a conversation that turned skip_all off is told its commands run without asking")
 	}
-	act := loop.activationFor(context.Background(), sid, "general-purpose", config.AgentConfig{}, "", config.Profile{}, 0, []string{"check", "bash"})
+	act := loop.activationFor(context.Background(), sid, "general-purpose", config.AgentConfig{}, "", config.Profile{}, 0, []string{"bash"})
 	if act.Flags["skip_permissions"] || !strings.Contains(act.Value(valVerifyPolicy), "waits for the person") {
 		t.Errorf("a conversation that turned skip_all off is given flag %v and %q", act.Flags["skip_permissions"], act.Value(valVerifyPolicy))
 	}

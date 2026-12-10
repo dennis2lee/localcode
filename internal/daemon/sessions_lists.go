@@ -145,8 +145,9 @@ type CommandInfo struct {
 // running a command still goes through POST .../messages like any other
 // message; the server matches "/<name>" there.
 func (d *Daemon) handleListCommands(w http.ResponseWriter, r *http.Request) {
-	out := make([]CommandInfo, 0, len(d.Loop.Commands))
-	for _, c := range d.Loop.Commands {
+	cmds := d.Loop.CommandList()
+	out := make([]CommandInfo, 0, len(cmds))
+	for _, c := range cmds {
 		out = append(out, CommandInfo{Name: c.Name, Description: c.Description})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

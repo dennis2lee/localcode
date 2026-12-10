@@ -155,6 +155,8 @@ type walkNotice struct {
 	unreadable []string // files that could not be opened at all
 	tooLong    []string // files with a line past maxLineBytes
 	skipped    []string // directories not descended into
+	linkedOut  []string // links not followed: they lead outside the workspace
+	special    []string // not regular files: FIFOs, sockets, devices, links to directories
 }
 
 func (n walkNotice) String() string {
@@ -173,6 +175,12 @@ func (n walkNotice) String() string {
 	}
 	if len(n.skipped) > 0 {
 		parts = append(parts, "did not descend into "+nameList(n.skipped))
+	}
+	if len(n.linkedOut) > 0 {
+		parts = append(parts, "did not follow "+nameList(n.linkedOut)+" — a link out of the workspace; search its path to be asked")
+	}
+	if len(n.special) > 0 {
+		parts = append(parts, "skipped "+nameList(n.special)+" — not a regular file")
 	}
 	if len(parts) == 0 {
 		return ""

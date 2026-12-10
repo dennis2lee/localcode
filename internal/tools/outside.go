@@ -93,6 +93,12 @@ func ClassOf(t Tool) OutsideClass {
 // The subject itself when it is a directory (grep is pointed at one), its
 // parent otherwise, and the parent again for a path that does not exist
 // yet, which is the ordinary case for a write.
+//
+// Where the subject leads, and not where it is spelled. A link at
+// <ws>/notes.txt aimed at /secret/creds.txt is a question about /secret:
+// taking the parent before resolving named <ws>, so the prompt offered
+// the workspace itself, and a directory approved earlier covered every
+// link inside it, wherever the link pointed. (Found by review.)
 func OutsideDir(ctx context.Context, subject string) string {
 	full := subject
 	if full == "" {
@@ -103,17 +109,16 @@ func OutsideDir(ctx context.Context, subject string) string {
 			full = filepath.Join(dir, full)
 		}
 	}
-	if fi, err := os.Stat(full); err == nil && fi.IsDir() {
-		if resolved, err := resolvePhysical(full); err == nil {
+	if resolved, err := resolvePhysical(full); err == nil {
+		if fi, err := os.Stat(resolved); err == nil && fi.IsDir() {
 			return resolved
 		}
+		return filepath.Dir(resolved)
+	}
+	if fi, err := os.Stat(full); err == nil && fi.IsDir() {
 		return filepath.Clean(full)
 	}
-	parent := filepath.Dir(full)
-	if resolved, err := resolvePhysical(parent); err == nil {
-		return resolved
-	}
-	return filepath.Clean(parent)
+	return filepath.Clean(filepath.Dir(full))
 }
 
 // UnderDir reports whether path is dir or sits inside it.
@@ -169,5 +174,14 @@ func globSubject(pattern string) string {
 	if len(kept) == 0 {
 		return "."
 	}
-	return filepath.FromSlash(strings.Join(kept, "/"))
+	fixed := filepath.FromSlash(strings.Join(kept, "/"))
+	// An absolute pattern with a wildcard in its first element keeps only
+	// what comes before the root: "/*" and "/[e]tc/*" keep "", which is a
+	// tool with nothing to say, so the boundary never asked; "C:\*" keeps
+	// "C:", which on its own is relative to the drive's current
+	// directory. The listing is of the root. (Found by review.)
+	if filepath.IsAbs(pattern) && !filepath.IsAbs(fixed) {
+		return filepath.VolumeName(pattern) + string(filepath.Separator)
+	}
+	return fixed
 }

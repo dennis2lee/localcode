@@ -189,3 +189,23 @@ func TestStubMessageDependsOnWingetBeingAvailable(t *testing.T) {
 		t.Errorf("without winget, the message does not give a workable path:\n%s", msg)
 	}
 }
+
+// With LocalAppData unset there is no per-user Git root. Joined anyway it
+// was the relative "Programs", found in the working directory, which is
+// a repository's own.
+func TestResolveWindowsDoesNotLookInTheWorkingDirectory(t *testing.T) {
+	var checked []string
+	exists := func(p string) bool {
+		checked = append(checked, p)
+		return !filepath.IsAbs(p) || strings.HasPrefix(p, "Programs")
+	}
+	got := resolve("windows", "", noLookPath, func(string) string { return "" }, exists)
+	if got.posix {
+		t.Errorf("resolve picked %q from %v", got.path, checked)
+	}
+	for _, p := range checked {
+		if strings.HasPrefix(p, "Programs") {
+			t.Errorf("looked at the relative %q", p)
+		}
+	}
+}

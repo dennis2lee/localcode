@@ -73,6 +73,7 @@ func (b Bash) Execute(ctx context.Context, input json.RawMessage) Result {
 	// and the right fallback when nothing has said otherwise.
 	cmd.Dir = WorkingDir(ctx)
 	out, err := combinedOutputCapped(cmd)
+	out, err = heldOutput(ctx, out, err)
 	if err == nil {
 		return Result{Content: withNotice(string(out), "")}
 	}
@@ -250,6 +251,26 @@ func exitStatus(err error) (int, bool) {
 		return code, true
 	}
 	return 0, false
+}
+
+// heldOutput reads past exec.ErrWaitDelay to the shell's own status.
+//
+// The shell exited, and something it started in the background still
+// held the output pipe, so Run waited WaitDelay, closed the pipe, and
+// returned ErrWaitDelay in place of success: `sleep 30 & echo started`
+// was reported as a failure with no exit status, and a model read a
+// server it had started as one that failed to start. Wait returns
+// ErrWaitDelay only when the shell itself succeeded (a failing status
+// comes back as itself), so the answer is success, with a notice saying
+// what was lost. A stop or a timeout is left to killNotice. (Found by
+// review.)
+func heldOutput(ctx context.Context, out []byte, err error) ([]byte, error) {
+	if !errors.Is(err, exec.ErrWaitDelay) || ctx.Err() != nil {
+		return out, err
+	}
+	return []byte(withNotice(string(out), "(the command exited, and something it left running held its output open: "+
+		"what that process printed afterwards was not kept, and it may stop at its next write. "+
+		"Redirect a background process's output, as in `cmd > log 2>&1 &`.)")), nil
 }
 
 // withNotice keeps an empty result from looking like a lost one.

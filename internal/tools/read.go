@@ -134,6 +134,11 @@ func (ReadFile) Execute(ctx context.Context, input json.RawMessage) Result {
 	if offset <= 0 {
 		offset = 1
 	}
+	// An empty file is an answer, not a read past its end: __init__.py,
+	// .gitkeep. Refused, it read as a failure to read. (Found by review.)
+	if total == 0 && offset == 1 {
+		return Result{Content: fmt.Sprintf("[%s is empty]\n", args.Path)}
+	}
 	if offset > total {
 		return Result{
 			Content: fmt.Sprintf("%s has %d line(s); offset %d is past the end", args.Path, total, offset),

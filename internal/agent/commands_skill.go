@@ -447,7 +447,7 @@ func (l *Loop) matchCustomCommand(text string) (commands.Command, string, bool) 
 	if idx := strings.IndexAny(rest, " \t"); idx >= 0 {
 		name, args = rest[:idx], strings.TrimSpace(rest[idx+1:])
 	}
-	for _, c := range l.Commands {
+	for _, c := range l.CommandList() {
 		if c.Name == name {
 			return c, args, true
 		}

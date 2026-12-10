@@ -110,6 +110,9 @@ type PermissionBroker struct {
 	// hydrated marks the sessions whose granted and outside entries have
 	// been rebuilt from the log. See hydrate.
 	hydrated map[string]bool
+	// hydrating is the read of a session's log under way, which the
+	// lookups arriving during it wait for. See hydrate.
+	hydrating map[string]*hydration
 	// rereads counts each session's Reread calls, so a hydrate that read
 	// the log before one installs nothing after it.
 	rereads map[string]int
@@ -224,15 +227,16 @@ func NewPermissionBroker(store *session.Store) *PermissionBroker {
 	var nonce [3]byte
 	_, _ = rand.Read(nonce[:])
 	return &PermissionBroker{
-		idPrefix: "p" + hex.EncodeToString(nonce[:]) + "-",
-		store:    store,
-		pending:  map[string]chan resolution{},
-		shownIn:  map[string][]string{},
-		asking:   map[string]int{},
-		hydrated: map[string]bool{},
-		rereads:  map[string]int{},
-		granted:  map[string]map[string]bool{},
-		outside:  map[string]map[tools.OutsideClass][]string{},
+		idPrefix:  "p" + hex.EncodeToString(nonce[:]) + "-",
+		store:     store,
+		pending:   map[string]chan resolution{},
+		shownIn:   map[string][]string{},
+		asking:    map[string]int{},
+		hydrated:  map[string]bool{},
+		hydrating: map[string]*hydration{},
+		rereads:   map[string]int{},
+		granted:   map[string]map[string]bool{},
+		outside:   map[string]map[tools.OutsideClass][]string{},
 	}
 }
 
@@ -263,8 +267,13 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 		// its answer covers one use, and so does nothing remembered. A
 		// write into .git is one (tools.Outcome.GitDir), and a grant for
 		// "notes.txt" must not cover notes.txt once it is a link into .git.
+		//
+		// Never a boundary question. It is asked "whatever the tool's rules
+		// allow", and a grant for notes.txt covered notes.txt once it was
+		// a link out of the workspace, and a path in the workspace a
+		// conversation had moved away from. (Found by review.)
 		rule := config.PermissionRuleFor(toolName, subject)
-		if !ask.Once && b.coveredBySession(ctx, sessionID, toolName, subject, rule) {
+		if !ask.Once && ask.Outside == tools.OutsideNone && b.coveredBySession(ctx, sessionID, toolName, subject, rule) {
 			return true, nil
 		}
 		// A directory this conversation already approved leaving the
@@ -306,8 +315,9 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 			// the user guess.
 			"rule": rule.Match,
 			// No "always" for a question about something that ends with
-			// this daemon (tools.Ask.Ephemeral).
-			"can_always": b.ConfigPath != "" && !ask.Once && !ask.Ephemeral,
+			// this daemon (tools.Ask.Ephemeral), nor for a boundary
+			// question, whose answers are about a place (applyScope).
+			"can_always": canAlways(b.ConfigPath, ask),
 			// Only this use can be approved: clients offer allow and deny.
 			"once": ask.Once,
 			// Equal for requests that say and grant the same thing, so a
@@ -344,7 +354,7 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 				// the conversation on screen would be misleading.
 				"description":  fmt.Sprintf("[background task %s] %s", sessionID, description),
 				"rule":         rule.Match,
-				"can_always":   b.ConfigPath != "" && !ask.Once && !ask.Ephemeral,
+				"can_always":   canAlways(b.ConfigPath, ask),
 				"once":         ask.Once,
 				"ephemeral":    ask.Ephemeral,
 				"task_session": sessionID,
@@ -382,6 +392,12 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 				// Nothing is written to config.json about something
 				// that ends with this daemon, whatever the client sent.
 				res.scope = ScopeSession
+			}
+			if ask.Outside != tools.OutsideNone && (res.scope == ScopeSession || res.scope == ScopeAlways) {
+				// A boundary question offers neither. Taken from a
+				// client anyway, they granted a tool rule for the path
+				// and wrote it to config.json. (Found by review.)
+				res.scope = ScopeOnce
 			}
 			if res.allow {
 				b.applyScope(sessionID, toolName, rule, ask, res.scope)
@@ -422,6 +438,14 @@ func (b *PermissionBroker) Func() tools.PermissionFunc {
 			return false, ctx.Err()
 		}
 	}
+}
+
+// canAlways is whether a question offers "always": there is a file to
+// write it to, and the question is not one answered for this use only,
+// about something that ends with this daemon, or about leaving the
+// workspace.
+func canAlways(configPath string, ask tools.Ask) bool {
+	return configPath != "" && !ask.Once && !ask.Ephemeral && ask.Outside == tools.OutsideNone
 }
 
 // applyScope is what an allow means beyond this one call.
@@ -625,16 +649,60 @@ func (b *PermissionBroker) isGranted(sessionID, toolName, pattern string) bool {
 // all once the session has been re-read since the log was: what it read
 // is the copy Reread was called to replace, a directory forgotten since
 // included. The next lookup reads the session again.
+//
+// Marked hydrated when what was read is installed, not before the read.
+// Marked first, a second lookup arriving during the read found the mark,
+// read the still empty grants and asked again; and a read that failed
+// left the mark, so nothing was read again. A lookup that finds a read
+// under way waits for it, and one that finds the session unmarked after
+// it reads the log itself. (Found by review.)
 func (b *PermissionBroker) hydrate(sessionID string) {
-	b.mu.Lock()
-	if b.hydrated[sessionID] {
+	for {
+		b.mu.Lock()
+		if b.hydrated[sessionID] {
+			b.mu.Unlock()
+			return
+		}
+		// Waited for only when it began after the last Reread. One a
+		// Reread overtook installs nothing, so this reads the log itself
+		// rather than wait for it.
+		if h, ok := b.hydrating[sessionID]; ok && h.reread == b.rereads[sessionID] {
+			b.mu.Unlock()
+			<-h.done
+			// Installed, or failed, or overtaken by a Reread: look again.
+			// A caller reads the log itself at most once, so a log that
+			// cannot be read does not loop.
+			continue
+		}
+		if b.hydrating == nil {
+			b.hydrating = map[string]*hydration{}
+		}
+		h := &hydration{done: make(chan struct{}), reread: b.rereads[sessionID]}
+		b.hydrating[sessionID] = h
+		b.mu.Unlock()
+
+		b.readGrants(sessionID, h.reread)
+
+		b.mu.Lock()
+		if b.hydrating[sessionID] == h {
+			delete(b.hydrating, sessionID)
+		}
+		close(h.done)
 		b.mu.Unlock()
 		return
 	}
-	b.hydrated[sessionID] = true
-	reread := b.rereads[sessionID]
-	b.mu.Unlock()
+}
 
+// hydration is a read of a session's log under way: closed when it ends,
+// and the Reread count it began at.
+type hydration struct {
+	done   chan struct{}
+	reread int
+}
+
+// readGrants is one read of the log for hydrate, installed and marked
+// under the lock, unless a Reread came first.
+func (b *PermissionBroker) readGrants(sessionID string, reread int) {
 	evs, err := b.store.Events(sessionID, 0)
 	if err != nil {
 		return
@@ -653,6 +721,7 @@ func (b *PermissionBroker) hydrate(sessionID string) {
 	if b.rereads[sessionID] != reread {
 		return
 	}
+	b.hydrated[sessionID] = true
 	for k := range read.granted[sessionID] {
 		if b.granted[sessionID] == nil {
 			b.granted[sessionID] = map[string]bool{}
@@ -883,11 +952,23 @@ func (b *PermissionBroker) Reread(sessionID string) {
 // ForgetSession drops a session's remembered approvals, so a deleted
 // session doesn't keep granting permissions to an id that could later be
 // reused, and so the map doesn't grow forever.
+//
+// The session stays marked as read, so nothing reads its log again: what
+// was forgotten stays forgotten. A read under way is overtaken as a
+// Reread overtakes it, so it installs nothing after this. Finishing after
+// it, such a read put the deleted session's grants back, for an id used
+// again to inherit. (Found by review.)
 func (b *PermissionBroker) ForgetSession(sessionID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.granted, sessionID)
 	delete(b.outside, sessionID)
+	b.hydrated[sessionID] = true
+	if _, reading := b.hydrating[sessionID]; reading {
+		b.rereads[sessionID]++
+	} else {
+		delete(b.rereads, sessionID)
+	}
 }
 
 // ShownIn reports whether the question id is waiting on an answer and was

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -83,8 +84,13 @@ func (Glob) Execute(ctx context.Context, input json.RawMessage) Result {
 		if err != nil {
 			return Result{Content: fmt.Sprintf("glob %s: %v", args.Pattern, err), IsError: true}
 		}
+		matches, dropped := withoutLinkedOut(ctx, args.Pattern, matches)
 		sort.Strings(matches)
-		return Result{Content: strings.Join(relativeTo(WorkingDir(ctx), matches), "\n")}
+		out := strings.Join(relativeTo(WorkingDir(ctx), matches), "\n")
+		if n := linkedOutNotice(dropped); n != "" {
+			out += "\n" + n
+		}
+		return Result{Content: out}
 	}
 
 	matches, notice, err := smartGlob(ctx, pattern)
@@ -94,12 +100,16 @@ func (Glob) Execute(ctx context.Context, input json.RawMessage) Result {
 	if err != nil {
 		return Result{Content: fmt.Sprintf("glob %s: %v", args.Pattern, err), IsError: true}
 	}
+	matches, dropped := withoutLinkedOut(ctx, args.Pattern, matches)
 	sort.Strings(matches)
 	out := strings.Join(relativeTo(WorkingDir(ctx), matches), "\n")
 	if out == "" {
 		out = "no files match " + args.Pattern
 	}
 	if n := notice.String(); n != "" {
+		out += "\n" + n
+	}
+	if n := linkedOutNotice(dropped); n != "" {
 		out += "\n" + n
 	}
 	return Result{Content: out}
@@ -484,6 +494,21 @@ func grepWalk(ctx context.Context, re *regexp.Regexp, root, base string, smart b
 			notice.capped = true
 			return filepath.SkipAll
 		}
+		// A link is where it leads. The boundary judged the path the grep
+		// was given, and a file link inside it aimed out of the workspace
+		// was opened and searched with no question asked: read_file on the
+		// same link asks. (Found by review.)
+		if d.Type()&fs.ModeSymlink != 0 && leadsOutside(base, root, path) {
+			notice.linkedOut = append(notice.linkedOut, relName(base, path))
+			return nil
+		}
+		// Only regular files are opened. Opening a FIFO with no writer
+		// blocks in the kernel, where no context reaches, so Stop could not
+		// end the turn. (Found by review.)
+		if fi, err := os.Stat(path); err == nil && !fi.Mode().IsRegular() {
+			notice.special = append(notice.special, relName(base, path))
+			return nil
+		}
 
 		f, err := os.Open(path)
 		if err != nil {
@@ -556,6 +581,63 @@ func grepWalk(ctx context.Context, re *regexp.Regexp, root, base string, smart b
 		return nil
 	})
 	return b.String(), notice, walkErr
+}
+
+// leadsOutside reports a link met during a walk whose target is neither
+// under the walk's root nor in the workspace base: a place the boundary
+// was never asked about. No workspace means no boundary, so nothing
+// leads out of it. A target that cannot be resolved counts as outside,
+// as it does for OutsideWorkspace.
+func leadsOutside(base, root, path string) bool {
+	if base == "" {
+		return false
+	}
+	target, err := resolvePhysical(path)
+	if err != nil {
+		return true
+	}
+	return !UnderDir(root, target) && !UnderDir(base, target)
+}
+
+// withoutLinkedOut drops the matches a wildcard reached by passing
+// through a directory link out of the workspace. "[l]ink/*" and "*/*"
+// have the workspace as their fixed part, so the boundary did not ask,
+// and filepath.Glob follows the link and lists the other directory;
+// "link/*" asks, because its fixed part is the link. A match is kept
+// when the directory it was listed from is under the pattern's fixed
+// part or in the workspace. A pattern with no wildcard is left alone:
+// the boundary judged all of it. (Found by review.)
+func withoutLinkedOut(ctx context.Context, pattern string, matches []string) ([]string, int) {
+	base := WorkingDir(ctx)
+	if base == "" || !strings.ContainsAny(filepath.ToSlash(pattern), "*?[") {
+		return matches, 0
+	}
+	root := resolve(ctx, globSubject(filepath.Clean(pattern)))
+	reach := map[string]bool{}
+	kept := matches[:0]
+	dropped := 0
+	for _, m := range matches {
+		parent := filepath.Dir(m)
+		ok, seen := reach[parent]
+		if !seen {
+			ok = UnderDir(root, parent) || UnderDir(base, parent)
+			reach[parent] = ok
+		}
+		if ok {
+			kept = append(kept, m)
+		} else {
+			dropped++
+		}
+	}
+	return kept, dropped
+}
+
+// linkedOutNotice says what withoutLinkedOut left out, or "".
+func linkedOutNotice(dropped int) string {
+	if dropped == 0 {
+		return ""
+	}
+	return fmt.Sprintf("[left out %d match(es) reached through a link out of the workspace; glob the link's own path to be asked]", dropped)
 }
 
 // clipLine cuts one matching line down to something worth quoting, on a
