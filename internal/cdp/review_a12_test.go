@@ -2,6 +2,7 @@ package cdp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func TestA12ACallAndACloseDoNotWaitOnABrowserThatStoppedReading(t *testing.T) {
 // fill sends commands of 256 KiB to a browser that reads nothing, with
 // Go, which returns once each is written, until 64 are sent or one write
 // fails. Each send must return within bound.
-func fill(t *testing.T, c *Conn, bound time.Duration) {
+func fill(t *testing.T, c *Conn, bound time.Duration) error {
 	t.Helper()
 	payload := map[string]string{"text": strings.Repeat("a", 256<<10)}
 	for i := 0; i < 64; i++ {
@@ -61,15 +62,16 @@ func fill(t *testing.T, c *Conn, bound time.Duration) {
 			select {
 			case err := <-ch:
 				if err != nil {
-					return
+					return fmt.Errorf("send %d: %w", i, err)
 				}
 			default:
 			}
 		case <-time.After(bound):
 			t.Errorf("send %d with no deadline of its own waited past %s", i, bound)
-			return
+			return nil
 		}
 	}
+	return nil
 }
 
 // A command with no deadline of its own, to a browser that stopped
@@ -89,11 +91,11 @@ func TestA12AWriteWithNoDeadlineOfItsOwnIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	fill(t, c, 3*time.Second)
+	sendErr := fill(t, c, 3*time.Second)
 	select {
 	case <-c.done:
 	case <-time.After(3 * time.Second):
-		t.Error("the connection went on after a frame was cut short")
+		t.Errorf("the connection went on after a frame was cut short (the sends ended with %v)", sendErr)
 	}
 }
 

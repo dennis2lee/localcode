@@ -22,6 +22,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -156,7 +158,7 @@ func (c *wsConn) writeFrame(op byte, p []byte, deadline time.Time) error {
 	}
 	_ = c.conn.SetWriteDeadline(deadline)
 	if n, err := c.conn.Write(append(header, masked...)); err != nil {
-		if n > 0 {
+		if n > 0 || (writeCountLost && errors.Is(err, os.ErrDeadlineExceeded)) {
 			// Part of a frame went out: the stream carries nothing more.
 			c.closed = true
 			_ = c.conn.Close()
@@ -165,6 +167,12 @@ func (c *wsConn) writeFrame(op byte, p []byte, deadline time.Time) error {
 	}
 	return nil
 }
+
+// writeCountLost is true where a write its deadline cancelled can report
+// no bytes with part of the frame gone: Windows counts a cancelled
+// overlapped send as it likes, and leaves the socket in no known state.
+// Found by the Windows CI run of the review's test.
+const writeCountLost = runtime.GOOS == "windows"
 
 // readMessage returns the next text or binary message, answering pings and
 // reassembling fragments on the way. errClosed once the peer has closed.
