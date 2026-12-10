@@ -97,6 +97,10 @@ func TestWindowListenIn(t *testing.T) {
 			t.Errorf("%s: %q, %v; want %q", body, v, err, want)
 		}
 	}
+	zoned := write("{\n  \"window_listen\": \"[fe80::1%en0]:4096\"\n}")
+	if _, err := WindowListenIn(zoned); err == nil || !strings.HasPrefix(err.Error(), "config "+zoned+":2:20: window_listen cannot be an IPv6 address with a zone") {
+		t.Errorf("a zoned address: %v", err)
+	}
 	p := write("{\n  \"window_listen\": \"{env:LC_TEST_UNSET_ADDR}\"\n}")
 	if _, err := WindowListenIn(p); err == nil || !strings.HasPrefix(err.Error(), "config "+p+":2:20: LC_TEST_UNSET_ADDR is not set") {
 		t.Errorf("an unset variable: %v", err)

@@ -276,7 +276,7 @@ localcode run "/review staged"          # a slash command, skill or custom comma
 
 ### Desktop window (experimental)
 
-The Web UI in a native window, with its own daemon, on a private loopback port unless [`window_listen`](#serving-other-devices-from-the-window) sets another address.
+The Web UI in a native window, with its own daemon, on a private loopback port unless [`window_listen`](#serving-other-devices-from-the-window) or `--listen` sets another address.
 
 | Platform | How you get it | Engine |
 |---|---|---|
@@ -738,7 +738,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `default_profile` | none | The profile a conversation runs on unless its agent names another. Required unless every agent used names a profile; `general-purpose` with no `agents` entry names none. |
 | `default_agent` | `general-purpose` | The agent the TUI starts on when `--agent` is omitted. Must name an `agents` entry or `general-purpose`. `localcode run` does not read it. See [Default agent](#default-agent). |
 | `default_workspace` | unset | The directory the desktop window starts in: its first conversations' workspace, and the project its config, skills and commands are read from. An absolute path, or one that starts with `~/`. Unset: the directory the window was started in, except that a window macOS starts in `/` (the Dock, Finder, a login item) starts in the home directory. Read from `~/.localcode/config.json`, or the file `--config` names, before any other file. A value that names no directory is logged, and the window starts where it was started. The terminal modes start where the terminal is. |
-| `window_listen` | unset | Where the desktop window serves its page, `host:port`, so a browser on another device opens the same daemon. Unset: a loopback port of the window's own. Read from `~/.localcode/config.json`, or the file `--config` names, never from a project's file. A value that is not `host:port` with a port from 1 to 65535 keeps the window on an error screen. See [Serving other devices from the window](#serving-other-devices-from-the-window). |
+| `window_listen` | unset | Where the desktop window serves its page, `host:port`, so a browser on another device opens the same daemon. Unset: a loopback port of the window's own. Read from `~/.localcode/config.json`, or the file `--config` names, never from a project's file. A value that is not `host:port` with a port from 1 to 65535, or an IPv6 address with a zone (`fe80::1%en0`), keeps the window on an error screen. See [Serving other devices from the window](#serving-other-devices-from-the-window). |
 | `instructions` | none | Extra instruction files and glob patterns, added to the workspace rules. Relative to the project. An absolute path, a path that leaves the project, or a URL stops startup. See [Additional instruction files](#additional-instruction-files). |
 | `include` | none | Files written for another program to read under this one. See [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code). |
 | `shell` | `sh` (Windows: below) | The program every `bash` call, hook and custom command runs under. A shell that is not POSIX turns every `bash` allow rule into a prompt. See [Naming the shell](#naming-the-shell). |

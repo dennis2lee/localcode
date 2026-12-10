@@ -30,12 +30,13 @@ import (
 
 // Launch opens the window first and does the slow work behind it.
 //
-// start is called on its own goroutine once the window is up. It reports
-// what it is doing through the progress func it is given — each call
-// replaces the splash screen's status line — and returns the handler to
-// show when it is finished. Only then is the server bound and the window
-// pointed at it: on listen when it is set (window_listen or --listen),
-// else on a loopback port of the window's own.
+// start is called on its own goroutine once the window is up and its
+// address is bound: listen when it is set (window_listen or --listen),
+// else a loopback port of the window's own. It reports what it is doing
+// through the progress func it is given — each call replaces the splash
+// screen's status line — and returns the handler to show when it is
+// finished. Only then is the window pointed at it, and its own port
+// remembered.
 //
 // The order is the point. Building a daemon means reading config,
 // opening providers, loading every session from disk and handshaking
@@ -160,7 +161,7 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 		// daemon started first would run behind the error screen, beside
 		// the one on the port and over the same ~/.localcode, with any
 		// successor a startup update had spawned for it.
-		lns, origin, lerr := bindWindow(listen)
+		lns, origin, remember, lerr := bindWindow(listen)
 		if lerr != nil {
 			startErr = lerr
 			w.Dispatch(func() { w.Eval(jsCall("lcFailed", startErr.Error())) })
@@ -176,6 +177,7 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 			w.Dispatch(func() { w.Eval(jsCall("lcFailed", err.Error())) })
 			return
 		}
+		remember()
 		for _, ln := range lns {
 			go func() { _ = http.Serve(ln, handler) }()
 		}
@@ -251,18 +253,23 @@ func closeListeners(lns []net.Listener) {
 }
 
 // bindWindow binds where the window serves and says where it loads its
-// page from. Only the loopback port it picked itself is remembered: an
+// page from. remember writes down the port, to be called once the
+// daemon has started: a window whose start fails, while another window
+// has the remembered port, would otherwise replace it with one nobody
+// serves on. Only the loopback port it picked itself is remembered: an
 // address somebody set is in their config already, and writing it down
 // would bring it back as the loopback port after they took it out.
-func bindWindow(listen string) ([]net.Listener, string, error) {
-	lns, err := listenWindow(listen)
+func bindWindow(listen string) (lns []net.Listener, origin string, remember func(), err error) {
+	lns, err = listenWindow(listen)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
+	bound := lns[0].Addr().String()
+	remember = func() {}
 	if listen == "" {
-		rememberPort(lns[0].Addr().String())
+		remember = func() { rememberPort(bound) }
 	}
-	return lns, windowOrigin(lns[0].Addr().String()), nil
+	return lns, windowOrigin(bound), remember, nil
 }
 
 // listenWindow binds where the window serves: listen when it is set,

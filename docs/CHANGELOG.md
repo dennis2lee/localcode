@@ -11,7 +11,7 @@ The desktop window can serve other devices: a browser elsewhere opens the same d
 
 **Changed**
 
-* A desktop window that serves beyond this computer offers no install button, folder picker or reveal, apps on this computer, or remote desktops, as `--listen` already did for the other modes. The daemon a startup update starts behind the window follows the same rules
+* A desktop window that serves beyond this computer offers no install button or `/update`, folder picker or reveal, apps on this computer, or remote desktops, as `--listen` already did for the other modes. The daemon a startup update starts behind the window follows the same rules
 
 **Fixed**
 

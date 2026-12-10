@@ -52,7 +52,8 @@ func DefaultWorkspaceIn(path string) (string, error) {
 // default_workspace: only that key, so the rest of the file is the
 // loader's to report on. A missing file or key, or an empty value, is "".
 // A value that is not host:port with a port from 1 to 65535, written as a
-// plain number, is refused at its place in the file: a window that cannot
+// plain number, or that has an IPv6 zone, is refused at its place in the
+// file: a window that cannot
 // say where it serves has nowhere to serve.
 func WindowListenIn(path string) (string, error) {
 	data, err := os.ReadFile(path)
@@ -89,6 +90,12 @@ func WindowListenIn(path string) (string, error) {
 	if err != nil || perr != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port ||
 		strings.ContainsFunc(host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return "", valueError(path, data, clean, "window_listen", fmt.Sprintf("%s, not %q", msg, addr))
+	}
+	// A zone (fe80::1%en0) names an interface of this computer, which a
+	// browser on another one cannot use, and browsers do not open such an
+	// address at all.
+	if strings.Contains(host, "%") {
+		return "", valueError(path, data, clean, "window_listen", fmt.Sprintf("window_listen cannot be an IPv6 address with a zone, as %q is: a browser cannot open it", addr))
 	}
 	return addr, nil
 }
