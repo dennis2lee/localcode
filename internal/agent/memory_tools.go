@@ -174,7 +174,26 @@ func (MemorySaveTool) RequiresPermission(input json.RawMessage) bool {
 // the name, so a rule can allow one scope without the other.
 func (MemorySaveTool) Subject(input json.RawMessage) string {
 	a, _ := parseMemoryArgs(input)
-	return strings.ToLower(strings.TrimSpace(a.Scope)) + ":" + strings.TrimSpace(a.Name)
+	return memorySubject(a.Scope, a.Name)
+}
+
+// memorySubject is the scope and the name as the tool acts on them. The
+// name is normalized the way the save and the forget normalize it, so a
+// rule on "user:prefers-tabs" also holds for "Prefers_Tabs" and
+// "prefers-tabs.md". An omitted scope is matched as project, which is
+// where a forget or a restore without one acts unless a session note of
+// that name exists. Both were read as written, and passed a deny rule the
+// call then acted against. (Found by review.)
+func memorySubject(scope, name string) string {
+	sc := strings.ToLower(strings.TrimSpace(scope))
+	if sc == "" {
+		sc = string(memory.ScopeProject)
+	}
+	n := strings.TrimSpace(name)
+	if norm, err := memory.NormalizeName(name); err == nil {
+		n = norm
+	}
+	return sc + ":" + n
 }
 
 func (MemorySaveTool) Describe(input json.RawMessage) string {
@@ -221,7 +240,15 @@ func (t MemorySaveTool) Execute(ctx context.Context, input json.RawMessage) tool
 	if err != nil {
 		return memoryErr("%v", err)
 	}
-	if reason, secret := memory.LooksSecret(a.Name+"\n"+a.Description+"\n"+a.Content, secretsKnown(l)); secret {
+	// Checked as written and as it will be stored: the store drops
+	// invisible characters, and a key with one inside passed the check
+	// and was then written whole. (Found by review.)
+	text := a.Name + "\n" + a.Description + "\n" + a.Content
+	reason, secret := memory.LooksSecret(text, secretsKnown(l))
+	if !secret {
+		reason, secret = memory.LooksSecret(memory.Sanitize(text), secretsKnown(l))
+	}
+	if secret {
 		return memoryErr("not saved: %s. Memory is read back into later sessions and shown in /memory; record where the credential lives (an environment variable, a keychain entry), never its value.", reason)
 	}
 	if r := durableWriteRefused(l, sessionID, scope); r != nil {
@@ -632,7 +659,7 @@ func (MemoryForgetTool) RequiresPermission(input json.RawMessage) bool {
 
 func (MemoryForgetTool) Subject(input json.RawMessage) string {
 	a, _ := parseMemoryArgs(input)
-	return strings.ToLower(strings.TrimSpace(a.Scope)) + ":" + strings.TrimSpace(a.Name)
+	return memorySubject(a.Scope, a.Name)
 }
 
 func (MemoryForgetTool) Describe(input json.RawMessage) string {

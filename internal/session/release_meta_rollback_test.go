@@ -477,7 +477,9 @@ func TestAFailedRetrieveLeavesTheArchiveAndEveryOrderAsTheyWere(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := s.Retrieve("s1"); err != errInjectedWrite {
+	// errors.Is: every write fails here, so the put-back of the file
+	// already written fails too, and the error says so as well.
+	if _, err := s.Retrieve("s1"); !errors.Is(err, errInjectedWrite) {
 		t.Fatalf("Retrieve under a failing write returned err = %v, want the write error itself", err)
 	}
 

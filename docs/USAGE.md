@@ -1181,7 +1181,7 @@ A pattern is a glob: `*` matches any run of characters, `/` included, and `?` ex
 | `check` | The configured `verify_command` |
 | `Debate` | `<reviewers>: <task summary>` |
 | `Schedule` | `<time as written>: <prompt summary>` |
-| `memory_save`, `memory_forget` | `<scope>:<name>`, such as `user:prefers-tabs` |
+| `memory_save`, `memory_forget` | `<scope>:<name>`, such as `user:prefers-tabs`. The name is normalized as the note's file name is, so the rule also matches `Prefers_Tabs` and `prefers-tabs.md`. A `memory_forget` without a scope is matched as `project`. |
 | `browser` | The address of a `navigate`, normalized as the browser opens it. Other actions have no subject. A `deny` rule also refuses any action on a page whose address it matches, for every agent. |
 | `ssh` | A command `run` sends, checked as a shell line. It is split as bash splits it only when the remote shell is an integrated bash or zsh; otherwise an allow becomes ask. A grant covers the command on every host. |
 | `ssh_connect` | Where a connection goes: `<alias> user@host:port via <jump>,<jump>`, the alias only when it differs from the host, `via` only with jump hosts. A deny also keeps the model out of a terminal the person opened to that host. |
@@ -6402,7 +6402,7 @@ Updates install at startup by default. The debug log is off until you turn it on
 | Response cap | None |
 | Removed | Never, by localcode. Turning it off leaves the files. A prompt that made no model call (a slash command, a turn that failed before the first request) leaves no file |
 
-Credentials are replaced with `[redacted]`, by header name: `Authorization`, `x-api-key`, `api-key`, `x-goog-api-key`, `proxy-authorization`, `cookie`, `set-cookie`, `x-amz-security-token`, `x-amz-content-sha256`, and every header a provider's [`headers`](#provider-headers) block adds, in the request and in a response that repeats them.
+Credentials are replaced with `[redacted]`: a password in the request URL, the value of a credential query parameter (`key`, `api-key`, `api_key`, `apikey`, `token`, `access_token`, `sig`, `signature`, `x-amz-security-token`, `x-amz-signature`, `x-amz-credential`), and, by header name, `Authorization`, `x-api-key`, `api-key`, `x-goog-api-key`, `proxy-authorization`, `cookie`, `set-cookie`, `x-amz-security-token`, `x-amz-content-sha256`, and every header a provider's [`headers`](#provider-headers) block adds, in the request and in a response that repeats them.
 
 Everything else is in the file: the system prompt, this project's rules, the auto-memory index, every file the model read and every command it ran. Read one before sharing it.
 

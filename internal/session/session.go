@@ -341,6 +341,29 @@ func (s *Store) loadDeferred(sessionID string) error {
 	return nil
 }
 
+// lockLoaded returns sessionID's state with its log in memory and s.mu
+// held. Archive can put a log away between loadDeferred and the lock, and
+// a reader that went on read an empty log for a conversation with events.
+// So the flag is checked under the lock, and the load repeated until it
+// holds. (Found by review.)
+func (s *Store) lockLoaded(sessionID string) (*sessionState, error) {
+	for {
+		if err := s.loadDeferred(sessionID); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		st, ok := s.sessions[sessionID]
+		if !ok {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("session %s not found", sessionID)
+		}
+		if st.loaded {
+			return st, nil
+		}
+		s.mu.Unlock()
+	}
+}
+
 // LastActive is when work last happened in the session, or when it was
 // made if none has: the time a session list shows.
 func (s Session) LastActive() time.Time {
@@ -413,7 +436,11 @@ func parseLog(data []byte) ([]events.Event, uint64) {
 			// A line that does not parse is skipped, not fatal: the last
 			// line of a log whose write was interrupted is a partial one,
 			// and losing it is right — losing everything after it is not.
-			if json.Unmarshal(bytes.TrimSpace(line), &ev) == nil {
+			ok := json.Unmarshal(bytes.TrimSpace(line), &ev) == nil
+			if !ok {
+				ev, ok = gluedEvent(bytes.TrimSpace(line))
+			}
+			if ok {
 				log = append(log, ev)
 				if ev.Seq > nextSeq {
 					nextSeq = ev.Seq
@@ -427,6 +454,32 @@ func parseLog(data []byte) ([]events.Event, uint64) {
 	return log, nextSeq
 }
 
+// gluedEvent finds a whole event at the end of a line that does not parse.
+// A write interrupted mid-line leaves no newline, so the first append
+// after the restart lands on the end of the torn line, and that event was
+// dropped with it at the start after. It begins at an `{"seq":`, the first
+// field of every event; the first such place from which the rest of the
+// line parses is the event. (Found by review.)
+//
+// Read side, not a newline written at restore: a write to a log outside a
+// turn can land in a log another daemon is still appending to.
+func gluedEvent(line []byte) (events.Event, bool) {
+	marker := []byte(`{"seq":`)
+	for at := 1; at < len(line); {
+		i := bytes.Index(line[at:], marker)
+		if i < 0 {
+			break
+		}
+		at += i
+		var ev events.Event
+		if json.Unmarshal(line[at:], &ev) == nil && ev.Seq > 0 {
+			return ev, true
+		}
+		at++
+	}
+	return events.Event{}, false
+}
+
 // Store holds all sessions in memory, optionally persisting each session's
 // event log to <dir>/<sessionID>.jsonl for crash recovery.
 type Store struct {
@@ -438,6 +491,8 @@ type Store struct {
 	groups []string
 	// warnedClosed keeps the note below to one line per store.
 	warnedClosed bool
+	// warnedWrite does the same for a log write that failed.
+	warnedWrite bool
 	// onWork is OnWork's function, nil for none.
 	onWork func(sessionID string)
 	// writeMeta persists one session's metadata, or nil for the real
@@ -1219,15 +1274,23 @@ func (s *Store) Delete(sessionID string) error {
 		// The rewind pre-images go with the log they belong to. Left
 		// behind they are unreachable — nothing but this session's own
 		// events names them — and they are copies of the user's files.
+		//
+		// The metadata first, and every removal tried: it is what the next
+		// start reads a session from. A log another process held on
+		// Windows stopped the delete before it, the session was already
+		// gone from this store, so a second delete said "not found", and
+		// it came back at the next start. (Found by review.)
+		var errs []error
+		if err := os.Remove(filepath.Join(dir, sessionID+".meta.json")); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, fmt.Errorf("remove session meta: %w", err))
+		}
 		if err := os.RemoveAll(filepath.Join(dir, sessionID+".checkpoints")); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove session checkpoints: %w", err)
+			errs = append(errs, fmt.Errorf("remove session checkpoints: %w", err))
 		}
 		if err := os.Remove(filepath.Join(dir, sessionID+".jsonl")); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove session log: %w", err)
+			errs = append(errs, fmt.Errorf("remove session log: %w", err))
 		}
-		if err := os.Remove(filepath.Join(dir, sessionID+".meta.json")); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove session meta: %w", err)
-		}
+		return errors.Join(errs...)
 	}
 	return nil
 }
@@ -1487,14 +1550,26 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 		return events.Event{}, fmt.Errorf("session %s not found", sessionID)
 	}
 
-	st.nextSeq++
 	ev := events.Event{
-		Seq:       st.nextSeq,
+		Seq:       st.nextSeq + 1,
 		Session:   sessionID,
 		Type:      typ,
 		Timestamp: time.Now().UTC(),
 		Data:      data,
 	}
+	// Encoded before anything is taken: an event the log cannot hold is
+	// refused, where it used to be kept in memory, reported appended,
+	// and gone at the next start. (Found by review.)
+	var line []byte
+	if st.file != nil {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			s.mu.Unlock()
+			return events.Event{}, fmt.Errorf("session %s: %s event cannot be written to the log: %w", sessionID, typ, err)
+		}
+		line = append(b, '\n')
+	}
+	st.nextSeq++
 	st.log = append(st.log, ev)
 	work := isWork(typ)
 	if work {
@@ -1539,8 +1614,11 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 	// subscribers above already runs here, and nothing in this function
 	// waits on anything but memory and one Write syscall.
 	if st.file != nil {
-		if line, err := json.Marshal(ev); err == nil {
-			_, _ = st.file.Write(append(line, '\n'))
+		// A write that fails (a full disk) keeps the event in memory, as
+		// a closed log does, and says so once. (Found by review.)
+		if _, err := st.file.Write(line); err != nil && !s.warnedWrite {
+			s.warnedWrite = true
+			fmt.Fprintf(os.Stderr, "session %s: the log could not be written (%v); events from here on may be only in memory\n", sessionID, err)
 		}
 	} else if s.dir != "" && !s.warnedClosed {
 		// A store with a directory whose session has no file is a session
@@ -1617,15 +1695,11 @@ func (s *Store) Broadcast(sessionID string, typ events.Type, data map[string]any
 // Events returns all events with seq > since, for catch-up on
 // (re)connection.
 func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
-	if err := s.loadDeferred(sessionID); err != nil {
+	st, err := s.lockLoaded(sessionID)
+	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[sessionID]
-	if !ok {
-		return nil, fmt.Errorf("session %s not found", sessionID)
-	}
 	var out []events.Event
 	for _, ev := range st.log {
 		if ev.Seq > since {
@@ -1641,15 +1715,11 @@ func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
 // copying the whole log the way Events does. visit runs with the store
 // locked and must not call back into it.
 func (s *Store) EventsBack(sessionID string, visit func(events.Event) bool) error {
-	if err := s.loadDeferred(sessionID); err != nil {
+	st, err := s.lockLoaded(sessionID)
+	if err != nil {
 		return err
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[sessionID]
-	if !ok {
-		return fmt.Errorf("session %s not found", sessionID)
-	}
 	for i := len(st.log) - 1; i >= 0; i-- {
 		if !visit(st.log[i]) {
 			return nil
@@ -1864,9 +1934,18 @@ func LoadAllFromDisk(dir string) (*Store, []error, error) {
 	}
 	removeStaleTemps(dir, time.Now())
 
-	metaFiles, err := filepath.Glob(filepath.Join(dir, "*.meta.json"))
-	if err != nil {
-		return nil, nil, fmt.Errorf("glob session metadata: %w", err)
+	// Listed, not globbed: a "[" in the directory's own path is pattern
+	// syntax to Glob, and a store under "proj[1]" loaded no session at
+	// all. (Found by review.)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, nil, fmt.Errorf("list session metadata: %w", err)
+	}
+	var metaFiles []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".meta.json") {
+			metaFiles = append(metaFiles, filepath.Join(dir, e.Name()))
+		}
 	}
 
 	// Two passes, and the order is the point. A background task's session
@@ -2085,15 +2164,11 @@ func (s *Store) TailSince(sessionID string, n int) (uint64, error) {
 	if n <= 0 {
 		return 0, nil
 	}
-	if err := s.loadDeferred(sessionID); err != nil {
+	st, err := s.lockLoaded(sessionID)
+	if err != nil {
 		return 0, err
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[sessionID]
-	if !ok {
-		return 0, fmt.Errorf("session %s not found", sessionID)
-	}
 
 	// The positions of the events that count, oldest first.
 	counted := make([]int, 0, len(st.log))
@@ -2283,14 +2358,16 @@ func (s *Store) Retrieve(sessionID string) (*Session, error) {
 			order = append(order, active[i].ID)
 		}
 	}
-	if err := s.renumberLocked(order); err != nil {
-		// A write failed partway. Put the flag back rather than report a
-		// session as retrieved when its meta file may still say otherwise:
-		// the file is the record, and the next restart reads it.
-		st.meta.ArchivedAt = was
+	if err := s.renumberLocked(order, func() { st.meta.ArchivedAt = was }); err != nil {
+		// A write failed partway. The flag is put back rather than report
+		// a session as retrieved when its meta file may still say
+		// otherwise: the file is the record, and the next restart reads it.
 		return nil, err
 	}
-	metaCopy := s.sessions[sessionID].meta
+	// Detached like every other copy the store hands out: the maps are
+	// the store's own, and a caller reading them raced the next change.
+	// (Found by review.)
+	metaCopy := detach(s.sessions[sessionID].meta)
 	return &metaCopy, nil
 }
 
@@ -2298,16 +2375,20 @@ func (s *Store) Retrieve(sessionID string) (*Session, error) {
 // caller has already established are exactly the active sessions. Factored
 // out of SetOrder so "dense over the active list" is defined once and
 // Retrieve cannot drift from it.
-func (s *Store) renumberLocked(order []string) error {
-	// Same partial-write hazard as SetOrder: Retrieve restores the
-	// archived flag when this fails, and the orders touched before the
-	// failure go back here, so the session is exactly as it was.
+func (s *Store) renumberLocked(order []string, undo func()) error {
+	// Same partial-write hazard as SetOrder: undo restores the caller's
+	// own change when this fails, the orders touched before the failure
+	// go back here, and so do the files already written, so the session
+	// is exactly as it was on disk too. Memory alone went back before,
+	// and a retrieved session whose write was first came back unarchived
+	// at the next start. (Found by review.)
 	prev := make(map[string]int, len(order))
 	for _, id := range order {
 		if st, ok := s.sessions[id]; ok {
 			prev[id] = st.meta.Order
 		}
 	}
+	var written []string
 	for i, id := range order {
 		st, ok := s.sessions[id]
 		if !ok {
@@ -2321,8 +2402,19 @@ func (s *Store) renumberLocked(order []string) error {
 						rst.meta.Order = want
 					}
 				}
+				undo()
+				var kept []string
+				for _, wid := range written {
+					if perr := s.writeMetaLocked(s.sessions[wid].meta); perr != nil {
+						kept = append(kept, wid)
+					}
+				}
+				if len(kept) > 0 {
+					return fmt.Errorf("%w; the files of %s could not be put back either", err, strings.Join(kept, ", "))
+				}
 				return err
 			}
+			written = append(written, id)
 		}
 	}
 	return nil

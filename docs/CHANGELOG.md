@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration.
+Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory.
 
 **Changed**
 
@@ -53,7 +53,7 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * `localcode login bedrock` works while `AWS_PROFILE` names the profile it is about to write. A profile named only in a comment is written
 * A checksum published beside an asset is used on a mirror whose URLs carry a query, such as Bitbucket's `?at=`
 * The installation script runs a downloaded command before it replaces the installed one
-* The desktop window's startup update stands this daemon's bookings down while the new version starts, so a booking due then is not run by both versions
+* An update stands this daemon's bookings down before the new version starts, at startup and on `/update` alike, so a booking due then is not run by both versions. See [Scheduled tasks](USAGE.md#scheduled-tasks)
 * The MSI build refuses a WebView2 bootstrapper whose signature check compared no digests
 * An orchestration stage's role keeps the tools its agent switched off. A `builder` stage gave back `bash`
 * A stage's answer is its agent's `Answer` call, in the declared types. A `read_file` call with the same field names answered the stage, and `"false"` for a `bool` kept a refuted finding
@@ -66,6 +66,20 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * An auto-delegated prompt's agent cannot hand it back to the conversation's own agent
 * `localcode run` waits for a sub-agent started while it was waiting for the others
 * A run stopped in its last stage says it did not finish, and a stop at the agent ceiling names the round that ran
+* A `memory_save` or `memory_forget` rule matches the name however the call spells it, and a forget without a scope is matched as `project`. `Prefers_Tabs` and an omitted scope passed a deny rule
+* A secret with an invisible character inside it is not saved to memory. The check read the text before those characters were removed
+* An event written onto the end of a log line a crash cut short is read back at the next start. It was lost
+* An event the log cannot hold is refused, and a failed log write is reported once. Both were kept in memory only, without a word
+* Reading a conversation while it is being archived returns its events. It could return none
+* A conversation retrieved from the archive whose write failed stays archived on disk too
+* A conversation whose log another process holds is deleted for good. It came back at the next start
+* Conversations load from a directory whose path contains `[`
+* Two copies of one note archived at one instant are both kept
+* A legacy note restored from the archive does not sit beside the note that adopted it
+* A legacy note's usage and index line follow its name on disk (`Build.md`), and a name with capitals counts as cited
+* The debug log redacts a password or credential query parameter in the request URL
+* A trace record that arrives after localcode closes the trace opens no file
+* The debug log marks a chunk that follows another exchange's end as continued, and two closes at once both succeed
 
 ## v0.201.0
 

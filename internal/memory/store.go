@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -410,16 +411,20 @@ func pickCopy(found []Archived, copy string) (Archived, error) {
 // find resolves a name to a note file in dir: the normalized name first,
 // then a case-insensitive match on a legacy file's own name, which may
 // not be normalized ("Build_Notes.md").
+//
+// The name returned is the one in the directory listing. A stat of the
+// normalized name also succeeds for "Build.md" on a disk that ignores
+// case, and returned "build.md": usage was then recorded under a name no
+// note has, and the index line naming "Build.md" was left behind after a
+// forget. (Found by review.)
 func find(dir, name string) (string, error) {
 	norm, err := NormalizeName(name)
-	if err == nil {
-		if info, serr := os.Lstat(filepath.Join(dir, norm+".md")); serr == nil && info.Mode().IsRegular() {
-			return norm + ".md", nil
-		}
-	}
 	files, ferr := noteFiles(dir)
 	if ferr != nil {
 		return "", ferr
+	}
+	if err == nil && slices.Contains(files, norm+".md") {
+		return norm + ".md", nil
 	}
 	want := strings.TrimSuffix(strings.TrimSpace(name), ".md")
 	for _, f := range files {
@@ -691,6 +696,18 @@ func (s Store) archiveTo(file string, now time.Time, move bool) (string, error) 
 		return "", err
 	}
 	dst := filepath.Join(dir, stem(file)+"~"+now.UTC().Format(archiveStamp)+".md")
+	// Two copies of one name archived at the same instant, which a coarse
+	// clock makes possible, took one file name, and the second replaced
+	// the first. The later one moves on by a nanosecond. Only past a file:
+	// anything else there is not a copy, and the move fails on it.
+	// (Found by review.)
+	for {
+		if info, err := os.Lstat(dst); err != nil || !info.Mode().IsRegular() {
+			break
+		}
+		now = now.Add(time.Nanosecond)
+		dst = filepath.Join(dir, stem(file)+"~"+now.UTC().Format(archiveStamp)+".md")
+	}
 	src := filepath.Join(s.Dir, file)
 	if move {
 		if err := os.Rename(src, dst); err != nil {
@@ -788,7 +805,11 @@ func (s Store) Restore(name, copy string, now time.Time) (string, error) {
 		if !isNoteName(file) || reservedNames[strings.ToLower(pick.Entry.Name)] || strings.ContainsAny(pick.Entry.Name, `/\`) {
 			return fmt.Errorf("an archived copy named %q cannot be restored under that name; read it with memory_search and save its text under another name", pick.Entry.Name)
 		}
-		if _, err := os.Lstat(filepath.Join(s.Dir, file)); err == nil {
+		// find as well as the exact name: a legacy "Build_Notes" adopted
+		// by a save lives on as "build-notes.md", and restoring the old
+		// file beside it made two live notes of one name. (Found by review.)
+		_, ferr := find(s.Dir, pick.Entry.Name)
+		if _, err := os.Lstat(filepath.Join(s.Dir, file)); err == nil || ferr == nil {
 			return fmt.Errorf("a note named %s exists, so the archived copy cannot take its place. memory_read with archived set to true, and copy set to the id memory_search showed, shows the archived text; saving that text under this name replaces the current note, whose text then goes to the archive in turn", pick.Entry.Name)
 		}
 		existing, err := noteFiles(s.Dir)
@@ -1029,10 +1050,13 @@ func Cited(text string, names []string) []string {
 	lower := strings.ToLower(text)
 	var out []string
 	for _, n := range names {
-		if len(n) < minCitedName || !strings.Contains(lower, n) {
+		// Lowered like the text: a legacy note's name can have capitals
+		// ("Build_Notes"), and it never matched. (Found by review.)
+		ln := strings.ToLower(n)
+		if len(n) < minCitedName || !strings.Contains(lower, ln) {
 			continue
 		}
-		re := regexp.MustCompile(`(^|[^a-z0-9-])` + regexp.QuoteMeta(n) + `($|[^a-z0-9-])`)
+		re := regexp.MustCompile(`(^|[^a-z0-9-])` + regexp.QuoteMeta(ln) + `($|[^a-z0-9-])`)
 		if re.MatchString(lower) {
 			out = append(out, n)
 		}

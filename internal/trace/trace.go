@@ -139,9 +139,11 @@ type Writer struct {
 	maxAgeDays   int
 	maxTotalSize int64
 
-	mu     sync.Mutex
-	day    string
-	file   *os.File
+	mu   sync.Mutex
+	day  string
+	file *os.File
+	// closed is set by Close: a record after it is dropped.
+	closed bool
 	recent []Record
 	next   int
 	filled bool
@@ -204,6 +206,12 @@ func (w *Writer) Write(r Record) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	// A record that arrives after Close, from a turn still finishing,
+	// opened today's file again and held it for the rest of the process.
+	// (Found by review.)
+	if w.closed {
+		return
+	}
 
 	w.recent[w.next] = r
 	w.next = (w.next + 1) % len(w.recent)
@@ -355,6 +363,7 @@ func (w *Writer) Close() error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.closed = true
 	if w.file == nil {
 		return nil
 	}

@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,6 +142,10 @@ func (s *Sink) writef(format string, args ...any) {
 		return
 	}
 	fmt.Fprintf(s.f, format, args...)
+	// A marker such as "==== 1 end" stands between whatever came before
+	// and what comes next, so the next chunk of any exchange gets its
+	// "(continued)" header. (Found by review.)
+	s.last = 0
 }
 
 // writeBlockFor writes one whole block attributed to exchange n: the
@@ -165,11 +170,16 @@ func (s *Sink) writeBlockFor(n int, text string) {
 // call, and an empty file in the workspace for every one of those is
 // litter that makes the real logs harder to find.
 func (s *Sink) Close() error {
-	if s == nil || s.f == nil {
+	if s == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Under the lock: read before it, a second Close closed a nil file.
+	// (Found by review.)
+	if s.f == nil {
+		return nil
+	}
 	err := s.f.Close()
 	s.f = nil
 	if s.n == 0 {
@@ -197,6 +207,46 @@ func (s *Sink) exchange() int {
 //
 // extra is the names WithSecretHeaders put on the request's context: the
 // headers a provider's config adds, which no fixed list can name.
+// credentialParams are query parameters whose value is a credential when
+// a base URL carries one.
+var credentialParams = map[string]bool{
+	"key": true, "api-key": true, "api_key": true, "apikey": true,
+	"token": true, "access_token": true, "sig": true, "signature": true,
+	"x-amz-security-token": true, "x-amz-signature": true, "x-amz-credential": true,
+}
+
+// redactURL is the URL as the file shows it: a password in it and the
+// value of a credential query parameter replaced. The URL went in as
+// written, which put a base URL's "user:pass@" or "?api-key=" in the file
+// that says credentials never reach it. (Found by review.)
+func redactURL(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	c := *u
+	if q := c.Query(); len(q) > 0 {
+		changed := false
+		for k := range q {
+			if credentialParams[strings.ToLower(k)] {
+				q[k] = []string{"[redacted]"}
+				changed = true
+			}
+		}
+		if changed {
+			c.RawQuery = q.Encode()
+		}
+	}
+	return c.Redacted()
+}
+
+func redactURLString(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return "[a URL that does not parse]"
+	}
+	return redactURL(u)
+}
+
 func redactHeaders(h http.Header, extra ...string) http.Header {
 	secret := map[string]bool{
 		"authorization":        true,
@@ -268,7 +318,7 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	n := s.exchange()
 	var b strings.Builder
-	fmt.Fprintf(&b, "==== %d >>> %s %s  %s\n", n, req.Method, req.URL.String(),
+	fmt.Fprintf(&b, "==== %d >>> %s %s  %s\n", n, req.Method, redactURL(req.URL),
 		time.Now().Format(time.RFC3339Nano))
 	secrets := SecretHeaders(req.Context())
 	writeHeaders(&b, redactHeaders(req.Header, secrets...))
@@ -301,7 +351,11 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// The leading newline is not decoration: the request body ends
 		// wherever it ends, with no trailing newline of its own, so
 		// without this the failure line was glued to its last byte.
-		s.writef("\n==== %d <<< failed after %s: %v\n\n", n, time.Since(start).Round(time.Millisecond), err)
+		logged := err
+		if ue, ok := err.(*url.Error); ok {
+			logged = &url.Error{Op: ue.Op, URL: redactURLString(ue.URL), Err: ue.Err}
+		}
+		s.writef("\n==== %d <<< failed after %s: %v\n\n", n, time.Since(start).Round(time.Millisecond), logged)
 		return resp, err
 	}
 
