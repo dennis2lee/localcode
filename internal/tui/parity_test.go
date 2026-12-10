@@ -190,6 +190,7 @@ func TestCtrlEOnAModelWithNoLevelsSaysSo(t *testing.T) {
 // where it went wrong rather than from nothing.
 func TestRewindPutsTheUndonePromptBackInTheBox(t *testing.T) {
 	m := newTestModel()
+	m, _ = pressEnterWith(t, m, "/rewind")
 
 	m.applyEvent(events.Event{Type: events.TypeRewound, Data: map[string]any{
 		"turn_text": "write the parser", "prompt": "write the parser, but in one pass",
@@ -203,6 +204,7 @@ func TestRewindPutsTheUndonePromptBackInTheBox(t *testing.T) {
 // undone, so it is not overwritten.
 func TestRewindLeavesATypedPromptAlone(t *testing.T) {
 	m := newTestModel()
+	m, _ = pressEnterWith(t, m, "/rewind")
 	m.input.SetValue("something else entirely")
 
 	m.applyEvent(events.Event{Type: events.TypeRewound, Data: map[string]any{

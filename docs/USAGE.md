@@ -2160,7 +2160,7 @@ flowchart TD
 * Any other first word reaches the model: `/etc/hosts`, `/tmp/build.log`.
 * A real command given an argument it does not take is refused with its description or usage line: `/status all`, `/rewind now`.
 * `/skill <name>` is the older spelling of `/<name>` and still works.
-* During a turn, both clients refuse every slash command, their own included, with "can't run while a turn is in progress". Wait, or press **Esc**. `exit`, `quit` and `:q` still quit the TUI.
+* During a turn, both clients refuse every slash command, their own included, with "can't run while a turn is in progress". Wait, or press **Esc**. `exit`, `quit` and `:q` still quit the TUI. The TUI runs `/tasks`, `/help`, `/version`, `/commands` and `/exit` (`/quit`, `/q`) during a turn: they send the turn nothing.
 * The daemon also holds these while a turn runs in that conversation, for a client that sends one anyway: `/clear`, `/rewind`, `/redo`, `/compact`, `/workspace <path>`, `/workflow run`, `resume`, `save` and `delete`, and a `!` shell escape. Each changes the history or the files the running turn depends on.
 * A TUI-only name typed in the Web UI reaches the daemon and is refused as unknown.
 * A switch with no argument flips. `on`, `true` and `yes` turn it on; `off`, `false` and `no` turn it off. `/config` takes only `on` and `off`.
@@ -2178,7 +2178,7 @@ Keys for each client. The desktop window is the Web UI plus a few window keys.
 | Send | **Enter** |
 | New line in the prompt | **Ctrl+J** |
 | Recall an older or newer prompt | **Up** on the prompt's first row, **Down** on its last row |
-| Search this conversation's prompts | **Ctrl+R** on an empty prompt (a picker) |
+| Search this conversation's prompts | **Ctrl+R** on an empty prompt (a picker). A prompt of several lines is one row, its line breaks shown as `\n`. |
 | Complete a `/name` or `#name` | **Right** at the end of the word. Again for the next match. |
 | Stop the turn | **Esc**. Queued prompts are dropped too. |
 | Let go of a sub-agent the turn waits on | **Ctrl+B** |
@@ -2211,7 +2211,7 @@ Keys for each client. The desktop window is the Web UI plus a few window keys.
 | Move | **Up** or **Ctrl+P**, **Down** or **Ctrl+N** |
 | Move 12 rows | **PgUp**, **PgDn** |
 | First, last row | **Home**, **End** |
-| Narrow the list | Type. Case-insensitive substring over the row and its detail. **Backspace** removes a character. |
+| Narrow the list | Type, or paste (its first line). Case-insensitive substring over the row and its detail. **Backspace** removes a character. |
 | Pick | **Enter** |
 | Back out | **Esc** or **Ctrl+C**: unmarks a row marked for deletion, then clears the filter, then closes |
 | Delete a conversation | **Ctrl+D** twice, `/session` picker only. Moving, typing or **Esc** unmarks the row. |
@@ -2543,6 +2543,8 @@ TUI only. Background tasks of this conversation, with no model call: `/tasks` fr
 * Background tasks write no transcript lines in the TUI. A running one shows on the line under the prompt box.
 * A task's permission request appears in this conversation with the task's id. Answering it lets the task continue.
 * Tasks run in child conversations and do not hold this conversation's turn. A new prompt can run while they continue.
+* `/tasks` runs during a turn too.
+* Limit: a task that was running when its localcode stopped without finishing it (a crash, a forced quit) stays `running` in the TUI, and keeps the line under the prompt box. Nothing in localcode runs it, so `/tasks cancel <id>` stops nothing.
 
 ### `/memory`
 
@@ -2618,7 +2620,7 @@ Undoes the last turn: the model loses that exchange, and files `write_file` and 
 |---|---|
 | The conversation | The model no longer has that exchange. The transcript and log keep it. |
 | Files | Every path `write_file` or `edit` changed goes back to how it was before the turn's first write, permissions included. A file the turn created is removed. |
-| The prompt box | The undone prompt returns to the box, when the box is empty |
+| The prompt box | The undone prompt returns to the box of the client that ran `/rewind`, when the box is empty. Opening the conversation later does not put it back. |
 
 **Not covered** (the reply lists what it could not restore; coverage follows [Claude Code's checkpointing scope](https://code.claude.com/docs/en/checkpointing)):
 
@@ -2993,7 +2995,9 @@ The TUI draws replies as markdown: CommonMark with GitHub's tables, strikethroug
 
 * Prose wraps to the window. A word wider than the window gets its own line and is not cut.
 * An indented line straight after prose continues the paragraph, as in CommonMark. Code keeps its lines in a fence, or after a blank line.
-* A control character in a reply is dropped, so the terminal never obeys an escape sequence a model wrote.
+* A control character in a reply is dropped, so the terminal never obeys an escape sequence a model wrote. A carriage return is dropped too, after `\r\n` becomes a line end.
+* Tool lines, command output, reasoning, the model's questions, the busy line and errors show such characters as their escapes (`\x1b`, `\r`), as a permission prompt does.
+* An error under the prompt box shows ahead of the background tasks' line, and goes at your next **Enter**.
 
 ### Sampling: `temperature`, `top_p`, `top_k`
 
@@ -3083,6 +3087,8 @@ Every client resumes any session on the daemon from its own event log.
 | Web UI and desktop window | Click a card in the session panel. The transcript, agent, workspace and status bar switch together. See [Left panel: sessions](#left-panel-sessions). |
 | TUI, at startup | A numbered list of sessions appears when any exist. Type a number to resume one. |
 | TUI, while running | `/session` opens a picker. |
+
+* A conversation on screen that another window deletes is replaced by the first one left, with its agent and workspace, or by a new one when none is left (Web UI and desktop window).
 
 | TUI startup list: type | Effect |
 |---|---|

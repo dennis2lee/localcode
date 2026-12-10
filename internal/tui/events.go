@@ -219,8 +219,11 @@ func (m *Model) applyEvent(ev events.Event) {
 		// retyped from where it went wrong. Only into an empty box:
 		// whatever is already typed is a newer intention than the one
 		// being undone, and overwriting it would be the same loss in
-		// the other direction.
-		if prompt, _ := ev.Data["prompt"].(string); prompt != "" && strings.TrimSpace(m.input.Value()) == "" {
+		// the other direction. And only for the /rewind this client
+		// sent: see rewindAsked.
+		asked := m.rewindAsked
+		m.rewindAsked = false
+		if prompt, _ := ev.Data["prompt"].(string); asked && prompt != "" && strings.TrimSpace(m.input.Value()) == "" {
 			m.input.SetValue(prompt)
 			m.resizeLayout()
 		}

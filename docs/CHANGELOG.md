@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks, MCP and the browser.
+Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration, conversation storage and memory, commands, schedules, hooks, MCP, the browser, the Web UI and the TUI.
 
 **Changed**
 
@@ -105,6 +105,23 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * A frame that ended before its setup finished leaves no handlers behind
 * A panel hidden as soon as it was shown does not keep the browser offered to the model when the hide arrives first
 * A command to a browser that stopped reading fails after 10 seconds, or its own deadline. It waited for good, and closing the browser waited behind it
+* The Web UI and the desktop window load the new version's interface after an update when you open another conversation during the handover. The reload was dropped
+* A conversation on screen that another window deletes is replaced by the first one left, with its agent and workspace, or by a new one when none is left. The next one opened with no agent, and the last one's deletion left the page on it
+* Up and Down recall in the Web UI does not take a conversation's prompts again on each return to it. The list doubled each time
+* An image alone does not answer the model's question in the Web UI. It sent an empty answer and dropped the image
+* Find in the Web UI marks a match after `İ` where it is. Each later match was one letter off
+* The prompt of a `/rewind` comes back to the box only in the client that ran it. Opening the conversation later put an old rewind's prompt in the box, for the next Enter to send
+* The TUI shows escape sequences in tool lines, command output, reasoning, the model's questions, the busy line and errors as their escapes, as a permission prompt does. Concealed text and links under other words reached the terminal
+* The TUI drops a lone carriage return in a reply. The text after it was drawn over the text before it
+* A TUI error shows ahead of the background tasks' line, and goes at the next Enter. A failed send said nothing while a task ran, and an old error came back after later turns
+* A TUI answer to the model's question that could not be sent puts the question back, with a typed answer in the box. Both were lost, and the turn waited until **Esc**
+* A send in the TUI that fails after you switch conversation goes back to that conversation's box. It stopped the turn of the conversation now open
+* A new TUI conversation does not show the context fill of the one before
+* The TUI cuts a long tool argument on a character boundary
+* TUI pickers take a space and a paste in their filter. The paste went into the prompt box behind the list
+* **Ctrl+J** in the TUI adds lines past ten, and a paste with CRLF line ends keeps one line break per line
+* **Ctrl+R** in the TUI shows a prompt of several lines as one row. The list was taller than the terminal
+* `/tasks`, `/help`, `/version`, `/commands` and `/exit` run in the TUI during a turn. They were refused, `/tasks` included, which the busy line points at
 
 ## v0.201.0
 

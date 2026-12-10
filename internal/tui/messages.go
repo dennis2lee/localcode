@@ -49,6 +49,15 @@ type opErrMsg struct {
 
 // permissionResolvedMsg reports the outcome of answering a permission
 // request, carrying its id so a failed POST can restore that request.
+// questionAnsweredMsg is the outcome of an answer to the model's question.
+type questionAnsweredMsg struct {
+	session string
+	ask     pendingAsk
+	answer  string
+	typed   bool
+	err     error
+}
+
 type permissionResolvedMsg struct {
 	id  string
 	err error

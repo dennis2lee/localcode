@@ -185,13 +185,17 @@ func (m *Model) historyNext() bool {
 func (m *Model) openHistoryPicker() {
 	items := make([]pickerItem, 0, len(m.history))
 	for i := len(m.history) - 1; i >= 0; i-- {
-		items = append(items, pickerItem{id: m.history[i], label: m.history[i]})
+		// One row per prompt: a prompt of several lines is drawn with
+		// its breaks as escapes. Its own rows made the frame taller than
+		// the terminal, which cut off the box and the footer. Found by
+		// review.
+		items = append(items, pickerItem{id: m.history[i], label: escapeBreaks(m.history[i])})
 	}
 	m.openPicker(&picker{
 		title: "History",
 		items: items,
 		onPick: func(m *Model, it pickerItem) tea.Cmd {
-			m.setInputTo(it.label)
+			m.setInputTo(it.id)
 			m.historyIdx = len(m.history)
 			m.draft = ""
 			return nil

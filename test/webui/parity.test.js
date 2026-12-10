@@ -35,6 +35,9 @@ test('a workspace event with no path leaves the button alone', async () => {
 
 test('rewinding gives the undone prompt back', async () => {
   const app = await load();
+  app.type('/rewind');
+  await app.sendMessage();
+  await app.settle();
 
   app.sse.emit({
     type: 'rewound',
@@ -49,6 +52,9 @@ test('rewinding gives the undone prompt back', async () => {
 
 test('rewinding does not overwrite something already typed', async () => {
   const app = await load();
+  app.type('/rewind');
+  await app.sendMessage();
+  await app.settle();
   app.el('input').value = 'something else entirely';
 
   app.sse.emit({ type: 'rewound', data: { prompt: 'write the parser, but in one pass' } });

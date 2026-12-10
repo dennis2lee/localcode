@@ -25,6 +25,13 @@ func isPlainPrompt(text string) bool {
 //
 // A bare "q" is deliberately not here: one letter is too easily a real
 // message, and "/q" covers the habit.
+// isRewind reports whether text is the /rewind command, as the daemon
+// reads it.
+func isRewind(text string) bool {
+	name, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	return strings.EqualFold(name, "/rewind")
+}
+
 func isExitWord(text string) bool {
 	switch strings.ToLower(strings.TrimSpace(text)) {
 	case "exit", ":q", "quit":
@@ -73,10 +80,10 @@ func handleEnter(m Model) (tea.Model, tea.Cmd) {
 	// cancel the turn to say so.
 	if m.asking != nil {
 		if answer := strings.TrimSpace(m.input.Value()); answer != "" {
-			id := m.asking.id
+			ask := *m.asking
 			m.asking = nil
 			m.input.SetValue("")
-			return m, m.answerQuestion(id, answer)
+			return m, m.answerQuestion(ask, answer, true)
 		}
 	}
 	if m.pending != nil {
@@ -111,6 +118,12 @@ func handleEnter(m Model) (tea.Model, tea.Cmd) {
 			// finished.
 			return m, tea.Quit
 		}
+		// A command that sends the turn nothing runs: /tasks, which the
+		// busy line points at, /help, /version, /commands, /exit. They
+		// were refused with every other command. Found by review.
+		if cmd, ok := dispatchMidTurnCommand(&m, text); ok {
+			return m, cmd
+		}
 		if isPlainPrompt(text) {
 			// The transcript line for the message itself comes from the
 			// message.user event the daemon writes once the model is
@@ -133,6 +146,9 @@ func handleEnter(m Model) (tea.Model, tea.Cmd) {
 	m.rememberPrompt(text)
 	m.input.Reset()
 	m.resizeLayout()
+	// The last error was about what came before this line. Kept, it came
+	// back under the box after every later turn. Found by review.
+	m.errMsg = ""
 
 	if isExitWord(text) {
 		return m, tea.Quit
@@ -145,6 +161,7 @@ func handleEnter(m Model) (tea.Model, tea.Cmd) {
 	// message.user event lands (see appendPendingUser). That event is still
 	// what the transcript keeps, so a resumed or replayed session shows
 	// exactly what a live one did.
+	m.rewindAsked = isRewind(text)
 	echo := m.appendPendingUser(text)
 	m.waiting = true
 	m.turnEpoch++

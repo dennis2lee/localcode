@@ -93,10 +93,16 @@ func (m Model) resolvePermission(id string, allow bool, scope string) tea.Cmd {
 	}, func(err error) tea.Msg { return permissionResolvedMsg{id: id, err: err} })
 }
 
-func (m Model) answerQuestion(id, answer string) tea.Cmd {
+// answerQuestion sends answer to the question ask. typed says the answer
+// was typed in the box rather than picked by number, so a failure can put
+// it back there.
+func (m Model) answerQuestion(ask pendingAsk, answer string, typed bool) tea.Cmd {
+	session := m.sessionID
 	return callErr(func(ctx context.Context) error {
-		return m.client.AnswerQuestion(ctx, m.sessionID, id, answer)
-	}, func(err error) tea.Msg { return opErrMsg{op: "answer question", err: err} })
+		return m.client.AnswerQuestion(ctx, session, ask.id, answer)
+	}, func(err error) tea.Msg {
+		return questionAnsweredMsg{session: session, ask: ask, answer: answer, typed: typed, err: err}
+	})
 }
 
 func (m Model) fetchVersion() tea.Cmd {

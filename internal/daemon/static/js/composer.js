@@ -1,5 +1,5 @@
 import { inputEl, centerEl, sendBtn, commDotEl } from './dom.js';
-import { app, session, turnInFlight, tasksInFlight, historyLimit, returnToDraft } from './state.js';
+import { app, session, turnInFlight, tasksInFlight, historyLimit, returnToDraft, historySeq, noteHistorySeq } from './state.js';
 import * as apiClient from './api.js';
 import { appendTool, appendError, appendPendingUser, dropPendingUser, noteReceipt, queueRefused, abandonQueued, resendQueued, leaveAskUnanswered, forgetAskLine } from './transcript.js';
 import { renderStatusBar } from './render.js';
@@ -111,8 +111,15 @@ export function rememberPrompt(text) {
 // someone is walking back through history must not yank the box out from
 // under them, and appending at the end cannot move the entries they are
 // already looking at.
-export function recordHistoryEntry(text) {
+//
+// seq is the prompt event's. One no newer than the list has taken is a
+// replay of what the list holds, and is not added again.
+export function recordHistoryEntry(text, seq = 0) {
   if (!text) return;
+  if (seq > 0) {
+    if (seq <= historySeq(session.sessionID)) return;
+    noteHistorySeq(session.sessionID, seq);
+  }
   const h = session.history;
   if (h.length > 0 && h[h.length - 1] === text) return;
   const composing = session.historyIdx >= h.length;
@@ -711,7 +718,12 @@ export async function sendMessage() {
   // 404 says the daemon is not waiting now, which an answer from another
   // window also produces: what became of the question is left to its
   // resolution.
-  if (session.pendingAsk) {
+  //
+  // An answer is text. An image alone answers nothing: it goes on to the
+  // paths below, which keep it attached and say why it was not sent. It
+  // was sent as an empty answer, and the image went nowhere. Found by
+  // review.
+  if (session.pendingAsk && text) {
     const id = session.pendingAsk;
     session.pendingAsk = null;
     // Looked up again when the answer comes back: a switch to another
@@ -827,6 +839,7 @@ export async function sendMessage() {
   // daemon spends starting a turn (hooks, delegation, the first request),
   // and an Enter that leaves the screen unchanged for seconds reads as an
   // Enter that did not register.
+  session.rewindAsked = /^\/rewind(\s|$)/i.test(text);
   const parts = appendPendingUser(text, false, images);
   setWaiting(true);
   const sid = session.sessionID;

@@ -28,6 +28,23 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setFindQuery(m.find.query + strings.TrimRight(line, "\r"))
 			return m, nil
 		}
+		// So it is with a picker open: its first line narrows the list.
+		// It went into the prompt box behind the list. Found by review.
+		if m.picker != nil {
+			line, _, _ := strings.Cut(msg.Content, "\n")
+			m.picker.confirmID = ""
+			m.picker.filter += strings.TrimRight(line, "\r")
+			m.picker.applyFilter()
+			return m, nil
+		}
+		// A CRLF line end is one line end. The box took the CR and the LF
+		// as one each, and a paste from a Windows file had a blank line
+		// after every line. Found by review.
+		msg.Content = strings.ReplaceAll(msg.Content, "\r\n", "\n")
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		m.resizeLayout()
+		return m, cmd
 
 	case tea.KeyMsg:
 		// A picker owns the keyboard while it is open, so nothing lands
@@ -169,6 +186,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case turnDoneMsg:
 		return m.handleTurnDone(msg)
+
+	case questionAnsweredMsg:
+		return m.handleQuestionAnswered(msg)
 
 	case opErrMsg:
 		if msg.err != nil {
@@ -363,6 +383,17 @@ func (m Model) handleServerEvent(msg eventMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleTurnDone(msg turnDoneMsg) (tea.Model, tea.Cmd) {
+	// A send to the conversation this client has since left changes
+	// nothing here: a refused one goes back into that conversation's box.
+	// Only the busy refusal checked this, and a failure stopped the
+	// waiting of the turn running in the conversation now open, and drew
+	// its error there. Found by review.
+	if msg.session != "" && msg.session != m.sessionID {
+		if msg.err != nil {
+			m.returnToDraft(msg.session, msg.text)
+		}
+		return m, nil
+	}
 	// Ahead of IsBusy, and said rather than left to the fact that IsBusy
 	// happens to exclude it. Both are 409 and they mean opposite things:
 	// an ordinary one is "a turn is running, send this again when it
@@ -659,6 +690,14 @@ func (m Model) handleSessionSwitched(msg sessionSwitchedMsg) (tea.Model, tea.Cmd
 	// conversation opened, and the next Enter answered it there, which
 	// the daemon refused because it was not asked in that session.
 	m.asking = nil
+	// A rewind asked for in the conversation being left gives nothing back
+	// in the one opened. See rewindAsked.
+	m.rewindAsked = false
+	// The context fill and the speed were the conversation's being left,
+	// and the one opened may have no usage yet to replace them: its footer
+	// read the last one's fill until its first request. Found by review.
+	m.forgetContextFill()
+	m.tps = 0
 	// With the transcript it describes: the conversation opened next is
 	// replayed from its start, and a long question in it has to be written
 	// into its transcript again.

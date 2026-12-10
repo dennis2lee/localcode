@@ -84,9 +84,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		// question at once.
 		if m.asking != nil && strings.TrimSpace(m.input.Value()) == "" {
 			if answer := m.asking.answerFor(msg.String()); answer != "" {
-				id := m.asking.id
+				ask := *m.asking
 				m.asking = nil
-				return m, m.answerQuestion(id, answer), true
+				return m, m.answerQuestion(ask, answer, false), true
 			}
 		}
 		return m, nil, false

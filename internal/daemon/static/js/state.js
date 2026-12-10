@@ -20,6 +20,16 @@ export const app = {
   // where a lost-turn check started from. See resyncAfterReconnect.
   turnSends: 0,
   turnMoves: 0,
+  // Set when the daemon behind this page says it is handing over, and
+  // acted on when a stream next opens: see resyncAfterReconnect. Page-wide,
+  // because the event is daemon-wide and the interface is the page's: kept
+  // per conversation, a switch during the handover cleared it, and the page
+  // went on running the replaced daemon's interface. Found by review.
+  daemonReplaced: false,
+  // How many deletes this page has under way: while one is, the page
+  // moves off a deleted conversation itself, and session.deleted leaves
+  // it alone. See the session.deleted handler.
+  deletingHere: 0,
   agents: [],           // [{name, description, model}]
   customCommands: [],   // [{name, description}]
   skills: [],            // [{name, description}], for completing "/<skill name>"
@@ -208,14 +218,16 @@ export function freshSessionState(id) {
     // arrival over the oldest unanswered one and strand the turn behind
     // it. The screen always holds the oldest unresolved request.
     pendingPermissionQueue: [],
-    // Set when the daemon behind this page says it is handing over, and
-    // acted on when the stream comes back — which is when there is a new
-    // daemon there to load the interface from.
-    daemonReplaced: false,
     pendingPermissionCanAlways: false,
   // The id of a question the model asked mid-turn, or null. The next
   // message typed into the box answers it instead of starting a prompt.
   pendingAsk: null,
+  // Whether the last message this page sent here was a /rewind. Only the
+  // rewind it asked for gives its prompt back to the box: the log keeps
+  // every rewound event, and the replay that opens the conversation put
+  // an old one's prompt in the box, for the next Enter to send. Found by
+  // review.
+  rewindAsked: false,
   // {inFlight, stale} by question id, for each answer typed here, from
   // when it is sent until what became of its question is known. A failure
   // puts the question back while the daemon may still be waiting on it,
@@ -337,6 +349,21 @@ export function historyFor(id) {
 
 export function forgetHistory(id) {
   promptHistories.delete(id);
+  promptHistorySeqs.delete(id);
+}
+
+// The newest prompt event each recall list has taken, by its sequence.
+// The replay that opens a conversation again carries prompts the list
+// already holds, and each return to the conversation appended them a
+// second time, until older prompts fell off the end. Found by review.
+const promptHistorySeqs = new Map(); // sessionID -> seq
+
+export function historySeq(id) {
+  return promptHistorySeqs.get(id) || 0;
+}
+
+export function noteHistorySeq(id, seq) {
+  promptHistorySeqs.set(id, seq);
 }
 
 // A prompt half typed belongs to the conversation it was typed in.

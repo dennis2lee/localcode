@@ -3,6 +3,10 @@ package tui
 import (
 	"fmt"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"localcode/internal/client"
 )
 
 // A question the model asked mid-turn, and the numbered answers to it.
@@ -17,6 +21,29 @@ type pendingAsk struct {
 	id       string
 	question string
 	options  []string
+}
+
+// handleQuestionAnswered settles an answer to the model's question. One
+// that failed puts the question back while the daemon may still be
+// waiting on it, as a permission answer does (restorePermission), and a
+// typed answer goes back in an empty box. The question and the answer
+// were both gone, and the turn waited until Esc. Not when the daemon says
+// nobody is waiting, nor once the conversation was left or another
+// question took the place. Found by review.
+func (m Model) handleQuestionAnswered(msg questionAnsweredMsg) (tea.Model, tea.Cmd) {
+	if msg.err == nil {
+		return m, nil
+	}
+	m.errMsg = msg.err.Error()
+	if msg.session != m.sessionID || client.IsNotPending(msg.err) || m.asking != nil {
+		return m, nil
+	}
+	ask := msg.ask
+	m.asking = &ask
+	if msg.typed && strings.TrimSpace(m.input.Value()) == "" {
+		m.setInputTo(msg.answer)
+	}
+	return m, nil
 }
 
 // prompt renders the question and its answers.

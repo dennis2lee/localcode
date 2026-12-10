@@ -1201,6 +1201,15 @@ export async function renameSessionPrompt(s) {
 export async function deleteSessionConfirm(s) {
   const ok = await askConfirm('Delete session', `Delete session "${s.title || s.id}"? This cannot be undone.`, { okLabel: 'Delete', danger: true });
   if (!ok) return;
+  app.deletingHere++;
+  try {
+    await deleteSessionNow(s);
+  } finally {
+    app.deletingHere--;
+  }
+}
+
+async function deleteSessionNow(s) {
   try {
     await apiClient.deleteSession(s.id);
     // The conversation is gone; its recall list has nothing left to be
@@ -1339,16 +1348,21 @@ export async function deleteAllSessions() {
   // ten conversations away and then cleared the list is entitled to know
   // that before the click, not after it.
   if (!await askConfirm('Delete ALL sessions', 'Delete ALL sessions, including archived ones? This cannot be undone.', { okLabel: 'Delete', danger: true })) return;
+  app.deletingHere++;
   try {
-    await apiClient.deleteAllSessions();
-  } catch (err) {
-    appendError(`failed to delete all sessions: ${err}`);
-    return;
+    try {
+      await apiClient.deleteAllSessions();
+    } catch (err) {
+      appendError(`failed to delete all sessions: ${err}`);
+      return;
+    }
+    // Delete all removes the archived conversations too, so the header that
+    // counts them is describing a list that is now empty.
+    await loadArchived();
+    await createNewSession();
+  } finally {
+    app.deletingHere--;
   }
-  // Delete all removes the archived conversations too, so the header that
-  // counts them is describing a list that is now empty.
-  await loadArchived();
-  await createNewSession();
 }
 
 // The archive.

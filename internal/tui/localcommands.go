@@ -43,6 +43,9 @@ type localCommand struct {
 	takesArg bool
 	help     string
 	run      func(m *Model, arg string) tea.Cmd
+	// midTurn says the command runs while a turn does: it sends the turn
+	// nothing and changes nothing the turn reads.
+	midTurn bool
 }
 
 // names is the command's own name followed by its aliases.
@@ -65,16 +68,18 @@ func (c localCommand) names() []string {
 func localCommands() []localCommand {
 	return []localCommand{
 		{
-			name: "/help",
-			help: "show this help",
+			name:    "/help",
+			midTurn: true,
+			help:    "show this help",
 			run: func(m *Model, _ string) tea.Cmd {
 				m.appendLocal(m.renderHelp())
 				return nil
 			},
 		},
 		{
-			name: "/version",
-			help: "show the daemon version",
+			name:    "/version",
+			midTurn: true,
+			help:    "show the daemon version",
 			run: func(m *Model, _ string) tea.Cmd {
 				return m.fetchVersion()
 			},
@@ -194,6 +199,7 @@ func localCommands() []localCommand {
 		{
 			name:    "/exit",
 			aliases: []string{"/quit", "/q"},
+			midTurn: true,
 			help:    "leave localcode (exit, :q and Ctrl+C do the same)",
 			run: func(m *Model, _ string) tea.Cmd {
 				return tea.Quit
@@ -231,8 +237,9 @@ func localCommands() []localCommand {
 			},
 		},
 		{
-			name: "/commands",
-			help: "list registered custom commands",
+			name:    "/commands",
+			midTurn: true,
+			help:    "list registered custom commands",
 			run: func(m *Model, _ string) tea.Cmd {
 				m.appendLocal(m.commandsSummary())
 				return nil
@@ -241,6 +248,7 @@ func localCommands() []localCommand {
 		{
 			name:     "/tasks",
 			takesArg: true,
+			midTurn:  true,
 			help:     "list background tasks, show one's output with /tasks <id>, or stop one with /tasks cancel <id>",
 			run: func(m *Model, arg string) tea.Cmd {
 				if arg == "" {
@@ -302,6 +310,20 @@ func dispatchLocalCommand(m *Model, text string) (tea.Cmd, bool) {
 	text = appsConnectAsConnectApp(text)
 	for _, cmd := range localCommands() {
 		if arg, ok := matchLocalCommand(text, cmd); ok {
+			return cmd.run(m, arg), true
+		}
+	}
+	return nil, false
+}
+
+// dispatchMidTurnCommand runs text, as dispatchLocalCommand does, when it
+// is a local command that runs while a turn does (midTurn).
+func dispatchMidTurnCommand(m *Model, text string) (tea.Cmd, bool) {
+	for _, cmd := range localCommands() {
+		if arg, ok := matchLocalCommand(text, cmd); ok {
+			if !cmd.midTurn {
+				return nil, false
+			}
 			return cmd.run(m, arg), true
 		}
 	}

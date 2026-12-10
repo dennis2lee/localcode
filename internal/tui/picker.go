@@ -257,6 +257,11 @@ func (m Model) handlePickerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		// Typing also unmarks a row armed for deletion: the selection
 		// it was armed on may no longer be under the cursor.
 		m.picker.confirmID = ""
+		// The space bar arrives named, not as the character. Found by
+		// review.
+		if key == "space" {
+			key = " "
+		}
 		if r := []rune(key); len(r) == 1 && r[0] >= ' ' && r[0] != 0x7f {
 			m.picker.filter += key
 			m.picker.applyFilter()

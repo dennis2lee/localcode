@@ -175,6 +175,12 @@ type Model struct {
 	// field rather than a mode on pending: the two can be on screen for
 	// different reasons and take different keys.
 	asking *pendingAsk
+	// rewindAsked is whether the last line this client sent was a
+	// /rewind. Only the rewind it asked for gives its prompt back to the
+	// box: the log keeps every rewound event, and the replay that opens a
+	// conversation put an old one's prompt in the box, for the next Enter
+	// to send. Found by review.
+	rewindAsked bool
 	// find is the open Ctrl+F find over the transcript, or nil. See find.go.
 	find             *findState
 	pendingHintShown bool      // has the "resolve the permission above" hint already fired for this pending request
@@ -343,7 +349,11 @@ func New(c *client.Client, sessionID, agentName string, eventCh <-chan events.Ev
 	ta := textarea.New()
 	ta.Placeholder = "Type a message (Enter to send, /help for help, exit to quit)"
 	ta.ShowLineNumbers = false
-	ta.MaxHeight = inputMaxHeight
+	// No limit here: resizeLayout keeps the box at inputMaxHeight rows,
+	// and the textarea also reads MaxHeight as the most lines Ctrl+J may
+	// make. The tenth Ctrl+J did nothing, and said nothing. Found by
+	// review.
+	ta.MaxHeight = 0
 	ta.SetHeight(1)
 	// Enter sends the message (handled explicitly below); only ctrl+j
 	// inserts a literal newline. Most terminals don't reliably deliver a

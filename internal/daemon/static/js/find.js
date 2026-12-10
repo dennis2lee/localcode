@@ -63,15 +63,22 @@ export function searchableBlocks() {
 //
 // Matches do not overlap: a search for "aa" in "aaaa" finds two, which is
 // what every other find does, and what makes a count mean something.
+//
+// Case is ignored by the pattern, not by lowercasing the text: a letter
+// whose lowercase is longer (U+0130, a capital I with a dot) moved every
+// later offset in a lowercased copy, and the mark landed a letter off.
+// Found by review.
 export function findMatches(texts, query) {
-  const needle = String(query == null ? '' : query).toLowerCase();
+  const needle = String(query == null ? '' : query);
   if (needle === '') return [];
+  const pattern = new RegExp(needle.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'giu');
   const out = [];
   for (let block = texts.length - 1; block >= 0; block--) {
-    const hay = String(texts[block] == null ? '' : texts[block]).toLowerCase();
+    const hay = String(texts[block] == null ? '' : texts[block]);
     const inBlock = [];
-    for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
-      inBlock.push({ block, start: at, end: at + needle.length });
+    pattern.lastIndex = 0;
+    for (let m = pattern.exec(hay); m !== null; m = pattern.exec(hay)) {
+      inBlock.push({ block, start: m.index, end: m.index + m[0].length });
     }
     for (let i = inBlock.length - 1; i >= 0; i--) out.push(inBlock[i]);
   }

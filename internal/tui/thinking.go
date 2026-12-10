@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
+
+	"localcode/internal/events"
 )
 
 // The reasoning block, the terminal's half.
@@ -205,7 +207,8 @@ func renderThinking(e transcriptEntry, width int) string {
 	if !e.live && !e.open {
 		return head
 	}
-	body := strings.Trim(e.text, "\n")
+	// The model's reasoning, escaped as a tool line is. Found by review.
+	body := events.VisibleText(strings.Trim(e.text, "\n"))
 	inner := width - 2
 	if inner < 1 {
 		inner = 1

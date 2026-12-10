@@ -85,9 +85,14 @@ func renderModelMarkdown(src string, width int) string {
 // A model's reply reaches a terminal here, and an escape sequence in it
 // would be obeyed by the terminal rather than shown. The browser renderer
 // drops the same set for its own reasons.
+//
+// A carriage return goes too, after a CRLF line end becomes a line end:
+// the terminal takes a lone one as "back to the start of the row", and
+// the text after it was drawn over the text before it. Found by review.
 func stripControls(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
 	return strings.Map(func(r rune) rune {
-		if r == '\t' || r == '\n' || r == '\r' {
+		if r == '\t' || r == '\n' {
 			return r
 		}
 		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {

@@ -34,10 +34,13 @@ func summarizeToolInput(inputJSON string) string {
 	return ""
 }
 
+// oneLine flattens s to one line of at most 140 characters. Counted in
+// characters: a cut by bytes split a Korean character, and cut Korean at
+// 46. Found by review.
 func oneLine(s string) string {
 	flat := strings.Join(strings.Fields(s), " ")
-	if len(flat) > 140 {
-		return flat[:139] + "…"
+	if r := []rune(flat); len(r) > 140 {
+		return string(r[:139]) + "…"
 	}
 	return flat
 }

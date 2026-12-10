@@ -29,7 +29,7 @@ import { refreshTaskViewStatus, taskDeleted } from './taskview.js';
 // only ever called from inside a function body, never read at module-
 // evaluation time, so the cycle is safe — see MDN's notes on circular ES
 // module imports.
-import { loadSessions, renderSessionList, loadArchived, selectSession } from './sessions.js';
+import { loadSessions, renderSessionList, loadArchived, selectSession, createNewSession } from './sessions.js';
 import { loadAgents } from './loaders.js';
 
 let eventSource = null;
@@ -134,7 +134,7 @@ const handlers = {
     //
     // The right moment is when the stream comes back, because that is
     // when there is a new daemon behind it. See resyncAfterReconnect.
-    session.daemonReplaced = true;
+    app.daemonReplaced = true;
   },
   'message.user': (d) => {
     if (typeof d.text !== 'string') return;
@@ -164,7 +164,7 @@ const handlers = {
     // typed it and whenever. On the replay that opens a session this is
     // what rebuilds the list, so recall survives a reload and a switch
     // through another conversation.
-    recordHistoryEntry(d.text);
+    recordHistoryEntry(d.text, applyingSeq);
     // The prompt carries its event's sequence, which is how a walk back
     // through the turns finds it again after the transcript is redrawn
     // whole: see loadEarlierTurns.
@@ -465,8 +465,11 @@ const handlers = {
     appendTool(`[system] rewound one turn${what}${files.length ? ' — ' + files.join(', ') : ''}.`);
     // The undone prompt goes back in the box so the turn can be retyped
     // from where it went wrong. Only into an empty box: whatever is
-    // already typed is a newer intention than the one being undone.
-    if (d.prompt && !inputEl.value.trim()) {
+    // already typed is a newer intention than the one being undone. And
+    // only for the /rewind this page sent: see rewindAsked.
+    const asked = session.rewindAsked;
+    session.rewindAsked = false;
+    if (asked && d.prompt && !inputEl.value.trim()) {
       inputEl.value = d.prompt;
       // So the box grows to fit it, the way it does while typing.
       inputEl.dispatchEvent(new Event('input', { bubbles: true }));
@@ -810,13 +813,20 @@ const handlers = {
   // or by this page's own "delete all" left the row in every other
   // client's sidebar and its id in their header until something else
   // happened to reload the list.
+  //
+  // The conversation on screen deleted elsewhere: the page moves to the
+  // first one left, with its agent and workspace, or starts one when none
+  // is left, as its own delete does. A delete this page made moves on
+  // its own (deleteSessionConfirm, deleteAllSessions), and is left to it:
+  // both moving started two conversations. Found by review.
   'session.deleted': (d) => {
     const gone = d.session;
     if (!gone) return;
-    loadSessions().then(() => {
-      if (gone !== session.sessionID) return;
+    loadSessions().then(async () => {
+      if (gone !== session.sessionID || app.deletingHere > 0) return;
       const next = (app.sessions || [])[0];
-      if (next) selectSession(next.id);
+      if (next) selectSession(next.id, next.agent, next.workspace);
+      else await createNewSession();
     });
   },
   'mcp.status': (d) => {
@@ -1017,11 +1027,12 @@ export function resetTranscriptWindow() {
 // does not contain this session is a failed fetch or a deleted
 // conversation, and neither is evidence that a turn finished.
 async function resyncAfterReconnect() {
-  // The stream is back, and the daemon behind it said it was handing
-  // over: whatever is answering now is the new version, so this is the
-  // moment to go and get its interface. See the daemon.replaced handler.
-  if (session.daemonReplaced) {
-    session.daemonReplaced = false;
+  // The stream is back, or one opened for another conversation, and the
+  // daemon behind this page said it was handing over: whatever is
+  // answering now is the new version, so this is the moment to go and get
+  // its interface. See the daemon.replaced handler.
+  if (app.daemonReplaced) {
+    app.daemonReplaced = false;
     try {
       location.reload();
     } catch { /* nothing else to try */ }

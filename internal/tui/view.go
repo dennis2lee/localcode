@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"localcode/internal/events"
 )
 
 // turnLabel is what the separator above a user turn says. One word, and
@@ -95,7 +97,12 @@ func renderTranscript(entries []transcriptEntry, width int) string {
 			// or changing shape when the real one replaces it.
 			parts = append(parts, turnSeparator(width)+"\n"+pendingStyle.Width(width).Render(text))
 		case entryTool, entryLocal, entrySent:
-			parts = append(parts, toolStyle.Render(text))
+			// A tool's input, a command's output, a plan, another model's
+			// review: text a model, a tool or a file wrote, drawn with every
+			// character a terminal would act on as its escape, as a
+			// permission prompt is. Concealed text and a link under other
+			// words reached the terminal from here. Found by review.
+			parts = append(parts, toolStyle.Render(events.VisibleText(text)))
 		case entryThinking:
 			parts = append(parts, renderThinking(e, width))
 		default: // entryModel: markdown, rendered here at display time
@@ -275,7 +282,8 @@ func (m Model) statusBand() []string {
 	var second string
 	switch {
 	case m.asking != nil:
-		ask := m.asking.prompt(strings.TrimSpace(m.input.Value()) != "")
+		// The model's own words, escaped as a permission prompt's are.
+		ask := events.VisibleText(m.asking.prompt(strings.TrimSpace(m.input.Value()) != ""))
 		// One line of it while a permission question is on screen: the turn
 		// is waiting on the permission first, and the model's question is
 		// answered after it, in full.
@@ -285,10 +293,15 @@ func (m Model) statusBand() []string {
 			}
 		}
 		second = modalStyle.Render(ask)
-	case m.busy():
-		second = statusStyle.Render(m.busyLine())
+	// A turn's own line ahead of an error, but not the background tasks'
+	// alone: a send that failed while a task ran said nothing anywhere,
+	// for as long as the task ran. Found by review.
+	case m.busy() && (m.waiting || m.errMsg == ""):
+		// A tool's name and a task's progress are a model's or a server's
+		// text.
+		second = statusStyle.Render(events.VisibleText(m.busyLine()))
 	case m.errMsg != "":
-		msg := m.errMsg
+		msg := events.VisibleText(m.errMsg)
 		// One line of it while a question is on screen: an error of many
 		// lines would otherwise take the rows the question's keys need.
 		if m.pending != nil {
