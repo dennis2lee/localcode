@@ -61,7 +61,7 @@ func selfInstall(archive, exe string) error {
 	}
 	defer done()
 
-	if reason := flavorMismatch(exe, entry); reason != "" {
+	if reason := flavorMismatch(exe, entry); reason != "" && !payloadHasWindow(archive) {
 		return fmt.Errorf("%w: %s", errWrongFlavor, reason)
 	}
 
@@ -176,8 +176,8 @@ var errWrongFlavor = errors.New("cannot replace desktop-window build with consol
 // desktop-window build is produced by CI and ships in the MSI. Allowing an
 // update to unpack a console binary over a desktop-window file leaves a
 // program that runs the TUI instead of opening a window. The macOS
-// archive's binary has the window, and LocalCode.app's file is
-// localcode-bin, which this does not match.
+// archive's binary has the window (see payloadHasWindow), and
+// LocalCode.app's file is localcode-bin, which this does not match.
 func flavorMismatch(exe, entry string) string {
 	if isWindowBuild(exe) && !isWindowBuild(entry) {
 		exeBase := cleanBase(exe)
@@ -185,6 +185,14 @@ func flavorMismatch(exe, entry string) string {
 		return fmt.Sprintf("%s is the console build and cannot replace desktop-window build %s", entryBase, exeBase)
 	}
 	return ""
+}
+
+// payloadHasWindow says whether the release archive's binary has the
+// desktop window in it. The macOS archives do: build/package-mac.sh builds
+// one binary with the gui tag for both of them. So a macOS file named
+// localcode-gui (make gui-mac) may take it.
+func payloadHasWindow(archive string) bool {
+	return strings.Contains(strings.ToLower(cleanBase(archive)), "-darwin-")
 }
 
 func isWindowBuild(name string) bool {

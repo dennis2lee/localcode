@@ -11,7 +11,8 @@ On macOS the `localcode` command and the Dock app are one install, and one updat
 * macOS: the release binary has the desktop window in it. Run as `localcode` it is the terminal client, as before; the app's launcher passes `--gui`
 * macOS: an update from the command or the window replaces the binary inside `LocalCode.app`, through the link. It downloaded the app archive and left installing it to you
 * `--gui` is on by default only for a program named `localcode-gui` or `localcode-gui.exe`. It was on for every build with the window
-* The installation script refuses to run as root on macOS, and `--uninstall` removes `LocalCode.app` too
+* The installation script refuses to run as root on macOS, and `--uninstall` removes `LocalCode.app` too. `--version` naming a release before 0.200.0 installs the command alone, as those releases did
+* The macOS archives carry no `._` files or extended attributes. GNU tar warned about each one on extraction
 * The macOS binary runs on macOS 12 and later, on Apple Silicon and Intel. The Apple Silicon half of earlier releases named the macOS version of the Mac that built it as its minimum
 * `make dist-mac` builds on a Mac only, with Xcode Command Line Tools. `make dist-mac-gui` is gone
 

@@ -542,6 +542,73 @@ func TestInstallScriptInstallsAnOldReleaseAsTheCommandAlone(t *testing.T) {
 	}
 }
 
+// cd prints the directory it found through CDPATH, which would put two
+// lines into the app's folder.
+func TestInstallScriptIgnoresCDPATH(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	body, digest := installArchive(t, "0.249.0")
+	srv := fakeRelease(t, "0.249.0", body, digest)
+	if out, err := runInstallEnv(t, home, srv, []string{"CDPATH=.:/tmp", "LOCALCODE_APP_DIR=apps"}); err != nil {
+		t.Fatalf("install.sh with CDPATH set: %v\n%s", err, out)
+	}
+	if got := says(t, filepath.Join(home, ".local", "bin", "localcode")); got != "0.249.0" {
+		t.Errorf("the command says %q", got)
+	}
+}
+
+// A first install whose link cannot take the command's name leaves no
+// LocalCode.app behind.
+func TestInstallScriptFirstInstallRemovesTheAppWhenTheLinkFails(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := installed(t, bin, "0.248.0")
+	// Immutable: the folder can be written, the name cannot be replaced.
+	if out, err := exec.Command("chflags", "uchg", existing).CombinedOutput(); err != nil {
+		t.Skipf("chflags uchg: %v (%s)", err, out)
+	}
+	t.Cleanup(func() { exec.Command("chflags", "nouchg", existing).Run() })
+
+	body, digest := installArchive(t, "0.249.0")
+	out, err := runInstall(t, home, fakeRelease(t, "0.249.0", body, digest))
+	if err == nil {
+		t.Fatalf("installed over an immutable command:\n%s", out)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "Applications", "LocalCode.app")); !os.IsNotExist(err) {
+		t.Errorf("the failed first install left LocalCode.app behind: %v\n%s", err, out)
+	}
+}
+
+// --uninstall with a link to an app that is already gone removes the link
+// and does not claim to have removed the app.
+func TestInstallScriptUninstallSaysOnlyWhatItRemoved(t *testing.T) {
+	needsDarwin(t)
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := filepath.Join(home, "Applications", "LocalCode.app")
+	if err := os.Symlink(filepath.Join(app, "Contents", "MacOS", "localcode-bin"), filepath.Join(bin, "localcode")); err != nil {
+		t.Fatal(err)
+	}
+	body, digest := installArchive(t, "0.249.0")
+	out, err := runInstall(t, home, fakeRelease(t, "0.249.0", body, digest), "--uninstall")
+	if err != nil {
+		t.Fatalf("install.sh --uninstall: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "removed "+app) {
+		t.Errorf("--uninstall said it removed an app that was not there:\n%s", out)
+	}
+	if _, err := os.Lstat(filepath.Join(bin, "localcode")); !os.IsNotExist(err) {
+		t.Error("the link is still there after --uninstall")
+	}
+}
+
 func needsDarwin(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "darwin" {

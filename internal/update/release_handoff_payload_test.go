@@ -57,6 +57,28 @@ func TestFlavorMismatchRefusesConsolePayloadUnderWindowName(t *testing.T) {
 	}
 }
 
+// The macOS archive's binary has the window, so a file named localcode-gui
+// takes it. The same file is refused the Linux tarball's console build.
+func TestAWindowBuildTakesTheMacPayload(t *testing.T) {
+	needsUnix(t)
+	exe := filepath.Join(t.TempDir(), "localcode-gui")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 0.248.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries := map[string]string{"localcode": "#!/bin/sh\necho 0.249.0\n"}
+	linux := tarball(t, t.TempDir(), "localcode-0.249.0-linux-amd64.tar.gz", entries)
+	if err := selfInstall(linux, exe); !errors.Is(err, errWrongFlavor) {
+		t.Errorf("the Linux tarball over localcode-gui: %v, want the flavor refusal", err)
+	}
+	mac := tarball(t, t.TempDir(), "localcode-0.249.0-darwin-universal.tar.gz", entries)
+	if err := selfInstall(mac, exe); err != nil {
+		t.Fatalf("the macOS tarball over localcode-gui: %v", err)
+	}
+	if got := says(t, exe); got != "0.249.0" {
+		t.Errorf("localcode-gui says %q after the update", got)
+	}
+}
+
 // selfInstall must refuse to unpack a console payload over a desktop-window
 // executable and leave the existing file completely untouched.
 func TestSelfInstallRefusesZipConsolePayloadOverWindowBinary(t *testing.T) {

@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do
 	--dir) DIR="${2:-}"; shift 2 ;;
 	--dir=*) DIR="${1#*=}"; shift ;;
 	--uninstall) UNINSTALL=1; shift ;;
-	-h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
 	*) echo "install.sh: unknown option $1" >&2; exit 2 ;;
 	esac
 done
@@ -48,8 +48,10 @@ if [ "$UNINSTALL" = 1 ]; then
 		case "$TARGET" in
 		/*/LocalCode.app/Contents/MacOS/localcode-bin)
 			APP="${TARGET%/Contents/MacOS/localcode-bin}"
-			rm -rf "$APP"
-			echo "removed $APP"
+			if [ -e "$APP" ] || [ -L "$APP" ]; then
+				rm -rf "$APP"
+				echo "removed $APP"
+			fi
 			;;
 		esac
 	fi
@@ -192,7 +194,7 @@ if [ "$MAC_APP" = 1 ]; then
 	fi
 	mkdir -p "$APP_DIR" || die "cannot create $APP_DIR"
 	# Absolute, because the link on PATH is made to it.
-	APP_DIR="$(cd "$APP_DIR" && pwd)" || die "cannot use $APP_DIR"
+	APP_DIR="$(CDPATH= cd -- "$APP_DIR" && pwd)" || die "cannot use $APP_DIR"
 	APP="$APP_DIR/LocalCode.app"
 	NEW="$APP_DIR/.LocalCode.app.new.$$"
 	OLD="$APP_DIR/.LocalCode.app.old.$$"
@@ -217,7 +219,8 @@ if [ "$MAC_APP" = 1 ]; then
 	# Renamed into place over whatever was there.
 	if ! mv -f "$LINK" "$DIR/localcode"; then
 		rm -f "$LINK"
-		if [ -e "$OLD" ] || [ -L "$OLD" ]; then rm -rf "$APP" && mv "$OLD" "$APP"; fi
+		rm -rf "$APP"
+		if [ -e "$OLD" ] || [ -L "$OLD" ]; then mv "$OLD" "$APP"; fi
 		die "cannot write $DIR/localcode"
 	fi
 	rm -rf "$OLD"

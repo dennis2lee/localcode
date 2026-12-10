@@ -97,7 +97,7 @@ pack() {
 	COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs -C "$OUT" -czf "$1" "$2"
 	listing="$(tar -tzf "$1")"
 	case "$listing" in
-	._* | *"/._"*)
+	._* | *$'\n'._* | *"/._"*)
 		echo "package-mac.sh: $1 carries macOS metadata files" >&2
 		exit 1
 		;;

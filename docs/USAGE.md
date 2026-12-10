@@ -10,7 +10,7 @@ localcode is a coding agent that runs on your machine. One daemon keeps the conv
 |---|---|---|
 | Start a daemon and the TUI | `localcode` in the project directory | [First session](#first-session) |
 | Use the Web UI | Run `localcode`, open `http://127.0.0.1:4096` | [Part 6](#part-6-web-ui) |
-| Open the desktop window | `localcode-gui` (Windows MSI; macOS source build) | [Desktop window](#desktop-window-experimental) |
+| Open the desktop window | `LocalCode.app` on macOS (`open -a LocalCode`), `localcode-gui` from the Windows MSI | [Desktop window](#desktop-window-experimental) |
 | Answer one prompt and exit | `localcode run "<prompt>"` | [localcode run](#one-prompt-no-window-localcode-run) |
 | Run a daemon on a server | `localcode --headless --listen 127.0.0.1:4096` | [Remote daemon](#remote-daemon-over-an-ssh-tunnel) |
 | Attach a TUI to a daemon | `localcode --server <url>` | [Run modes](#run-modes) |
@@ -6538,7 +6538,7 @@ The **Updates** tab checks or installs only when a button is clicked.
 
 | Install shape | What happens | Comes back on its own |
 |---|---|---|
-| A binary in a folder you can write (`~/.local/bin`, macOS `LocalCode.app`, the macOS and Linux tarballs) | The new binary is unpacked beside the running one, checked by running it, and renamed into place. On macOS the `localcode` command links into `LocalCode.app`, and the file inside the app is the one replaced | Yes, in the terminal: it re-executes, so the same terminal, process id and arguments come back. Browser clients reconnect |
+| A binary in a folder you can write (`~/.local/bin`, macOS `LocalCode.app`, the macOS and Linux tarballs) | The new binary is unpacked beside the running one, checked by running it, and renamed into place. On macOS the `localcode` command links into `LocalCode.app`, and the file inside the app is the one replaced | Yes, in the terminal: it re-executes, so the same terminal, process id and arguments come back. Browser clients reconnect. The macOS desktop window does not: start it again |
 | Windows `.msi` | A helper runs `msiexec /i <msi> /qb /l*v <log>` after the localcode that asked exits | The window opens again when the installer has finished. A terminal never comes back: quit localcode to run the installer, then start it again |
 | Linux `.deb`, or a binary or Windows `.zip` copy in a folder you cannot write | Downloaded and verified, with the next step to take | No |
 
