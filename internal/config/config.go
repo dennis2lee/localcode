@@ -70,6 +70,18 @@ type Config struct {
 	// terminal is. See cmd/localcode enterGUIWorkspace.
 	DefaultWorkspace string `json:"default_workspace,omitempty"`
 
+	// WindowListen is the address the desktop window serves on, host:port,
+	// for a browser on another device to open the same daemon. Empty: a
+	// loopback port of the window's own, which nothing else reaches. An
+	// address that is not loopback turns off what only somebody at this
+	// computer may use, as --listen does for the other modes.
+	//
+	// Read from the person's own config file (or the one --config names)
+	// only, by the desktop window only, as default_workspace is: a
+	// project's config must not be able to put an API that runs commands
+	// on the network. See WindowListenIn and cmd/localcode windowListen.
+	WindowListen string `json:"window_listen,omitempty"`
+
 	// AutoMemoryEnabled toggles Claude Code-style auto memory (the model
 	// accumulating its own notes across sessions under a per-project
 	// memory directory — see internal/memory). A nil pointer means

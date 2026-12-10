@@ -16,7 +16,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"localcode/internal/client"
-	"localcode/internal/dialog"
 	"localcode/internal/gui"
 	"localcode/internal/tui"
 	"localcode/internal/update"
@@ -149,8 +148,15 @@ func handoffFailed(coming, own string, progress, setVersion func(string)) {
 	setVersion(own)
 }
 
-func runGUI(configPath string) error {
+func runGUI(configPath, flagListen string) error {
 	configPath = enterGUIWorkspace(configPath)
+	home, _ := os.UserHomeDir()
+	listen, listenErr := windowListen(configPath, home, flagListen)
+	exposed := windowServesBeyond(listen)
+	// Before the daemon is built, which is where the remote desktop host
+	// is read (rdpHost), and before any successor is started, which is
+	// where it is told the address (listenSuccessorEnv).
+	windowListenAddr, windowExposed = listen, exposed
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {
@@ -167,7 +173,12 @@ func runGUI(configPath string) error {
 	// the taskbar label, where it is the product's name rather than the
 	// command you type. The binary, the package and the CLI stay
 	// lower-case.
-	return gui.Launch("LocalCode", func(progress func(string), setVersion func(string), reload func()) (http.Handler, error) {
+	return gui.Launch("LocalCode", listen, func(progress func(string), setVersion func(string), reload func()) (http.Handler, error) {
+		// On the window, which is where a bad window_listen can be read:
+		// this program has no console.
+		if listenErr != nil {
+			return nil, listenErr
+		}
 		// No stagedHandoffBinary here, unlike the other two modes, and
 		// not an oversight: the window's handoff keeps this process's own
 		// daemon and serves the two native-dialog routes from it, so it
@@ -180,13 +191,7 @@ func runGUI(configPath string) error {
 		cleanup = done
 		var cleanupOnce sync.Once
 		cleanupOnce_ := func() { cleanupOnce.Do(done) }
-		// Same reasoning as the picker below, one step stronger: installing
-		// replaces the program on the machine the daemon runs on, so the
-		// button only exists where that machine is the one being looked at.
-		d.AllowUpdateInstall = true
-		// The window's page is served on 127.0.0.1 (gui.Launch), so only
-		// this computer reaches it, which apps on this computer need.
-		d.SetAppsListen("127.0.0.1", true)
+		windowRules(d, listen)
 		// The window's install reply promises a return: the installer
 		// starts when the window closes, and the helper starts the
 		// window again when the installer has finished.
@@ -243,24 +248,12 @@ func runGUI(configPath string) error {
 				// successorProxy. Not when the update was written over
 				// this program itself (macOS): the installed copy is
 				// then the new version, and d would offer it again.
+				if exposed {
+					return exposedSuccessorProxy(addr, listen), nil
+				}
 				exe, _ := os.Executable()
 				return successorProxy(addr, keptInstaller(d.Handler(), exe, binary)), nil
 			}
-		}
-
-		// Only here. The window and the daemon share a machine and a user
-		// in this mode, so a folder picker opens where the person clicking
-		// is sitting. Every other mode leaves d.PickDirectory nil — over
-		// --server (or a browser on another box) the dialog would open on
-		// the daemon's machine, in front of nobody.
-		if dialog.Available() {
-			d.PickDirectory = func(ctx context.Context, startDir string) (string, error) {
-				return dialog.PickDirectory(ctx, "Choose a workspace folder", startDir)
-			}
-			// Same machine, same rule: the folder icon in the header opens
-			// an Explorer/Finder window, which is only useful in front of
-			// the person who clicked it.
-			d.RevealDirectory = dialog.RevealDirectory
 		}
 
 		// "/update" hands the daemon behind the window to the new binary
@@ -270,8 +263,13 @@ func runGUI(configPath string) error {
 		// Handoff and took the installer path, which on Windows closed
 		// localcode and left it closed.
 		front := newSwapHandler(d.Handler())
-		d.Handoff = func(version, binary string) error {
-			return windowHandoff(d, front, alive, cleanupOnce_, reload, version, binary)
+		// Not when the window serves other devices: a handoff is an
+		// install, which a browser elsewhere may not start, the same rule
+		// runEmbedded and runSuccessor follow.
+		if d.AllowUpdateInstall {
+			d.Handoff = func(version, binary string) error {
+				return windowHandoff(d, front, alive, cleanupOnce_, reload, version, binary)
+			}
 		}
 		// Serving from here, and only here: the branch above hands the
 		// window to a successor, which restores them itself.
@@ -504,7 +502,7 @@ func runSuccessor(configPath string, in inherited) error {
 	defer cleanupOnce_()
 
 	d.NoteTakeover()
-	listen := in.ln.Addr().String()
+	listen := successorListen(in.ln.Addr().String())
 	d.AllowUpdateInstall = loopbackOnly(listen)
 	d.ListenHost = listenHost(listen)
 	d.SetAppsListen(listenHost(listen), loopbackOnly(listen))

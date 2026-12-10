@@ -131,8 +131,25 @@ func run() error {
 	if *headless {
 		return runDaemon(*configPath, *listen)
 	}
+	listenExplicit := false
+	agentExplicit := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "agent" {
+			agentExplicit = true
+		}
+		if f.Name == "listen" {
+			listenExplicit = true
+		}
+	})
 	if *useGUI {
-		return runGUI(*configPath)
+		// --listen only when it was given: its default is the terminal's
+		// 127.0.0.1:4096, and the window keeps a port of its own unless
+		// told otherwise, here or by window_listen.
+		flagListen := ""
+		if listenExplicit {
+			flagListen = *listen
+		}
+		return runGUI(*configPath, flagListen)
 	}
 	if note := guiNameNote(exeBase, gui.Unavailable()); note != "" {
 		fmt.Fprintln(os.Stderr, note)
@@ -144,16 +161,6 @@ func run() error {
 		tuiLocalConfigPath = *configPath
 		return runTUIClient(*server, *agentName, nil)
 	}
-	agentExplicit := false
-	listenExplicit := false
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "agent" {
-			agentExplicit = true
-		}
-		if f.Name == "listen" {
-			listenExplicit = true
-		}
-	})
 	*agentName = determineActiveAgent(*configPath, *agentName, agentExplicit)
 	return runEmbedded(*configPath, *listen, *agentName, listenExplicit)
 }

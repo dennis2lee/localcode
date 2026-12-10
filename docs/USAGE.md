@@ -24,7 +24,7 @@ localcode is a coding agent that runs on your machine. One daemon keeps the conv
 | Part | Sections |
 |---|---|
 | [Quick reference](#quick-reference) | [Keys you will use every day](#keys-you-will-use-every-day), [Commands you will use every day](#commands-you-will-use-every-day), [Useful features you may not know](#useful-features-you-may-not-know) |
-| [Part 1. Getting started](#part-1-getting-started) | [Terms](#terms), [First session](#first-session), [Run modes](#run-modes), [One prompt, no window: localcode run](#one-prompt-no-window-localcode-run), [Desktop window (experimental)](#desktop-window-experimental), [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel) |
+| [Part 1. Getting started](#part-1-getting-started) | [Terms](#terms), [First session](#first-session), [Run modes](#run-modes), [One prompt, no window: localcode run](#one-prompt-no-window-localcode-run), [Desktop window (experimental)](#desktop-window-experimental), [Serving other devices from the window](#serving-other-devices-from-the-window), [Remote daemon over an SSH tunnel](#remote-daemon-over-an-ssh-tunnel) |
 | [Part 2. Configuration](#part-2-configuration) | [Config file (config.json)](#config-file-configjson), [Managing MCP servers with localcode mcp](#managing-mcp-servers-with-localcode-mcp), [Fine grained permission rules](#fine-grained-permission-rules), [Answering a permission prompt: once, this session, or always](#answering-a-permission-prompt-once-this-session-or-always), [Viewing and changing permission settings without waiting for a prompt](#viewing-and-changing-permission-settings-without-waiting-for-a-prompt), [Switching the workspace directory](#switching-the-workspace-directory), [Hooks](#hooks), [Authenticating with localcode login](#authenticating-with-localcode-login), [Checking a JWT key: localcode check-jwt-key](#checking-a-jwt-key-localcode-check-jwt-key) |
 | [Part 3. Project context](#part-3-project-context) | [Skills](#skills), [Where skills, commands and global rules are read from](#where-skills-commands-and-global-rules-are-read-from), [AGENTS.md project rules](#agentsmd-project-rules), [Additional instruction files](#additional-instruction-files), [Per-model formatting notes](#per-model-formatting-notes), [Auto memory](#auto-memory) |
 | [Part 4. Commands and screen controls](#part-4-commands-and-screen-controls) | [Command reference](#command-reference), [Screen controls](#screen-controls), [What stop reaches](#what-stop-reaches), [Running a skill](#running-a-skill), [/init](#init), [Custom commands](#custom-commands), [Shell escape](#shell-escape), [/tasks](#tasks), [/memory](#memory), [/config](#config), [/compact](#compact), [/clear](#clear), [/rewind](#rewind), [/redo](#redo), [/review](#review), [/model-invocable](#model-invocable), [/usage totals](#usage-totals), [/export](#export), [/mcps](#mcps), [/context](#context), [/llm-doctor](#llm-doctor), [The switches](#the-switches), [Status, workspace and reload commands](#status-workspace-and-reload-commands), [Other local commands](#other-local-commands), [What the transcript shows](#what-the-transcript-shows), [Replies in the terminal](#replies-in-the-terminal), [Sampling: temperature, top_p, top_k](#sampling-temperature-top_p-top_k), [Where localcode may connect](#where-localcode-may-connect), [What a session log holds, and who can read it](#what-a-session-log-holds-and-who-can-read-it) |
@@ -181,7 +181,7 @@ localcode-gui                               # desktop window (gui build)
 |---|---|---|
 | `--config <path>` | none | Use only this file, and the files its `include` lists. Without it, `~/.localcode/config.json` and `./.localcode/config.json` are merged, the project file winning. |
 | `--agent <name>` | `default_agent`, else `general-purpose` | The agent a new session starts on. Resolved through `agents`. With `--server`, passed to that daemon as is and `default_agent` is not read. `--headless` and `--gui` ignore it. |
-| `--listen <host:port>` | `127.0.0.1:4096` | Address the daemon binds, and where the Web UI is served. See [When the port is already taken](#when-the-port-is-already-taken). |
+| `--listen <host:port>` | `127.0.0.1:4096` | Address the daemon binds, and where the Web UI is served. See [When the port is already taken](#when-the-port-is-already-taken). With `--gui`, the address the window serves on, in place of its own loopback port, and it wins over `window_listen`. |
 | `--server <url>` | none | Start no daemon. Attach the TUI to a running daemon, which may be remote. |
 | `--headless` | `false` | Daemon only: HTTP API and Web UI, no TUI. |
 | `--gui` | on in a `-tags gui` build named `localcode-gui` or `localcode-gui.exe`, off otherwise | Open the desktop window instead of the TUI. `--gui=false` forces the TUI in a build that has the window. The macOS `LocalCode.app` passes `--gui`; the same program run as `localcode` is the TUI. |
@@ -287,7 +287,8 @@ The Web UI in a native window, on a private loopback port, with its own daemon.
 | Window | Behaviour |
 |---|---|
 | Start | Splash screen at once with the current startup step and MCP server name. A start that fails keeps an error screen up. |
-| Size | 1100x800 the first time. The last port is remembered in `~/.localcode/window-port`. |
+| Size | 1100x800 the first time. The last port is remembered in `~/.localcode/window-port`, unless `window_listen` or `--listen` sets the address. |
+| Other devices | `"window_listen": "0.0.0.0:4096"` in `~/.localcode/config.json`, then open the window again. A browser on another device opens `http://<this computer's address>:4096` and shows the same conversations as the window. See [Serving other devices from the window](#serving-other-devices-from-the-window). |
 | Title bar | macOS: transparent native title bar, native drag and window controls. Windows: frameless, a 28px drag area, six-pixel resize edges, double-click to maximize, the page's own window buttons; Alt+F4 and the taskbar's Close work. |
 | Menus | macOS: an Edit menu (Undo **Cmd+Z**, Redo **Shift+Cmd+Z**, Cut, Copy, Paste, Select All), which is what makes **Cmd+C** and **Cmd+V** work. No Quit item, so **Cmd+Q** does nothing: close the window, which records what a restart restores. |
 | Right-click | **Translate to** *language* after Copy when text is selected, on Windows and macOS. See [Translate](#translate). |
@@ -319,6 +320,25 @@ The Web UI in a native window, on a private loopback port, with its own daemon.
 
 </details>
 
+### Serving other devices from the window
+
+Set `window_listen` in `~/.localcode/config.json` and open the window again. A browser on another device then opens the daemon the window shows, with the same conversations as they happen.
+
+```json
+{ "window_listen": "0.0.0.0:4096" }
+```
+
+| Item | Rule |
+|---|---|
+| Address | `host:port`. `0.0.0.0` serves on every network this computer is on. One address, such as a VPN's, serves on that network alone. The window itself loads its page from `127.0.0.1` for `0.0.0.0`, `::` or no host, and from the address otherwise. |
+| Where it is read | `~/.localcode/config.json`, or the file `--config` names. A project's `.localcode/config.json` cannot set it. `--listen` given with `--gui` wins over it. |
+| Not offered beyond loopback | The install button, the folder picker, the folder icon that opens the workspace in Finder or Explorer, apps on this computer, and remote desktops, in the window as in the browser. Startup updates still run, and the daemon a startup update starts behind the window keeps the same rules. Type the workspace path in the workspace dialog. |
+| Address taken | The window stays on an error screen naming the address. It does not move to another port, where the other devices would not find it. A `localcode --headless` already on the port is the usual cause. |
+| `127.0.0.1` on the same port | For `0.0.0.0`, `::` or no host, the window holds `127.0.0.1` on that port as well, where it loads its page. A program already there stops the window. A terminal `localcode` started later on that address finds the window's daemon there and attaches to it, or starts on another port, as with any daemon in its way. |
+| Firewall | If the macOS firewall is on, allow LocalCode to accept incoming connections. |
+
+> **The API has no authentication.** Anybody who reaches the address can run commands as you. Set `window_listen` only on a network you trust.
+
 ### Remote daemon over an SSH tunnel
 
 ```bash
@@ -332,6 +352,8 @@ localcode --server http://localhost:4096   # terminal
 ```
 
 > **The API has no authentication.** It runs shell commands. Bind loopback and reach it through an SSH tunnel. Never bind it to an untrusted network.
+
+The desktop window can serve other devices too: see [Serving other devices from the window](#serving-other-devices-from-the-window). The same warning applies.
 
 | Protection | Rule |
 |---|---|
@@ -716,6 +738,7 @@ One row per top-level key. Defaults apply when the key is absent.
 | `default_profile` | none | The profile a conversation runs on unless its agent names another. Required unless every agent used names a profile; `general-purpose` with no `agents` entry names none. |
 | `default_agent` | `general-purpose` | The agent the TUI starts on when `--agent` is omitted. Must name an `agents` entry or `general-purpose`. `localcode run` does not read it. See [Default agent](#default-agent). |
 | `default_workspace` | unset | The directory the desktop window starts in: its first conversations' workspace, and the project its config, skills and commands are read from. An absolute path, or one that starts with `~/`. Unset: the directory the window was started in, except that a window macOS starts in `/` (the Dock, Finder, a login item) starts in the home directory. Read from `~/.localcode/config.json`, or the file `--config` names, before any other file. A value that names no directory is logged, and the window starts where it was started. The terminal modes start where the terminal is. |
+| `window_listen` | unset | Where the desktop window serves its page, `host:port`, so a browser on another device opens the same daemon. Unset: a loopback port of the window's own. Read from `~/.localcode/config.json`, or the file `--config` names, never from a project's file. A value that is not `host:port` with a port from 1 to 65535 keeps the window on an error screen. See [Serving other devices from the window](#serving-other-devices-from-the-window). |
 | `instructions` | none | Extra instruction files and glob patterns, added to the workspace rules. Relative to the project. An absolute path, a path that leaves the project, or a URL stops startup. See [Additional instruction files](#additional-instruction-files). |
 | `include` | none | Files written for another program to read under this one. See [Reading a config written for opencode or Claude Code](#reading-a-config-written-for-opencode-or-claude-code). |
 | `shell` | `sh` (Windows: below) | The program every `bash` call, hook and custom command runs under. A shell that is not POSIX turns every `bash` allow rule into a prompt. See [Naming the shell](#naming-the-shell). |

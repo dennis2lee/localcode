@@ -32,8 +32,9 @@ import (
 // start is called on its own goroutine once the window is up. It reports
 // what it is doing through the progress func it is given — each call
 // replaces the splash screen's status line — and returns the handler to
-// show when it is finished. Only then is a loopback server bound and the
-// window pointed at it.
+// show when it is finished. Only then is the server bound and the window
+// pointed at it: on listen when it is set (window_listen or --listen),
+// else on a loopback port of the window's own.
 //
 // The order is the point. Building a daemon means reading config,
 // opening providers, loading every session from disk and handshaking
@@ -59,7 +60,7 @@ import (
 // Blocks until the window is closed. If start fails, the error is shown
 // in the window (this binary has no console to print it to) and returned
 // once the user closes it.
-func Launch(title string, start func(progress func(string), setVersion func(string), reload func()) (http.Handler, error)) error {
+func Launch(title, listen string, start func(progress func(string), setVersion func(string), reload func()) (http.Handler, error)) error {
 	w := webview.New(false)
 	defer w.Destroy()
 	w.SetTitle(title)
@@ -161,15 +162,15 @@ func Launch(title string, start func(progress func(string), setVersion func(stri
 		// measured to bring the settings back at their defaults. The page
 		// now keeps them in a file as well (internal/daemon/windowstate.go),
 		// so this is only what keeps the address the same when it can be.
-		ln, lerr := listenRemembered()
+		lns, origin, lerr := bindWindow(listen)
 		if lerr != nil {
-			startErr = fmt.Errorf("bind loopback port: %w", lerr)
+			startErr = lerr
 			w.Dispatch(func() { w.Eval(jsCall("lcFailed", startErr.Error())) })
 			return
 		}
-		rememberPort(ln.Addr().String())
-		go func() { _ = http.Serve(ln, handler) }()
-		origin := "http://" + ln.Addr().String()
+		for _, ln := range lns {
+			go func() { _ = http.Serve(ln, handler) }()
+		}
 		w.Dispatch(func() {
 			if clipboardAvailable {
 				w.Init(clipboardInit(origin, clipToken))
@@ -227,6 +228,78 @@ func windowPortFile() string {
 		return ""
 	}
 	return filepath.Join(home, ".localcode", "window-port")
+}
+
+// bindWindow binds where the window serves and says where it loads its
+// page from. Only the loopback port it picked itself is remembered: an
+// address somebody set is in their config already, and writing it down
+// would bring it back as the loopback port after they took it out.
+func bindWindow(listen string) ([]net.Listener, string, error) {
+	lns, err := listenWindow(listen)
+	if err != nil {
+		return nil, "", err
+	}
+	if listen == "" {
+		rememberPort(lns[0].Addr().String())
+	}
+	return lns, windowOrigin(lns[0].Addr().String()), nil
+}
+
+// listenWindow binds where the window serves: listen when it is set,
+// else the remembered loopback port. An address somebody set is not
+// replaced by another when it cannot be bound: the devices meant to
+// reach it would find nothing there while the window looked fine.
+//
+// A wildcard address (0.0.0.0, ::, or no host) is bound on 127.0.0.1 as
+// well, the same port, which is where the window loads its page
+// (windowOrigin). A wildcard bind does not keep another program off
+// 127.0.0.1 on the same port, and the more specific bind is the one that
+// gets this computer's connections: measured on macOS, a terminal
+// localcode on its default 127.0.0.1:4096 bound beside a window on
+// 0.0.0.0:4096, and the window would have reloaded into that daemon.
+// Held here, that bind fails, and the terminal attaches or moves to
+// another port as it does for any daemon in its way. Already held by
+// another program, the window's page would be that program's, so the
+// window does not start.
+func listenWindow(listen string) ([]net.Listener, error) {
+	if listen == "" {
+		ln, err := listenRemembered()
+		if err != nil {
+			return nil, fmt.Errorf("bind loopback port: %w", err)
+		}
+		return []net.Listener{ln}, nil
+	}
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return nil, fmt.Errorf("listen on %s: %w", listen, err)
+	}
+	host, _, _ := net.SplitHostPort(listen)
+	if ip := net.ParseIP(host); host != "" && (ip == nil || !ip.IsUnspecified()) {
+		return []net.Listener{ln}, nil
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	lo, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		ln.Close()
+		return nil, fmt.Errorf("listen on %s: the window loads its page from 127.0.0.1:%s, and another program has it: %w", listen, port, err)
+	}
+	return []net.Listener{lo, ln}, nil
+}
+
+// windowOrigin is the address the window loads its page from, given the
+// one it is bound to. A wildcard bind (0.0.0.0, ::, or no host) is
+// reached on 127.0.0.1, which every wildcard socket also answers; an
+// address of one interface is reached on that address, which is the
+// only one it answers.
+func windowOrigin(bound string) string {
+	host, port, err := net.SplitHostPort(bound)
+	if err != nil {
+		return "http://" + bound
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // listenRemembered binds the port the window used last, or any free one.

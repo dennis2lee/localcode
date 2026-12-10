@@ -41,6 +41,44 @@ func TestDefaultWorkspaceIn(t *testing.T) {
 	}
 }
 
+func TestWindowListenIn(t *testing.T) {
+	dir := t.TempDir()
+	write := func(body string) string {
+		p := filepath.Join(dir, "config.json")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if v, err := WindowListenIn(filepath.Join(dir, "none.json")); v != "" || err != nil {
+		t.Errorf("a missing file: %q, %v", v, err)
+	}
+	for body, want := range map[string]string{
+		`{}`:                                "",
+		`{"window_listen": ""}`:             "",
+		`{"window_listen": "0.0.0.0:4096"}`: "0.0.0.0:4096",
+		`{"window_listen": ":4096"}`:        ":4096",
+		`{"window_listen": "[::]:65535"}`:   "[::]:65535",
+		"{ // here\n \"window_listen\": \"192.168.1.20:1\" }": "192.168.1.20:1",
+		// Only the key is read.
+		`{"window_listen": "127.0.0.1:4096", "providers": {"x": {"type": "nope"}}}`: "127.0.0.1:4096",
+	} {
+		if v, err := WindowListenIn(write(body)); v != want || err != nil {
+			t.Errorf("%s: %q, %v; want %q", body, v, err, want)
+		}
+	}
+	for _, value := range []string{`"4096"`, `"0.0.0.0"`, `"0.0.0.0:0"`, `"0.0.0.0:65536"`, `"0.0.0.0:http"`, `"0.0.0.0:-1"`, `4096`, `true`} {
+		p := write("{\n  \"window_listen\": " + value + "\n}")
+		_, err := WindowListenIn(p)
+		if err == nil || !strings.HasPrefix(err.Error(), "config "+p+":2:20: window_listen is an address and port in a string") {
+			t.Errorf("%s: %v", value, err)
+		}
+	}
+	if _, err := WindowListenIn(write(`{`)); err == nil {
+		t.Error("a broken file read as no setting")
+	}
+}
+
 func TestResolveWorkspace(t *testing.T) {
 	home := filepath.Join(string(filepath.Separator)+"h", "me")
 	abs := filepath.Join(string(filepath.Separator)+"srv", "work")

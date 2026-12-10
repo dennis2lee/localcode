@@ -311,6 +311,10 @@ func TestMergeFieldsGuard(t *testing.T) {
 		// is the one in the directory this setting picks, so a project
 		// saying where to start would be read too late to mean anything.
 		"DefaultWorkspace": true,
+		// The same, for the same reader and a stronger reason: a project
+		// saying where the window serves would be a repository putting
+		// an API that runs commands on the network (WindowListenIn).
+		"WindowListen": true,
 	}
 
 	typ := reflect.TypeOf(Config{})

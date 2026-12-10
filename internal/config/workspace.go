@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -39,22 +41,71 @@ func DefaultWorkspaceIn(path string) (string, error) {
 	}
 	var dir string
 	if err := json.Unmarshal(*doc.DefaultWorkspace, &dir); err != nil {
-		const msg = "default_workspace is a path in a string"
-		if idx, _ := checkJSON(path, data, clean); idx != nil {
-			// Of two spellings ("Default_Workspace"), encoding/json kept
-			// the one later in the file. Load reads the file another way;
-			// this is where the value read here is.
-			at, last := "default_workspace", -1
-			for k, off := range idx.keys {
-				if strings.EqualFold(k, at) && off > last {
-					at, last = k, off
-				}
-			}
-			return "", &configError{kind: "config", problems: []problem{idx.placeValue(at, msg)}}
-		}
-		return "", fmt.Errorf("config %s: %s", path, msg)
+		return "", valueError(path, data, clean, "default_workspace", "default_workspace is a path in a string")
 	}
 	return dir, nil
+}
+
+// WindowListenIn reads window_listen from one config file, the person's
+// own or the one --config names, the way DefaultWorkspaceIn reads
+// default_workspace: only that key, so the rest of the file is the
+// loader's to report on. A missing file or key, or an empty value, is "".
+// A value that is not host:port with a port from 1 to 65535 is refused
+// at its place in the file: a window that cannot say where it serves has
+// nowhere to serve.
+func WindowListenIn(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read config %s: %w", path, err)
+	}
+	var doc struct {
+		WindowListen *json.RawMessage `json:"window_listen"`
+	}
+	clean := stripComments(data)
+	if err := json.Unmarshal(clean, &doc); err != nil {
+		if _, perr := checkJSON(path, data, clean); perr != nil {
+			return "", perr
+		}
+		return "", fmt.Errorf("parse config %s: %w", path, err)
+	}
+	if doc.WindowListen == nil {
+		return "", nil
+	}
+	const msg = `window_listen is an address and port in a string, such as "0.0.0.0:4096"`
+	var addr string
+	if err := json.Unmarshal(*doc.WindowListen, &addr); err != nil {
+		return "", valueError(path, data, clean, "window_listen", msg)
+	}
+	if addr == "" {
+		return "", nil
+	}
+	_, port, err := net.SplitHostPort(addr)
+	n, perr := strconv.Atoi(port)
+	if err != nil || perr != nil || n < 1 || n > 65535 {
+		return "", valueError(path, data, clean, "window_listen", fmt.Sprintf("%s, not %q", msg, addr))
+	}
+	return addr, nil
+}
+
+// valueError is msg placed at key's value in the file, or said of the
+// whole file when it cannot be indexed.
+func valueError(path string, data, clean []byte, key, msg string) error {
+	if idx, _ := checkJSON(path, data, clean); idx != nil {
+		// Of two spellings ("Default_Workspace"), encoding/json kept
+		// the one later in the file. Load reads the file another way;
+		// this is where the value read here is.
+		at, last := key, -1
+		for k, off := range idx.keys {
+			if strings.EqualFold(k, key) && off > last {
+				at, last = k, off
+			}
+		}
+		return &configError{kind: "config", problems: []problem{idx.placeValue(at, msg)}}
+	}
+	return fmt.Errorf("config %s: %s", path, msg)
 }
 
 // ResolveWorkspace turns a default_workspace value into the directory it

@@ -41,37 +41,7 @@ import (
 // before it handed the listener over. It serves nothing else; it is kept
 // precisely so there is something able to run an installer.
 func successorProxy(target string, installer http.Handler) http.Handler {
-	u, err := url.Parse("http://" + target)
-	if err != nil {
-		panic("successorProxy: " + err.Error())
-	}
-	proxy := httputil.NewSingleHostReverseProxy(u)
-	// The event stream never ends and is written a line at a time; a
-	// proxy that buffered it would show a reply only when it finished.
-	proxy.FlushInterval = -1
-	// A backend that is not there answers 502 with no body, and that is
-	// what every request looked like after a successor died: "POST
-	// /api/sessions/…/agent: 502", with nothing to say which process was
-	// gone or where to look.
-	//
-	// Naming the log file was the first answer and it was not enough: the
-	// person reading this is looking at a transcript, and the file has now
-	// been asked for twice without arriving. So when the process really has
-	// gone, its own last words are in the reply — a Go panic's first frames,
-	// a config error, whatever it printed — and the 502 that reaches the
-	// screen is the diagnosis rather than a pointer to one.
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		msg := fmt.Sprintf("the localcode behind this window is not answering at %s (%v).", target, err)
-		if last := successorEpitaph(); last != "" {
-			msg += last
-		} else {
-			// Still running, as far as this process knows, so this is not
-			// a death to report: say where to look and leave it there.
-			msg += fmt.Sprintf(" It was started by an update; what it says goes to %s.", handoffLogPath())
-		}
-		writeJSONError(w, http.StatusBadGateway, msg+" Reopen the window to run this version directly.")
-	}
-
+	proxy := newSuccessorReverseProxy(target)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/workspace/browse", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -153,6 +123,56 @@ func successorProxy(target string, installer http.Handler) http.Handler {
 	// path with a dot segment before forwarding anything, and the client
 	// follows a redirect with the method it started with.
 	return daemon.RefuseOtherSites(nil, daemon.CanonicalWrites(mux))
+}
+
+// exposedSuccessorProxy is successorProxy for a window that serves other
+// devices (window_listen): the same proxy, and none of the routes kept in
+// this process. The folder dialogs would open on this screen for a click
+// made anywhere, and the kept daemon's install button is the one thing an
+// exposed window must not offer, so all of them are the successor's to
+// answer, and it was told the window's address (envTakeoverListen) and
+// refuses them. The address is also whose names the refusal of other
+// sites accepts, as the daemon's own does.
+func exposedSuccessorProxy(target, listen string) http.Handler {
+	host := listenHost(listen)
+	return daemon.RefuseOtherSites(func() string { return host }, daemon.CanonicalWrites(newSuccessorReverseProxy(target)))
+}
+
+// newSuccessorReverseProxy forwards to the successor at target, streaming
+// the event stream and saying, when the successor is not there, why.
+func newSuccessorReverseProxy(target string) *httputil.ReverseProxy {
+	u, err := url.Parse("http://" + target)
+	if err != nil {
+		panic("successorProxy: " + err.Error())
+	}
+	proxy := httputil.NewSingleHostReverseProxy(u)
+	// The event stream never ends and is written a line at a time; a
+	// proxy that buffered it would show a reply only when it finished.
+	proxy.FlushInterval = -1
+	// A backend that is not there answers 502 with no body, and that is
+	// what every request looked like after a successor died: "POST
+	// /api/sessions/…/agent: 502", with nothing to say which process was
+	// gone or where to look.
+	//
+	// Naming the log file was the first answer and it was not enough: the
+	// person reading this is looking at a transcript, and the file has now
+	// been asked for twice without arriving. So when the process really has
+	// gone, its own last words are in the reply — a Go panic's first frames,
+	// a config error, whatever it printed — and the 502 that reaches the
+	// screen is the diagnosis rather than a pointer to one.
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		msg := fmt.Sprintf("the localcode behind this window is not answering at %s (%v).", target, err)
+		if last := successorEpitaph(); last != "" {
+			msg += last
+		} else {
+			// Still running, as far as this process knows, so this is not
+			// a death to report: say where to look and leave it there.
+			msg += fmt.Sprintf(" It was started by an update; what it says goes to %s.", handoffLogPath())
+		}
+		writeJSONError(w, http.StatusBadGateway, msg+" Reopen the window to run this version directly.")
+	}
+
+	return proxy
 }
 
 // keptInstaller is installer, the window's own daemon, for successorProxy

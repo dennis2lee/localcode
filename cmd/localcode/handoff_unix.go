@@ -62,7 +62,7 @@ func spawnSuccessor(binary string, ln net.Listener, alive *os.File) (pid int, ex
 	defer readyR.Close()
 
 	cmd := exec.Command(binary, successorArgs()...)
-	cmd.Env = append(append(os.Environ(), rdpSuccessorEnv()...), envTakeover+"=1")
+	cmd.Env = append(append(append(os.Environ(), rdpSuccessorEnv()...), listenSuccessorEnv()...), envTakeover+"=1")
 	// Written to a file of its own rather than inherited or teed: see
 	// successor_output.go. A window has no console for the successor to
 	// print to, and its account of why it would not start is the whole of

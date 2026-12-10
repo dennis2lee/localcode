@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.201.0
+
+The desktop window can serve other devices: a browser elsewhere opens the same daemon and conversations the window shows.
+
+**Added**
+
+* `window_listen` in `~/.localcode/config.json`, for example `"0.0.0.0:4096"`: the desktop window serves its page at that address, and a browser on another device opens it. Read from your own config file only, never from a project's. An address that cannot be bound keeps the window on an error screen. See [Serving other devices from the window](USAGE.md#serving-other-devices-from-the-window)
+* `--listen` with `--gui` sets the window's address too, and wins over `window_listen`. The window ignored it
+
+**Changed**
+
+* A desktop window that serves beyond this computer offers no install button, folder picker or reveal, apps on this computer, or remote desktops, as `--listen` already did for the other modes. The daemon a startup update starts behind the window follows the same rules
+
 ## v0.200.0
 
 On macOS the `localcode` command and the Dock app are one install, and one update updates both.

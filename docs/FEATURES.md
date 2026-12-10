@@ -176,6 +176,8 @@ This starts the local daemon and TUI. Open `http://127.0.0.1:4096` for the Web U
 
 For a daemon on a remote machine (`--headless`) attached from a laptop (`--server`), see [USAGE.md](USAGE.md#remote-daemon-over-an-ssh-tunnel).
 
+For a browser on another device opening the desktop window's daemon (`window_listen`), see [USAGE.md](USAGE.md#serving-other-devices-from-the-window).
+
 ## Tests
 
 Run the full verification suite before committing:
