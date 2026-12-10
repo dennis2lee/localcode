@@ -106,7 +106,10 @@ func (t *OrchestrateTool) agentNames(ctx context.Context) []string {
 		return nil
 	}
 	var out []string
-	for name := range t.loop.DelegatableAgents(ctx) {
+	// Less the agents already on this task, as Task's list is: a stage
+	// handed to one of them hands the task back up the chain. (Found by
+	// review.)
+	for name := range offeredAgents(ctx, t.loop.DelegatableAgents(ctx)) {
 		out = append(out, name)
 	}
 	sort.Strings(out)
@@ -214,6 +217,12 @@ func (t *OrchestrateTool) refusal(ctx context.Context) string {
 	}
 	if inDebate(ctx) {
 		return "not inside a debate."
+	}
+	// A plan is delegation as much as Task is, and subagent_depth bounds
+	// both: 0 meant no delegation, and a run still started 32 agents.
+	// (Found by review.)
+	if limit := t.loop.Tasks.subagentDepthLimit(); taskDepthFromContext(ctx) >= limit {
+		return fmt.Sprintf("max sub-agent delegation depth (%d) reached; refusing to delegate further", limit)
 	}
 	if len(t.loop.DelegatableAgents(ctx)) < 2 {
 		return "there is nobody to delegate a stage to: the built-in specialists need a profile in config.json to run on, and at most one agent is declared."

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -278,6 +279,14 @@ func (tm *TaskManager) StopSession(ids []string) {
 func (tm *TaskManager) forgetTask(taskID string) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
+	// And out of its parent's pending list, for a task deleted on its own
+	// from the task panel: the parent stays, and its eight deleted tasks
+	// held the cap for good. (Found by review.)
+	for parent, ids := range tm.pending {
+		if i := slices.Index(ids, taskID); i >= 0 {
+			tm.pending[parent] = slices.Delete(ids, i, i+1)
+		}
+	}
 	delete(tm.results, taskID)
 	if ch, ok := tm.waiters[taskID]; ok {
 		close(ch)
@@ -574,18 +583,25 @@ func (tm *TaskManager) Outstanding() int {
 }
 
 func (tm *TaskManager) Drain(ctx context.Context) {
-	tm.mu.Lock()
-	waits := make([]chan struct{}, 0, len(tm.done))
-	for _, ch := range tm.done {
-		waits = append(waits, ch)
-	}
-	tm.mu.Unlock()
-
-	for _, ch := range waits {
-		select {
-		case <-ch:
-		case <-ctx.Done():
+	// Until none is left, not only the ones there when it began: a task
+	// it was waiting for can start another on its way out, and the run
+	// closed the store under it. (Found by review.)
+	for {
+		tm.mu.Lock()
+		waits := make([]chan struct{}, 0, len(tm.done))
+		for _, ch := range tm.done {
+			waits = append(waits, ch)
+		}
+		tm.mu.Unlock()
+		if len(waits) == 0 {
 			return
+		}
+		for _, ch := range waits {
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}
 }
@@ -637,6 +653,9 @@ func (tm *TaskManager) RunningParents() []string {
 	// the turn that started it, so its parent is just as much a log this
 	// daemon will still write to.
 	for _, parent := range tm.syncParent {
+		seen[parent] = true
+	}
+	for _, parent := range tm.bgParent {
 		seen[parent] = true
 	}
 	parents := make([]string, 0, len(seen))

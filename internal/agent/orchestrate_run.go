@@ -88,6 +88,24 @@ func (l *Loop) toolsForRole(ctx context.Context, agentName, role string) []strin
 			}
 		}
 		allowed = narrowed
+	} else if len(cfg.ToolSwitches) > 0 {
+		// opencode's switches restrict as much as a list does, and a
+		// builder stage gave back the bash its agent had switched off.
+		// See reviewerToolNames. (Found by review.)
+		var narrowed []string
+		for _, n := range allowed {
+			off := false
+			for sw, on := range cfg.ToolSwitches {
+				if !on && matchToolSwitch(sw, n) {
+					off = true
+					break
+				}
+			}
+			if !off {
+				narrowed = append(narrowed, n)
+			}
+		}
+		allowed = narrowed
 	}
 	return append(append([]string(nil), allowed...), answerToolName)
 }
@@ -358,8 +376,11 @@ func (l *Loop) runPlan(ctx context.Context, sessionID, runID string, p Plan) run
 				sr.rounds = round
 				report.stages = append(report.stages, sr)
 				report.atCeiling = true
+				// round, not round+1: the round that ran and settled
+				// nothing, not the one that never started. (Found by
+				// review.)
 				report.stopped = fmt.Sprintf("stopped in %s: round %d settled nothing and the run had launched %d agents, past the limit of %d",
-					stage.Name, round+1, report.launched, maxRunAgents)
+					stage.Name, round, report.launched, maxRunAgents)
 				return report
 			}
 			round++
@@ -414,6 +435,11 @@ func (l *Loop) runPlan(ctx context.Context, sessionID, runID string, p Plan) run
 			"stage":   stage.Name,
 			"kept":    len(carried),
 		})
+	}
+	// The last stage is asked too. Stopped or out of time during it, the
+	// run reported that it finished. (Found by review.)
+	if err := ctx.Err(); err != nil && len(p.Stages) > 0 {
+		report.stopped = "the run was cancelled or ran out of time in " + p.Stages[len(p.Stages)-1].Name
 	}
 	return report
 }

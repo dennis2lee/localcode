@@ -110,7 +110,11 @@ func (l *Loop) runDebate(ctx context.Context, d debateRun) error {
 	models := map[string]string{}
 	allowed := map[string][]string{}
 	for _, name := range d.reviewers {
-		_, profile, err := l.profileFor(ctx, d.sessionID, name)
+		// No session: a reviewer runs in a child conversation, which does
+		// not inherit the model this one chose for the agent, and the
+		// model named is the one it runs on. See providerFor. (Found by
+		// review.)
+		_, profile, err := l.profileFor(ctx, "", name)
 		if err != nil {
 			return l.refuseDebate(d, fmt.Sprintf("cannot run a debate: %v", err))
 		}
@@ -614,6 +618,9 @@ func authorBrief(d debateRun, round int, results []reviewResult) (string, messag
 	var spans []provider.BlockSource
 	for _, r := range results {
 		if r.err != nil {
+			// Said, so the author is not handed one reviewer's approval
+			// as the panel's. (Found by review.)
+			fmt.Fprintf(&b, "\n--- %s (%s) — no review this round: it failed ---\n", r.reviewer, r.model)
 			continue
 		}
 		verdict := "changes requested"
@@ -674,12 +681,29 @@ func readVerdict(l *Loop, reviewSession string, since uint64, reply string) verd
 	if l.Store != nil && reviewSession != "" {
 		evs, err := l.Store.Events(reviewSession, since)
 		if err == nil {
+			// Only a call that ran. One cut off by the output limit, denied
+			// by a rule or a hook, or stopped is in the log as a start with
+			// an error after it, and it approved the work. (Found by
+			// review.)
+			ran := map[string]bool{}
+			for _, ev := range evs {
+				if ev.Type != events.TypeToolEnd {
+					continue
+				}
+				if isErr, _ := ev.Data["is_error"].(bool); !isErr {
+					id, _ := ev.Data["tool_use_id"].(string)
+					ran[id] = true
+				}
+			}
 			for i := len(evs) - 1; i >= 0; i-- {
 				ev := evs[i]
 				if ev.Type != events.TypeToolStart {
 					continue
 				}
 				if name, _ := ev.Data["name"].(string); name != verdictToolName {
+					continue
+				}
+				if id, _ := ev.Data["tool_use_id"].(string); !ran[id] {
 					continue
 				}
 				raw, _ := ev.Data["input"].(string)

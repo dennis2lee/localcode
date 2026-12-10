@@ -49,7 +49,22 @@ func workspaceDiff(dir string) (diff string, ok bool) {
 	}
 
 	var b strings.Builder
-	if patch, err := git(dir, "diff", "HEAD"); err == nil && strings.TrimSpace(patch) != "" {
+	patch, err := git(dir, "diff", "HEAD")
+	if err != nil {
+		// No HEAD yet: a repository with no commit. What is staged,
+		// against nothing, and what is not. Ignored, the staged files
+		// were reported as nothing changed. (Found by review.)
+		staged, err := git(dir, "diff", "--cached")
+		if err != nil {
+			return "", false
+		}
+		unstaged, err := git(dir, "diff")
+		if err != nil {
+			return "", false
+		}
+		patch = staged + unstaged
+	}
+	if strings.TrimSpace(patch) != "" {
 		b.WriteString(patch)
 	}
 	// Untracked files by name only. Their contents are not in the diff

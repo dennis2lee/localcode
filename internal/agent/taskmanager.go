@@ -86,6 +86,11 @@ type TaskManager struct {
 	// marks a conversation as working while any of them runs, and that
 	// is the session someone can see, not the task's own. See RunningFor.
 	owner map[string]string
+	// bgParent is the conversation each running background task reports
+	// to, collectable or not. pending holds only the collectable ones, so
+	// a task a client started was missing from RunningParents. (Found by
+	// review.)
+	bgParent map[string]string
 	// onTasksChanged, if set, is told the session whose count of running
 	// tasks just changed.
 	onTasksChanged func(sessionID string)
@@ -110,6 +115,7 @@ func NewTaskManager(rootCtx context.Context, loop *Loop, maxConcurrent int) *Tas
 		pending:    map[string][]string{},
 		done:       map[string]chan struct{}{},
 		owner:      map[string]string{},
+		bgParent:   map[string]string{},
 	}
 	// Back-reference so the loop can delegate a turn on its own (see
 	// Loop.delegatePrompt) rather than only when the model calls the Task
@@ -208,6 +214,7 @@ func (tm *TaskManager) spawn(launchCtx context.Context, parentSessionID, agentNa
 	tm.mu.Lock()
 	tm.done[taskID] = make(chan struct{})
 	tm.owner[taskID] = owner
+	tm.bgParent[taskID] = parentSessionID
 	tm.cancels[taskID] = cancel
 	// Only a task somebody can come back for gets result bookkeeping. A
 	// client-spawned task reads its answer out of the child session's own
@@ -359,6 +366,7 @@ func (tm *TaskManager) run(ctx context.Context, taskID, parentSessionID, agentNa
 		}
 		owner := tm.owner[taskID]
 		delete(tm.owner, taskID)
+		delete(tm.bgParent, taskID)
 		tm.mu.Unlock()
 		tm.tasksChanged(owner)
 	}()
@@ -690,6 +698,13 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 	// carries on as an ordinary background task.
 	parentCtx := ctx
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Still under the manager's own context, as a background task is: let
+	// go, the child had no link left to anything that ends. (Found by
+	// review.)
+	stopRoot := func() bool { return false }
+	if tm.rootCtx != nil {
+		stopRoot = context.AfterFunc(tm.rootCtx, cancel)
+	}
 	syncDone := make(chan struct{})
 	detached := make(chan struct{})
 	owner := tm.topLevel(parentSessionID)
@@ -715,6 +730,7 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 		delete(tm.syncParent, taskID)
 		delete(tm.ending, taskID)
 		tm.mu.Unlock()
+		stopRoot()
 		cancel()
 		close(syncDone)
 		tm.tasksChanged(owner)
@@ -814,7 +830,13 @@ func (tm *TaskManager) spawnSyncWork(ctx context.Context, parentSessionID, child
 			err = ctx.Err()
 		}
 		if err != nil {
-			end(map[string]any{"task_id": taskID, "status": "failed", "error": err.Error()})
+			status := map[string]any{"task_id": taskID, "status": "failed", "error": err.Error()}
+			if ctx.Err() != nil {
+				// Stopped on purpose, as run records it. (Found by
+				// review.)
+				status = map[string]any{"task_id": taskID, "status": "cancelled"}
+			}
+			end(status)
 			release()
 			answered <- syncResult{text: text, err: err}
 			return

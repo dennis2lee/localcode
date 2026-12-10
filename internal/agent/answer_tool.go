@@ -113,10 +113,53 @@ func (AnswerTool) Execute(ctx context.Context, input json.RawMessage) tools.Resu
 			IsError: true,
 		}
 	}
+	// And each in its declared type. A bool answered "false" is a string,
+	// and a non-empty string is true to keep: a refuted finding was kept.
+	// (Found by review.)
+	var wrong []string
+	for f, typ := range s.Returns {
+		if !answerHasType(got[f], typ) {
+			wrong = append(wrong, f)
+		}
+	}
+	if len(wrong) > 0 {
+		return tools.Result{
+			Content: fmt.Sprintf("the answer gives %s in the wrong type. The stage declared %s; call Answer again with each field in its type.",
+				strings.Join(sorted(wrong), ", "), describeReturns(s.Returns)),
+			IsError: true,
+		}
+	}
 	// A stage that has answered in its declared shape is finished. Left
 	// to itself a model may call Answer again with the same fields, and
 	// the loop would have no reason to stop asking it what to do next.
 	return tools.Result{Content: "recorded", EndsTurn: true}
+}
+
+// answerHasType reports whether v, decoded from JSON, is of the declared
+// type. An undeclared type is a string, as answerSchema renders it.
+func answerHasType(v any, typ string) bool {
+	switch typ {
+	case "bool":
+		_, ok := v.(bool)
+		return ok
+	case "number":
+		_, ok := v.(float64)
+		return ok
+	case "strings":
+		items, ok := v.([]any)
+		if !ok {
+			return false
+		}
+		for _, item := range items {
+			if _, ok := item.(string); !ok {
+				return false
+			}
+		}
+		return true
+	default:
+		_, ok := v.(string)
+		return ok
+	}
 }
 
 func describeReturns(returns map[string]string) string {
@@ -148,6 +191,9 @@ func keysOf(m map[string]string) []string {
 // The last one, because an agent that got the shape wrong and was told so
 // calls again, and the corrected call is the answer. Only calls whose
 // result was not an error, so a rejected attempt is not mistaken for one.
+// And only calls of Answer: the tool.end event does not name its tool, and
+// a read_file of {"path": ...} was a stage's answer of {"path": ...}.
+// (Found by review.)
 func (l *Loop) readAnswer(childID string, stage Stage) map[string]any {
 	if l.Store == nil {
 		return nil
@@ -156,9 +202,23 @@ func (l *Loop) readAnswer(childID string, stage Stage) map[string]any {
 	if err != nil {
 		return nil
 	}
+	answers := map[string]bool{}
 	var found map[string]any
 	for _, ev := range evs {
+		if ev.Type == events.TypeToolStart {
+			// Matched as runTools matches it, so a decorated name that
+			// ran as Answer still counts.
+			name, _ := ev.Data["name"].(string)
+			if match, _, _ := tools.Nearest([]string{answerToolName}, name); match == answerToolName {
+				id, _ := ev.Data["tool_use_id"].(string)
+				answers[id] = true
+			}
+			continue
+		}
 		if ev.Type != events.TypeToolEnd {
+			continue
+		}
+		if id, _ := ev.Data["tool_use_id"].(string); !answers[id] {
 			continue
 		}
 		if isErr, _ := ev.Data["is_error"].(bool); isErr {
@@ -172,11 +232,8 @@ func (l *Loop) readAnswer(childID string, stage Stage) map[string]any {
 		if err := json.Unmarshal([]byte(raw), &got); err != nil {
 			continue
 		}
-		// The tool_end event does not name the tool, so the answer is
-		// identified by its shape: every declared field present. That is
-		// the same test Execute applied before accepting it, so nothing
-		// else in the log can match it by accident unless it is an equally
-		// valid answer.
+		// Every declared field present, the test Execute applied before
+		// accepting it.
 		complete := true
 		for f := range stage.Returns {
 			if _, ok := got[f]; !ok {

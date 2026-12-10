@@ -2,12 +2,14 @@
 
 ## Unreleased
 
-Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes and updates.
+Fixes from a full review of the code: the workspace boundary, the turn engine, rewind, providers, config writes, updates, delegation and orchestration.
 
 **Changed**
 
 * A project's `AGENTS.md` or `CLAUDE.md` imports only from inside its repository, or from its own directory and those below it outside one. Only regular files are read, and all imports share a 192 KiB cap. `@` starts an import at the start of a line or after whitespace. Any path was read, a FIFO included, with no limit. See [AGENTS.md project rules](USAGE.md#agentsmd-project-rules)
 * Apps on this computer turn on only from this computer, and only while localcode serves this computer alone. See [Apps on this computer](USAGE.md#apps-on-this-computer)
+* `subagent_depth` bounds `Orchestrate` as it bounds `Task`, and a sub-agent's plan cannot name an agent above it in the chain. With `0` a plan still ran up to 32 agents. See [Subagent delegation depth](USAGE.md#subagent-delegation-depth)
+* An agent's own `tools` array does not give it a tool its turn hides from every agent: `session_read` in a sub-agent, `Task` with orchestration off, `ask_user` with nobody to answer. Every tool switched off is no tool; it was every tool. See [Agent fields](USAGE.md#agent-fields)
 
 **Fixed**
 
@@ -53,6 +55,17 @@ Fixes from a full review of the code: the workspace boundary, the turn engine, r
 * The installation script runs a downloaded command before it replaces the installed one
 * The desktop window's startup update stands this daemon's bookings down while the new version starts, so a booking due then is not run by both versions
 * The MSI build refuses a WebView2 bootstrapper whose signature check compared no digests
+* An orchestration stage's role keeps the tools its agent switched off. A `builder` stage gave back `bash`
+* A stage's answer is its agent's `Answer` call, in the declared types. A `read_file` call with the same field names answered the stage, and `"false"` for a `bool` kept a refuted finding
+* A debate is approved only by a `Verdict` call that ran. One cut off by the output limit, or denied, approved the work
+* A debate names the model each reviewer runs on, and tells the author which review failed
+* The debate's change report shows what is staged before a repository's first commit. It said nothing had changed
+* A task a client started keeps its conversation through an in-place update
+* A sub-agent that was let go stops when localcode does, and a cancelled one is recorded as cancelled
+* Background tasks deleted from the task panel free their places under the eight-task cap
+* An auto-delegated prompt's agent cannot hand it back to the conversation's own agent
+* `localcode run` waits for a sub-agent started while it was waiting for the others
+* A run stopped in its last stage says it did not finish, and a stop at the agent ceiling names the round that ran
 
 ## v0.201.0
 

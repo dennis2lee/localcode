@@ -81,6 +81,14 @@ func TestEveryStopAtTheCeilingIsRecordedAsOne(t *testing.T) {
 				t.Errorf("the report's last line is not read as a stop at the ceiling:\n%s", r.String())
 			}
 			wordings[strings.SplitN(r.stopped, " ", 3)[1]] = true
+			// The round named is the one that ran and settled nothing.
+			// (Found by review: it named the round after it.)
+			if name == "repeat" {
+				last := r.stages[len(r.stages)-1]
+				if want := fmt.Sprintf("round %d settled nothing", last.rounds); !strings.Contains(r.stopped, want) {
+					t.Errorf("stopped=%q after %d round(s), want %q", r.stopped, last.rounds, want)
+				}
+			}
 		})
 	}
 	for _, w := range []string{"at", "before", "in"} {

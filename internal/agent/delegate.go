@@ -77,6 +77,10 @@ func (l *Loop) delegatePrompt(ctx context.Context, sessionID, targetAgent, text 
 	// One level deeper, as a Task call is. The child is a delegated turn,
 	// and at depth zero it would count as the conversation itself: free
 	// to hand the prompt to its own agent again. See delegation_chain.go.
+	// And with this conversation's agent on the chain, as a turn of its
+	// own puts it there: the sub-agent could hand the prompt straight
+	// back. (Found by review.)
+	ctx = withAgentInChain(ctx, l.sessionAgent(sessionID))
 	answer, err := l.Tasks.SpawnSync(withTaskDepth(ctx, taskDepthFromContext(ctx)+1), sessionID, targetAgent, text)
 	if err != nil {
 		failure := fmt.Sprintf("delegation to %q failed: %v", targetAgent, err)

@@ -224,32 +224,33 @@ func (l *Loop) toolsForTurn(ctx context.Context, agentCfg config.AgentConfig) []
 	if forced, reviewing := reviewerTools(ctx); reviewing {
 		return forced
 	}
+	hidden := l.hiddenTools(ctx)
 	if len(agentCfg.Tools) > 0 {
-		// An agent's own list is its own, except for the browser: that is
-		// offered by where the conversation is shown, not by who runs it,
-		// and naming it does not put a desktop window in front of anyone.
-		// The ssh tool likewise follows its setting and whether anybody
-		// can answer its questions.
-		browser, ssh, ps, rd, apps := l.browserOffered(ctx), l.sshOffered(ctx), l.powershellOffered(ctx), l.rdpOffered(ctx), l.appsOffered(ctx)
-		if !browser || !ssh || !ps || !rd || !apps {
-			out := make([]string, 0, len(agentCfg.Tools))
-			for _, name := range agentCfg.Tools {
-				if (name == BrowserToolName && !browser) || (name == SSHToolName && !ssh) || (name == PowerShellToolName && !ps) || (name == RDPToolName && !rd) || (name == AppsToolName && !apps) {
-					continue
-				}
+		// An agent's own list is its own, less what this turn hides from
+		// everyone: the browser is offered by where the conversation is
+		// shown, not by who runs it, and naming it does not put a desktop
+		// window in front of anyone. Likewise ssh, session_read in a
+		// sub-agent, delegation with orchestration off, and a question
+		// nobody can answer. Naming one did not get round its reason.
+		// (Found by review.)
+		//
+		// Except view_image: named for a model that cannot see, it is
+		// offered and refuses, sends no image, and says how to turn
+		// vision on. See TestAModelThatCannotSeeIsNotSentAnImage.
+		out := make([]string, 0, len(agentCfg.Tools))
+		for _, name := range agentCfg.Tools {
+			if !hidden[name] || name == tools.ViewImageName {
 				out = append(out, name)
 			}
-			if len(out) == 0 {
-				// The browser or ssh was the agent's only tool. An empty
-				// list means no restriction at all, so the agent would
-				// get every tool there is; this one matches none.
-				return []string{noToolOffered}
-			}
-			return out
 		}
-		return agentCfg.Tools
+		if len(out) == 0 {
+			// Everything the agent named is hidden here. An empty list
+			// means no restriction at all, so the agent would get every
+			// tool there is; this one matches none.
+			return []string{noToolOffered}
+		}
+		return out
 	}
-	hidden := l.hiddenTools(ctx)
 	if l.Tools == nil {
 		return nil
 	}
@@ -299,6 +300,12 @@ func (l *Loop) toolsForTurn(ctx context.Context, agentCfg config.AgentConfig) []
 			if !hidden[name] && !disabled[name] {
 				out = append(out, name)
 			}
+		}
+		if len(out) == 0 {
+			// Every tool switched off. An empty allowlist is no
+			// restriction, which gave such an agent every tool there is.
+			// (Found by review.)
+			return []string{noToolOffered}
 		}
 		return out
 	}

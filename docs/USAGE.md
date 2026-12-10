@@ -961,7 +961,7 @@ See [MODELS.md](MODELS.md#local-llms-over-an-openai-compatible-endpoint) for mor
 | `profile` | Which provider and model the agent uses. Omitted: `default_profile`. An agent with no profile and no `default_profile` stops startup; a profile name that does not exist stops startup. |
 | `description` | One line shown to other agents choosing a delegate through the `Task` tool |
 | `prompt` | Extra system prompt appended when running as this agent |
-| `tools` | An array restricts the agent to the listed tools. An object of booleans switches named tools off instead. Omitted: every tool. Both forms on one agent stop startup. |
+| `tools` | An array restricts the agent to the listed tools. An object of booleans switches named tools off instead. Omitted: every tool. Both forms on one agent stop startup. Either way the agent does not get a tool its turn hides from every agent, such as `session_read` in a sub-agent or `Task` with orchestration off. `view_image` named in the array is kept; for a model that cannot see, it refuses without sending the image. Every tool switched off is no tool. |
 | `permission` | The agent's own allow/ask/deny rules, checked before the top-level block. A matching agent rule wins, over a top-level deny too. |
 | `steps` | Maximum tool rounds per turn. When reached, the model is asked for a final answer without tools. `0` or unset: no limit. Negative stops startup. `maxSteps` is an alias; the two disagreeing stops startup. |
 
@@ -4121,7 +4121,7 @@ Every tool the model can call, and when it is offered. A tool that is not offere
 | `glob` | With Smart Agent: 500 paths. |
 | `read_file` | With Smart Agent: 800 lines per call unless `limit` says otherwise. |
 | `update_plan` | One-step plans are refused. More than one step `in_progress` is refused. The model is told not to move a step from `pending` straight to `completed`; the tool does not check it. |
-| `Orchestrate` | In a turn nobody watches it is offered only when `skip_all`, `skip_tools` or an `"Orchestrate": "allow"` rule already allows it. A background task is watched: its question is mirrored into the conversation that started it. A user-defined agent delegated to keeps the tool but gets no orchestration prompt. |
+| `Orchestrate` | In a turn nobody watches it is offered only when `skip_all`, `skip_tools` or an `"Orchestrate": "allow"` rule already allows it. A background task is watched: its question is mirrored into the conversation that started it. A user-defined agent delegated to keeps the tool within [`subagent_depth`](#subagent-delegation-depth) but gets no orchestration prompt, and its plan cannot name an agent above it in the chain. |
 | `Command` | Offered only for what opted in: built-ins named in `model_commands`, and custom commands and skills with `model_invocable: true` in their frontmatter. No wildcard. One command cannot book another. |
 | Every tool | One result takes at most a quarter of the context window. See [Context window management](#context-window-management). |
 
@@ -4245,7 +4245,7 @@ The value must be an entry in `agents`, or `general-purpose`. Anything else stop
 
 | Setting | Default | Effect |
 |---|---|---|
-| `subagent_depth` | 3 | How many levels `Task` and `TaskBackground` may nest. 1: a session may delegate, a sub-agent may not. 0: no delegation by the model. Negative stops startup. |
+| `subagent_depth` | 3 | How many levels `Task`, `TaskBackground` and `Orchestrate` may nest. 1: a session may delegate, a sub-agent may not. 0: no delegation by the model. Negative stops startup. |
 
 * A call past the limit fails at once with `max sub-agent delegation depth (<n>) reached`.
 * An auto-delegated prompt is answered one level down: with 1, its agent cannot delegate again. Auto delegation itself is not limited by this key.
@@ -4378,7 +4378,7 @@ The model submits a plan through `Orchestrate`. localcode checks agent names, st
 | `prompt` | Stands on its own. Three substitutions and no others: `{{task}}`, `{{item}}` in a fanout, `{{input}}` for what earlier stages kept. |
 | `over` | Fanout only. A list you write, or one entry of the form `$stage.field` naming an earlier stage and one of its `strings` fields. |
 | `copies` | Fanout only. Independent agents per item. Default 1. |
-| `returns` | Field name to type (`string`, `bool`, `number`, `strings`). A stage that declares this gets an `Answer` tool in exactly that shape. |
+| `returns` | Field name to type (`string`, `bool`, `number`, `strings`). A stage that declares this gets an `Answer` tool in exactly that shape. An `Answer` call missing a field, or giving one in another type, is refused, and the agent is told to call it again. |
 | `keep` | One returned field. Results where it is false or empty are dropped. No expression language. |
 | `unanswered` | When an agent does not answer in the declared shape: `skip` (default), `keep`, `fail`. |
 | `repeat_until` | One returned field. While it is false or empty the stage runs again, up to `max_rounds`. A rerun carries the earlier rounds in `{{input}}`. Step and fanout only. |
@@ -4387,7 +4387,7 @@ The model submits a plan through `Orchestrate`. localcode checks agent names, st
 | `max_rounds` | Required with `repeat_until` or `repeat_until_dry`. Total runs of the stage, at least 2. Counted against the run ceiling. |
 | `pipeline` | Fanout only, over `$prev.field` of the fanout just before it. Starts on an item as soon as the agent that found it, and every agent launched before that one, has finished. |
 
-| Role | Tools (narrowed further by the agent's own `tools`) |
+| Role | Tools (narrowed further by the agent's own `tools`, array or switches) |
 |---|---|
 | `readonly` | `read_file`, `glob`, `grep`, `check` |
 | `builder` | `read_file`, `write_file`, `edit`, `glob`, `grep`, `bash`, `check` |
@@ -4937,7 +4937,7 @@ Reviewers agreeing does not prove the work correct. Run the configured checks an
 * The author keeps this conversation's history and cache. Each reviewer has a session of its own, kept across rounds, shown in the right panel with its tool calls.
 * Reviewers run at the same time and do not see one another's findings. All must approve for the debate to end approved.
 * Reviewers get the task, the author's summary, a change report and the workspace. They do not get the author's conversation.
-* In a Git repository the change report is `git diff HEAD` plus the names of untracked files. Elsewhere it lists the paths seen through `write_file` and `edit` and says its scope is limited; changes made from a shell are missing from it.
+* In a Git repository the change report is `git diff HEAD` plus the names of untracked files. Before the first commit it is the staged and unstaged changes. Elsewhere it lists the paths seen through `write_file` and `edit` and says its scope is limited; changes made from a shell are missing from it.
 * Who reviews, how many rounds and when to stop are arguments. Only the task reaches the author as its work request. Called by the model, `Debate` replaces doing the work: the first round is where the work happens.
 * Approval is the `Verdict` tool's boolean. A valid verdict ends the reviewer's turn; one missing its required findings asks for another call. A model that cannot call tools may end with an exact `APPROVED` line. Silence, malformed calls and the word inside other text do not approve. `Verdict` is offered only in review turns.
 * When the debate ends, the model's context replaces the debate instructions, reviews and intermediate answers with the task and the final state of the work. The closing message says so. Every round stays visible in the conversation and the event log. The debate's instructions do not carry into the next message.
