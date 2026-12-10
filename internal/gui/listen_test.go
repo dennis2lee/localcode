@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -91,6 +92,15 @@ func TestAWildcardWindowHoldsItsLoopbackAddress(t *testing.T) {
 	var port string
 	for _, listen := range []string{"0.0.0.0:0", "0:0", ":0", "[::]:0"} {
 		lns, origin, _, err := bindWindow(listen)
+		if err != nil && listen == "0:0" && runtime.GOOS == "windows" {
+			// Windows does not resolve "0" as a name (gui-windows run
+			// 48499900977: "lookup 0: no such host"), so there this
+			// spelling is an error screen that names it.
+			if !strings.Contains(err.Error(), "0:0") {
+				t.Errorf("the error does not name the address: %v", err)
+			}
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
