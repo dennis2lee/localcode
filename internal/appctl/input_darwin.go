@@ -586,7 +586,7 @@ func (t *target) inject(ctx context.Context, front bool, plan func(f Frame) ([]c
 		// The person's input is counted from here: any of it stops the
 		// action.
 		base := inputCount()
-		prev, took, err := t.ensureFront(front, base)
+		prev, took, err := t.ensureFront(front, base, FrontQuietOf(ctx))
 		if err != nil {
 			return Change{}, err
 		}
@@ -854,10 +854,11 @@ func (p *frontBefore) close() {
 // ensureFront has the app's window in front with the keyboard for input.
 // When it is not, it brings it forward, only when the caller allowed it,
 // nothing is held down, and the person has left the keyboard and mouse
-// alone for frontQuiet, and checks it came; when it did not come, what
+// alone for quiet (frontQuiet, or longer: WithFrontQuiet), and checks it
+// came; when it did not come, what
 // had the keyboard gets it back. prev is what had the keyboard; the
 // caller closes it.
-func (t *target) ensureFront(front bool, base uint64) (prev frontBefore, took bool, err error) {
+func (t *target) ensureFront(front bool, base uint64, quiet time.Duration) (prev frontBefore, took bool, err error) {
 	if t.keyWindow() {
 		return prev, false, nil
 	}
@@ -867,7 +868,7 @@ func (t *target) ensureFront(front bool, base uint64) (prev frontBefore, took bo
 	if heldDown() {
 		return prev, false, fmt.Errorf("%w: a mouse button or a key is held down", ErrBusy)
 	}
-	if since := time.Since(t.b.watch.lastAny()); since < frontQuiet {
+	if since := time.Since(t.b.watch.lastAny()); since < quiet {
 		return prev, false, fmt.Errorf("%w: bring %s to the front, or wait: you used the keyboard or mouse a moment ago", ErrBusy, t.exe)
 	}
 	app, pid := focusedApp()

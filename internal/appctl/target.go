@@ -53,7 +53,8 @@ const (
 	// the model's input and actions are refused: they are working in it.
 	workingQuiet = 10 * time.Second
 	// frontQuiet is how long the person must have left the computer
-	// alone before the model may bring a window to the front.
+	// alone before the model may bring a window to the front, unless the
+	// action asks for longer (WithFrontQuiet).
 	frontQuiet = 3 * time.Second
 
 	// chunkPause lets the app take one chunk of input before the next is
@@ -176,4 +177,27 @@ func cut(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n]) + "…"
+}
+
+// frontQuietKey keeps in an action's context a longer quiet than
+// frontQuiet (WithFrontQuiet).
+type frontQuietKey struct{}
+
+// WithFrontQuiet asks the action run with ctx to bring its window to the
+// front only after the person has left the keyboard and mouse alone for
+// d, when d is longer than frontQuiet. It is checked where the front is
+// taken, after everything before it that can take seconds (the address
+// check, the plan, waiting for another app's action): the apps tool asks
+// for PersonQuiet while its conversation is not shown.
+func WithFrontQuiet(ctx context.Context, d time.Duration) context.Context {
+	return context.WithValue(ctx, frontQuietKey{}, d)
+}
+
+// frontQuietOf is the quiet an action with ctx needs before it takes
+// the front.
+func FrontQuietOf(ctx context.Context) time.Duration {
+	if d, ok := ctx.Value(frontQuietKey{}).(time.Duration); ok && d > frontQuiet {
+		return d
+	}
+	return frontQuiet
 }

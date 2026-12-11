@@ -25,9 +25,9 @@ type Backend struct {
 	// OnAvailable runs on every Available, outside the lock: a test
 	// changes the world at an exact step.
 	OnAvailable func()
-	targets    map[string]*Target
-	order      []string
-	presence   appctl.Presence
+	targets     map[string]*Target
+	order       []string
+	presence    appctl.Presence
 }
 
 // New is a backend that is available, with no windows and nobody at the

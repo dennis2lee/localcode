@@ -418,7 +418,7 @@ func (t *target) inject(ctx context.Context, front bool, plan func(s *uiaState, 
 			return Change{}, err
 		}
 		start := time.Now()
-		prev, took, err := t.ensureFront(front)
+		prev, took, err := t.ensureFront(front, FrontQuietOf(ctx))
 		if err != nil {
 			return Change{}, err
 		}
@@ -650,11 +650,12 @@ func describeWindow(h uintptr) string {
 
 // ensureFront has the app in front for input. When something else is in
 // front it brings the app forward, only when the caller allowed it and
-// the person has left the keyboard and mouse alone for frontQuiet: once,
+// the person has left the keyboard and mouse alone for quiet (frontQuiet,
+// or longer: WithFrontQuiet): once,
 // with a plain SetForegroundWindow (no Alt tap, which would reach the
 // person's app, and no AttachThreadInput, which can hang on a stuck
 // thread), and checked.
-func (t *target) ensureFront(front bool) (prev uintptr, took bool, err error) {
+func (t *target) ensureFront(front bool, quiet time.Duration) (prev uintptr, took bool, err error) {
 	fg := foreground()
 	if fg != 0 && ancestor(fg, gaRootOwner) == t.hwnd {
 		return 0, false, nil
@@ -662,7 +663,7 @@ func (t *target) ensureFront(front bool) (prev uintptr, took bool, err error) {
 	if !front {
 		return 0, false, fmt.Errorf("%w: bring %s to the front", ErrBusy, t.exe)
 	}
-	if since := time.Since(t.b.sink.lastPhysical()); since < frontQuiet {
+	if since := time.Since(t.b.sink.lastPhysical()); since < quiet {
 		return 0, false, fmt.Errorf("%w: bring %s to the front, or wait: you used the keyboard or mouse a moment ago", ErrBusy, t.exe)
 	}
 	procSetForegroundWindow.Call(t.hwnd)

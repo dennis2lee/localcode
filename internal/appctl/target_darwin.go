@@ -1062,7 +1062,7 @@ func (t *target) Act(ctx context.Context, action, element, value string) (Change
 			return Change{}, err
 		}
 		began := time.Now()
-		if err := t.apply(el, p, action, value); err != nil {
+		if err := t.apply(el, p, action, value, FrontQuietOf(ctx)); err != nil {
 			if errors.Is(err, ErrNotResponding) {
 				return Change{}, fmt.Errorf("%w; it may have been carried out all the same: read before trying again", err)
 			}
@@ -1076,7 +1076,7 @@ func (t *target) Act(ctx context.Context, action, element, value string) (Change
 
 // apply carries out one action on el through its own Accessibility
 // actions and attributes, without input.
-func (t *target) apply(el uintptr, p props, action, value string) error {
+func (t *target) apply(el uintptr, p props, action, value string, quiet time.Duration) error {
 	desc := fmt.Sprintf("%s %q", RoleName(p.ct), cut(p.name, 60))
 	actions := actionNames(el)
 	has := func(a string) bool {
@@ -1154,7 +1154,7 @@ func (t *target) apply(el uintptr, p props, action, value string) error {
 			return fmt.Errorf("%w: %s is minimized; focusing would restore it, which is left to you", ErrRefused, t.exe)
 		}
 		if !t.keyWindow() {
-			if since := time.Since(t.b.watch.lastAny()); since < frontQuiet || heldDown() {
+			if since := time.Since(t.b.watch.lastAny()); since < quiet || heldDown() {
 				return fmt.Errorf("%w: focusing would bring %s to the front while you are using the computer; bring it to the front, or wait", ErrBusy, t.exe)
 			}
 		}

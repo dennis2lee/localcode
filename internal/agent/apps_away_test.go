@@ -454,3 +454,93 @@ func TestOutOfSightInputStopsWhenTheStripGoesDuringThePageCheck(t *testing.T) {
 		t.Errorf("sent %d clicks with no strip drawn", got-before)
 	}
 }
+
+// A click refused for the person's quiet after a switch mid-call leaves
+// no mark: nothing was done out of sight.
+func TestARefusedOutOfSightInputLeavesNoMark(t *testing.T) {
+	w := newAppsWorld(t)
+	tg := w.connect(t, notepadWin(1))
+	old := appsAwayWait
+	appsAwayWait = 0
+	t.Cleanup(func() { appsAwayWait = old })
+	w.m.SetViewing("s1")
+	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+	// While the question is open, the person switches away and types
+	// in the other conversation.
+	w.setDuring(func() {
+		w.switchAway()
+		w.m.SetWatching()
+		w.back.Touch(w.clk.now())
+	})
+	res := w.callTurn(t, turn, map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4})
+	if !res.Refused || !strings.Contains(res.Content, "the user is using this computer") {
+		t.Fatalf("a click the person typed during the question of: %+v", res)
+	}
+	if got := len(tg.Did("pointer")); got != 0 {
+		t.Errorf("sent %d clicks", got)
+	}
+	if got := w.m.Aways(); len(got) != 0 {
+		t.Errorf("a refused click marked the conversation away: %+v", got)
+	}
+}
+
+// The backend is asked for the out-of-sight quiet where it takes the
+// front, after its own checks, which can take seconds: input out of
+// sight carries it, input in sight and actions that do not take the
+// front do not.
+func TestOutOfSightInputCarriesItsQuietToTheBackend(t *testing.T) {
+	w := newAppsWorld(t)
+	tg := w.connect(t, notepadWin(1))
+	w.setAnswer(true, ScopeSession)
+	old := appsAwayWait
+	appsAwayWait = 0
+	t.Cleanup(func() { appsAwayWait = old })
+	var mu sync.Mutex
+	var quiet []time.Duration
+	tg.Set(func(t *appctltest.Target) {
+		t.During = func(ctx context.Context) {
+			mu.Lock()
+			quiet = append(quiet, appctl.FrontQuietOf(ctx))
+			mu.Unlock()
+		}
+	})
+	got := func() time.Duration {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(quiet) == 0 {
+			return -1
+		}
+		q := quiet[len(quiet)-1]
+		quiet = nil
+		return q
+	}
+	w.m.SetViewing("s1")
+	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+	click := map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4}
+	if res := w.callTurn(t, turn, click); res.IsError {
+		t.Fatalf("a click in sight: %+v", res)
+	}
+	if q := got(); q < 0 || q >= appsAwayQuiet {
+		t.Errorf("a click in sight asked the backend for %s of quiet", q)
+	}
+	w.switchAway()
+	w.m.SetWatching()
+	for _, in := range []map[string]any{
+		click,
+		{"action": "type", "app": "a1", "text": "hi"},
+		{"action": "focus", "app": "a1", "element": "e1"},
+	} {
+		if res := w.callTurn(t, turn, in); res.IsError {
+			t.Fatalf("%v out of sight: %+v", in["action"], res)
+		}
+		if q := got(); q != appsAwayQuiet {
+			t.Errorf("%v out of sight asked the backend for %s of quiet, not %s", in["action"], q, appsAwayQuiet)
+		}
+	}
+	if res := w.callTurn(t, turn, map[string]any{"action": "invoke", "app": "a1", "element": "e1"}); res.IsError {
+		t.Fatalf("an invoke out of sight: %+v", res)
+	}
+	if q := got(); q >= appsAwayQuiet {
+		t.Errorf("an invoke, which does not take the front, asked for %s of quiet", q)
+	}
+}

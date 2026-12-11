@@ -750,8 +750,7 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		return *r
 	}
 	// The conversation can have been switched away from while the
-	// question was open or the action waited: what is admitted out of
-	// sight is marked, so the strip names it. Asked once, before the
+	// question was open or the action waited. Asked once, before the
 	// person's quiet: a reach reads the conversation, which can wait on
 	// a write of the session store.
 	ok, away, why := t.loop.appsReach(ctx)
@@ -759,16 +758,19 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		done()
 		return appsRefused("not any more: %s", why)
 	}
-	if away {
-		m.NoteAway(sessionID, c.ID)
-	}
-	// After the page check, which can take seconds, and with nothing
-	// between it and the input that can wait: the person's quiet.
-	if call.input {
+	// After the page check, which can take seconds: the person's quiet.
+	// The backend asks for it again where it takes the front, after its
+	// own checks, which can take seconds too.
+	if call.input && away {
 		if r := t.awayInput(away); r != nil {
 			done()
 			return *r
 		}
+		actx = appctl.WithFrontQuiet(actx, appsAwayQuiet)
+	}
+	// What is admitted out of sight is marked, so the strip names it.
+	if away {
+		m.NoteAway(sessionID, c.ID)
 	}
 	m.FirstAction(sessionID, c.ID)
 	change, err := call.act(actx, target)

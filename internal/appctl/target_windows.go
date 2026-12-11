@@ -825,7 +825,7 @@ func (t *target) Act(ctx context.Context, action, element, value string) (Change
 		if err := t.stopped(ctx, w); err != nil {
 			return Change{}, err
 		}
-		if err := t.apply(s, el, p, action, value); err != nil {
+		if err := t.apply(s, el, p, action, value, FrontQuietOf(ctx)); err != nil {
 			if errors.Is(err, ErrNotResponding) {
 				return Change{}, fmt.Errorf("%w; it may have been carried out all the same: read before trying again", err)
 			}
@@ -842,7 +842,7 @@ func (t *target) Act(ctx context.Context, action, element, value string) (Change
 }
 
 // apply carries out one pattern action on el.
-func (t *target) apply(s *uiaState, el uintptr, p props, action, value string) error {
+func (t *target) apply(s *uiaState, el uintptr, p props, action, value string, quiet time.Duration) error {
 	desc := fmt.Sprintf("%s %q", RoleName(p.ct), cut(p.name, 60))
 	call := func(id int32, iid *windows.GUID, slot int) error {
 		pat, err := pattern(el, id, iid)
@@ -876,7 +876,7 @@ func (t *target) apply(s *uiaState, el uintptr, p props, action, value string) e
 			return fmt.Errorf("%w: %s is minimized; focusing would restore it, which is left to you", ErrRefused, t.exe)
 		}
 		if ancestor(foreground(), gaRootOwner) != t.hwnd {
-			if since := time.Since(t.b.sink.lastPhysical()); since < frontQuiet {
+			if since := time.Since(t.b.sink.lastPhysical()); since < quiet {
 				return fmt.Errorf("%w: focusing %s would bring it to the front while you are using the computer; bring %s to the front, or wait", ErrBusy, desc, t.exe)
 			}
 		}

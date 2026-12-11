@@ -817,6 +817,18 @@ func TestFakeMacFocusWaitsForQuiet(t *testing.T) {
 	if _, err := tg.Act(context.Background(), "focus", id, ""); !errors.Is(err, ErrBusy) {
 		t.Errorf("focus while the person holds Shift: %v", err)
 	}
+	// Five seconds after the person: the usual quiet has passed, the
+	// quiet the action asked for has not.
+	fakeSwap(t, &cgEventSourceKeyState, func(int32, uint16) bool { return false })
+	tg.b.watch.mu.Lock()
+	tg.b.watch.last = time.Now().Add(-5 * time.Second)
+	tg.b.watch.mu.Unlock()
+	if _, err := tg.Act(WithFrontQuiet(context.Background(), PersonQuiet), "focus", id, ""); !errors.Is(err, ErrBusy) {
+		t.Errorf("focus five seconds after the person, ten asked for: %v", err)
+	}
+	if _, err := tg.Act(context.Background(), "focus", id, ""); err != nil {
+		t.Errorf("focus five seconds after the person, the usual quiet: %v", err)
+	}
 }
 
 // The system's permission prompt is offered only where apps would then
