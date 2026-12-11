@@ -5820,6 +5820,7 @@ On Windows, in the desktop window, the model works in other Windows computers th
 
 * The desktop window on Windows only.
 * The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's.
+* Switching the window to another conversation stops the model's work in remote desktops, in a turn under way too. The window hides the conversation's connections, and Windows draws nothing for a hidden one, so screenshots and input are refused. Every `rdp` call is refused within 4 seconds of the switch. Switching does not close the connections. The refusal says so, and the model asks you to show the conversation again.
 * The client is Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol.
 * localcode never sees the password. The model answers neither Windows dialog.
 * Shared with the remote desktop: the clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices. A connection whose control refuses those settings, the port or the certificate warning is not made.

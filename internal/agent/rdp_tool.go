@@ -60,19 +60,38 @@ const rdpPersonQuiet = 10 * time.Second
 
 // rdpOffered reports whether this turn is offered the rdp tool.
 func (l *Loop) rdpOffered(ctx context.Context) bool {
-	if l.Config == nil || !l.Config.RDPLive() || l.RDP == nil || l.RDP.Host() == nil || Unattended(ctx) {
-		return false
+	ok, _ := l.rdpOffer(ctx)
+	return ok
+}
+
+// rdpOffer reports whether this turn is offered the rdp tool, and why
+// not. The model passes the reason on to the person, so a window that
+// switched to another conversation reads apart from the setting turned
+// off. Unlike the browser, a turn does not keep the tool across a switch:
+// the window hides the connection, and Windows draws nothing for a hidden
+// one, so neither a screenshot nor input could work.
+func (l *Loop) rdpOffer(ctx context.Context) (bool, string) {
+	switch {
+	case l.Config == nil || l.RDP == nil || l.RDP.Host() == nil:
+		return false, "this localcode has no remote desktop panel: it is in the desktop window on Windows only"
+	case !l.Config.RDPLive():
+		return false, "remote desktops are off; the user turns them on with /rdp on or in the settings window"
+	case Unattended(ctx):
+		return false, "remote desktops are for a conversation somebody is in, not for a turn nobody is watching"
 	}
 	id, ok := SessionIDFromContext(ctx)
 	if !ok {
-		return false
+		return false, "the call has no conversation"
 	}
 	if l.Store != nil {
 		if sess, err := l.Store.Get(id); err == nil && sess.ParentID != "" {
-			return false
+			return false, "remote desktops belong to the conversation the user is in, not to delegated work"
 		}
 	}
-	return l.RDP.Viewing(id)
+	if !l.RDP.Viewing(id) {
+		return false, "no desktop window shows this conversation now (the user may have switched to another conversation). Switching to another conversation does not close its connections. Ask the user to show this conversation again, then try again"
+	}
+	return true, ""
 }
 
 // RDPTool drives the conversation's remote desktops.
@@ -208,8 +227,11 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	if !ok {
 		return rdpError("the remote desktop has no conversation to belong to")
 	}
-	if t.loop == nil || !t.loop.rdpOffered(ctx) {
-		return rdpRefused("the remote desktop is not available: it is off, or this conversation is not open in the desktop window on Windows")
+	if t.loop == nil {
+		return rdpRefused("the remote desktop is not available here")
+	}
+	if ok, why := t.loop.rdpOffer(ctx); !ok {
+		return rdpRefused("the remote desktop is not available: %s", why)
 	}
 	host := t.loop.RDP.Host()
 	switch in.Action {
@@ -269,8 +291,8 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		// The answer can take a while, and what it was for can change
 		// meanwhile: the setting turned off, a deny rule for the host
 		// added. Both are asked again before anything is sent.
-		if !t.loop.rdpOffered(ctx) {
-			return rdpRefused("the remote desktop is not available any more: it was turned off, or this conversation is no longer open in the desktop window")
+		if ok, why := t.loop.rdpOffer(ctx); !ok {
+			return rdpRefused("the remote desktop is not available any more: %s", why)
 		}
 		if refusal := t.hostDenied(conn); refusal != "" {
 			return rdpRefused("%s", refusal)
@@ -632,8 +654,8 @@ func (t RDPTool) connect(ctx context.Context, host rdp.Host, sessionID string, i
 		return rdpRefused("%s", why)
 	}
 	// As for input: asked again once the question is answered.
-	if !t.loop.rdpOffered(ctx) {
-		return rdpRefused("the remote desktop is not available any more: it was turned off, or this conversation is no longer open in the desktop window")
+	if ok, why := t.loop.rdpOffer(ctx); !ok {
+		return rdpRefused("the remote desktop is not available any more: %s", why)
 	}
 	if t.loop.Config.DeniedAnywhere(config.RDPConnectToolName, subject) || t.loop.Config.DeniedAnywhere(config.RDPConnectToolName, rdp.Address(name, in.Port)) {
 		return rdpRefused("a permission rule for %q denies %s", config.RDPConnectToolName, name)

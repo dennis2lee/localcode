@@ -232,6 +232,71 @@ func TestRDPIsOfferedWhileOnToAWindowShowingTheConversation(t *testing.T) {
 	}
 }
 
+// The model passes a refusal on to the person, so the window switching
+// to another conversation must read apart from the setting turned off,
+// and must not read as the connections gone: they stay open.
+func TestARefusalSaysWhyTheRemoteDesktopIsNotAvailable(t *testing.T) {
+	const switched, stayOpen, off = "no desktop window shows this conversation", "does not close its connections", "remote desktops are off"
+	says := func(t *testing.T, what string, res tools.Result, want, not string) {
+		t.Helper()
+		if !res.Refused || !strings.Contains(res.Content, want) || strings.Contains(res.Content, not) {
+			t.Errorf("%s: want a refusal saying %q and not %q, got %+v", what, want, not, res)
+		}
+	}
+	during := func(tools.Ask) {}
+	loop, f := rdpLoop(t, func(a tools.Ask) bool { during(a); return true })
+	f.add(rdp.Conn{ID: "r1", Session: "s1", Host: "pc", Port: 3389, State: rdp.StateConnected, Shown: true, Width: 800, Height: 600})
+	ctx := rdpCtx(t)
+
+	f.viewing["s1"] = false
+	res := execRDP(t, loop, ctx, map[string]any{"action": "list"})
+	says(t, "a call after the window switched away", res, switched, off)
+	says(t, "a call after the window switched away", res, stayOpen, off)
+
+	loop.Config.SetRDPRuntime(false)
+	says(t, "a call with the setting off and no window", execRDP(t, loop, ctx, map[string]any{"action": "list"}), off, switched)
+	f.viewing["s1"] = true
+	says(t, "a call with the setting off", execRDP(t, loop, ctx, map[string]any{"action": "list"}), off, switched)
+	loop.Config.SetRDPRuntime(true)
+
+	during = func(tools.Ask) { f.mu.Lock(); f.viewing["s1"] = false; f.mu.Unlock() }
+	res = execRDP(t, loop, ctx, map[string]any{"action": "key", "keys": "Enter"})
+	says(t, "input whose question outlived the window showing the conversation", res, "not available any more: "+switched, off)
+	if len(f.input) != 0 {
+		t.Errorf("input sent after the window switched away: %v", f.input)
+	}
+
+	f.viewing["s1"] = true
+	res = execRDP(t, loop, ctx, map[string]any{"action": "connect", "host": "elsewhere"})
+	says(t, "a connect whose question outlived the window showing the conversation", res, "not available any more: "+switched, off)
+	if len(f.connects) != 0 {
+		t.Errorf("connected after the window switched away: %v", f.connects)
+	}
+
+	// Each check after a question gives its own reason, not the switch's.
+	f.viewing["s1"] = true
+	during = func(tools.Ask) { loop.Config.SetRDPRuntime(false) }
+	res = execRDP(t, loop, ctx, map[string]any{"action": "key", "keys": "Enter"})
+	says(t, "input whose question outlived the setting", res, "not available any more: "+off, switched)
+	loop.Config.SetRDPRuntime(true)
+	res = execRDP(t, loop, ctx, map[string]any{"action": "connect", "host": "elsewhere"})
+	says(t, "a connect whose question outlived the setting", res, "not available any more: "+off, switched)
+	loop.Config.SetRDPRuntime(true)
+	if len(f.input) != 0 || len(f.connects) != 0 {
+		t.Errorf("sent after the setting went off: input %v, connected %v", f.input, f.connects)
+	}
+
+	during = func(tools.Ask) {}
+	says(t, "an unattended turn", execRDP(t, loop, WithUnattended(ctx), map[string]any{"action": "list"}), "nobody is watching", switched)
+	if _, err := loop.Store.CreateSession("child", "s1", "general-purpose", false); err != nil {
+		t.Fatal(err)
+	}
+	f.viewing["child"] = true
+	says(t, "a sub-agent", execRDP(t, loop, tools.WithWorkingDir(WithSessionID(context.Background(), "child"), t.TempDir()), map[string]any{"action": "list"}), "not to delegated work", switched)
+	f.noHost = true
+	says(t, "no remote desktop panel", execRDP(t, loop, ctx, map[string]any{"action": "list"}), "no remote desktop panel", switched)
+}
+
 func TestConnectAsksByWhereItGoesAndWaitsForTheSignIn(t *testing.T) {
 	var asks []tools.Ask
 	loop, f := rdpLoop(t, func(a tools.Ask) bool { asks = append(asks, a); return true })
