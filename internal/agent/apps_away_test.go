@@ -351,3 +351,106 @@ func TestOutOfSightInputAsksForTheQuietRightBeforeItIsSent(t *testing.T) {
 		t.Errorf("sent %d clicks the person typed during the page check of", got-before)
 	}
 }
+
+// Nothing that can wait comes between the person's quiet and the input:
+// the person typing while the last check before the input runs is seen.
+func TestNothingThatCanWaitComesBetweenTheQuietAndTheInput(t *testing.T) {
+	w := newAppsWorld(t)
+	tg := w.connect(t, notepadWin(1))
+	w.setAnswer(true, ScopeSession)
+	old := appsAwayWait
+	appsAwayWait = 0
+	t.Cleanup(func() { appsAwayWait = old })
+	w.m.SetViewing("s1")
+	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+	w.switchAway()
+	w.m.SetWatching()
+	click := map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4}
+	var mu sync.Mutex
+	var order []string
+	note := func(c string) { mu.Lock(); order = append(order, c); mu.Unlock() }
+	w.back.OnAvailable = func() { note("available") }
+	tg.Set(func(t *appctltest.Target) { t.OnCall = note })
+	if res := w.callTurn(t, turn, click); res.IsError {
+		t.Fatalf("a click after the quiet: %+v", res)
+	}
+	// The last check before the input reads whether apps are available.
+	at := 0
+	for _, c := range order {
+		if strings.HasPrefix(c, "pointer") {
+			break
+		}
+		if c == "available" {
+			at++
+		}
+	}
+	if at == 0 {
+		t.Fatalf("no check before the input: %v", order)
+	}
+	n := 0
+	w.back.OnAvailable = func() {
+		n++
+		if n == at {
+			w.back.Touch(w.clk.now())
+		}
+	}
+	tg.Set(func(t *appctltest.Target) { t.OnCall = nil })
+	before := len(tg.Did("pointer"))
+	res := w.callTurn(t, turn, click)
+	if !res.Refused || !strings.Contains(res.Content, "the user is using this computer") {
+		t.Errorf("a click the person typed during the last check before: %+v", res)
+	}
+	if got := len(tg.Did("pointer")); got != before {
+		t.Errorf("sent %d clicks the person typed during the last check before", got-before)
+	}
+}
+
+// The strip going during the last page check before the input stops it.
+func TestOutOfSightInputStopsWhenTheStripGoesDuringThePageCheck(t *testing.T) {
+	w := newAppsWorld(t)
+	win := appsWin(9, "msedge.exe", "Example - Edge")
+	win.Browser = true
+	tg := w.connect(t, win)
+	w.setAnswer(true, ScopeSession)
+	w.m.SetViewing("s1")
+	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+	w.switchAway()
+	w.m.SetWatching()
+	click := map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4}
+	var order []string
+	tg.Set(func(t *appctltest.Target) {
+		t.Address = "https://example.com/"
+		t.OnCall = func(call string) { order = append(order, call) }
+	})
+	if res := w.callTurn(t, turn, click); res.IsError {
+		t.Fatalf("a click with the strip drawn: %+v", res)
+	}
+	at := 0
+	for _, c := range order {
+		if strings.HasPrefix(c, "pointer") {
+			break
+		}
+		if c == "addresses" {
+			at++
+		}
+	}
+	n := 0
+	tg.Set(func(t *appctltest.Target) {
+		t.OnCall = func(call string) {
+			if call == "addresses" {
+				n++
+				if n == at {
+					w.clk.add(appctl.ViewingFresh + time.Second)
+				}
+			}
+		}
+	})
+	before := len(tg.Did("pointer"))
+	res := w.callTurn(t, turn, click)
+	if !res.Refused || !strings.Contains(res.Content, appsNoStrip) {
+		t.Errorf("a click whose strip went during the last page check: %+v", res)
+	}
+	if got := len(tg.Did("pointer")); got != before {
+		t.Errorf("sent %d clicks with no strip drawn", got-before)
+	}
+}

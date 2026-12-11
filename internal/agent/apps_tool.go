@@ -749,19 +749,26 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		done()
 		return *r
 	}
-	// After the page check, which can take seconds: the person's quiet
-	// is asked right before the input.
+	// The conversation can have been switched away from while the
+	// question was open or the action waited: what is admitted out of
+	// sight is marked, so the strip names it. Asked once, before the
+	// person's quiet: a reach reads the conversation, which can wait on
+	// a write of the session store.
+	ok, away, why := t.loop.appsReach(ctx)
+	if !ok {
+		done()
+		return appsRefused("not any more: %s", why)
+	}
+	if away {
+		m.NoteAway(sessionID, c.ID)
+	}
+	// After the page check, which can take seconds, and with nothing
+	// between it and the input that can wait: the person's quiet.
 	if call.input {
-		if r := t.awayInput(ctx); r != nil {
+		if r := t.awayInput(away); r != nil {
 			done()
 			return *r
 		}
-	}
-	// The conversation can have been switched away from while the
-	// question was open or the action waited: what is admitted out of
-	// sight is marked, so the strip names it.
-	if _, away, _ := t.loop.appsReach(ctx); away {
-		m.NoteAway(sessionID, c.ID)
 	}
 	m.FirstAction(sessionID, c.ID)
 	change, err := call.act(actx, target)
@@ -847,11 +854,11 @@ func (t AppsTool) frontQuiet(ctx context.Context) {
 }
 
 // awayInput is the refusal for input that takes the front while the
-// conversation is not shown and the person used the keyboard or mouse
-// within appsAwayQuiet, or nil. Asked holding the input lock, right
+// conversation is not shown (away) and the person used the keyboard or
+// mouse within appsAwayQuiet, or nil. Asked holding the input lock, right
 // before the input: frontQuiet only waits.
-func (t AppsTool) awayInput(ctx context.Context) *tools.Result {
-	if _, away, _ := t.loop.appsReach(ctx); !away {
+func (t AppsTool) awayInput(away bool) *tools.Result {
+	if !away {
 		return nil
 	}
 	if since := t.loop.Apps.SinceInput(); since >= 0 && since < appsAwayQuiet {

@@ -22,6 +22,9 @@ type Backend struct {
 	Why   string
 	// WindowsErr is what Windows answers with, when set.
 	WindowsErr error
+	// OnAvailable runs on every Available, outside the lock: a test
+	// changes the world at an exact step.
+	OnAvailable func()
 	targets    map[string]*Target
 	order      []string
 	presence   appctl.Presence
@@ -84,6 +87,12 @@ func (b *Backend) TouchIn(handle uint64, at time.Time) {
 }
 
 func (b *Backend) Available() (bool, string) {
+	b.mu.Lock()
+	on := b.OnAvailable
+	b.mu.Unlock()
+	if on != nil {
+		on()
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.Avail, b.Why
