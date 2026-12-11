@@ -79,6 +79,17 @@ func TestATurnKeepsAppsAfterASwitchWhileAWindowShowsTheStrip(t *testing.T) {
 	if got := w.m.Aways(); len(got) != 1 || got[0].Session != "s1" || got[0].App != "" {
 		t.Errorf("after a list out of sight: %+v", got)
 	}
+	// A read names its app too.
+	if res := w.callTurn(t, turn, map[string]any{"action": "read", "app": "a1"}); res.IsError {
+		t.Fatalf("a read after the switch, the strip drawn: %+v", res)
+	}
+	if got := w.m.Aways(); len(got) != 1 || got[0].App != "a1" {
+		t.Errorf("after a read out of sight: %+v", got)
+	}
+	// Shown and switched away again, so the click below marks afresh.
+	w.m.SetViewing("s1")
+	w.switchAway()
+	w.m.SetWatching()
 	before := len(tg.Did("pointer"))
 	if res := w.callTurn(t, turn, click); res.IsError {
 		t.Fatalf("a click after the switch, the strip drawn: %+v", res)
@@ -257,5 +268,86 @@ func TestATurnRecordsAtItsStartThatItHasAppsAndRemoteDesktops(t *testing.T) {
 	}
 	if !rdpWaits {
 		t.Error("a remote desktop call after the switch, in a turn that started with the tool, would not wait")
+	}
+}
+
+// A click the model asks for in a conversation that switched away while
+// its question was open is marked, so the strip names it.
+func TestWorkAdmittedAfterASwitchMidCallIsMarked(t *testing.T) {
+	w := newAppsWorld(t)
+	w.connect(t, notepadWin(1))
+	w.m.SetViewing("s1")
+	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+	w.setDuring(func() {
+		w.switchAway()
+		w.m.SetWatching()
+	})
+	if res := w.callTurn(t, turn, map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4}); res.IsError {
+		t.Fatalf("a click after the switch, the strip drawn: %+v", res)
+	}
+	if got := w.m.Aways(); len(got) != 1 || got[0].Session != "s1" || got[0].App != "a1" {
+		t.Errorf("work admitted out of sight is not marked: %+v", got)
+	}
+}
+
+// The person's quiet is asked right before the input, after the page
+// check, which can take seconds.
+func TestOutOfSightInputAsksForTheQuietRightBeforeItIsSent(t *testing.T) {
+	w := newAppsWorld(t)
+	win := appsWin(9, "msedge.exe", "Example - Edge")
+	win.Browser = true
+	tg := w.connect(t, win)
+	w.setAnswer(true, ScopeSession)
+	old := appsAwayWait
+	appsAwayWait = 0
+	t.Cleanup(func() { appsAwayWait = old })
+	w.m.SetViewing("s1")
+	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+	w.switchAway()
+	w.m.SetWatching()
+	click := map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4}
+	// The pages are checked before the question, and twice before the
+	// input: once waiting for the front and once holding the input lock.
+	var order []string
+	tg.Set(func(t *appctltest.Target) {
+		t.Address = "https://example.com/"
+		t.OnCall = func(call string) { order = append(order, call) }
+	})
+	if res := w.callTurn(t, turn, click); res.IsError {
+		t.Fatalf("a click after the quiet: %+v", res)
+	}
+	last := -1
+	for i, c := range order {
+		if c == "addresses" && i < len(order)-1 && strings.HasPrefix(order[i+1], "pointer") {
+			last = i
+		}
+	}
+	if last < 0 {
+		t.Fatalf("no page check right before the input: %v", order)
+	}
+	n, at := 0, 0
+	for _, c := range order[:last+1] {
+		if c == "addresses" {
+			at++
+		}
+	}
+	// The person types while the last page check runs.
+	tg.Set(func(t *appctltest.Target) {
+		t.OnCall = func(call string) {
+			if call == "addresses" {
+				n++
+				if n == at {
+					w.back.Touch(w.clk.now())
+				}
+			}
+		}
+	})
+	before := len(tg.Did("pointer"))
+	res := w.callTurn(t, turn, click)
+	if !res.Refused || !strings.Contains(res.Content, "the user is using this computer") {
+		t.Errorf("a click the person typed during the page check of: %+v", res)
+	}
+	if got := len(tg.Did("pointer")); got != before {
+		t.Errorf("sent %d clicks the person typed during the page check of", got-before)
 	}
 }

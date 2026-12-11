@@ -745,15 +745,23 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		done()
 		return *r
 	}
+	if r := t.page(ctx, actx, sessionID, c, target); r != nil {
+		done()
+		return *r
+	}
+	// After the page check, which can take seconds: the person's quiet
+	// is asked right before the input.
 	if call.input {
 		if r := t.awayInput(ctx); r != nil {
 			done()
 			return *r
 		}
 	}
-	if r := t.page(ctx, actx, sessionID, c, target); r != nil {
-		done()
-		return *r
+	// The conversation can have been switched away from while the
+	// question was open or the action waited: what is admitted out of
+	// sight is marked, so the strip names it.
+	if _, away, _ := t.loop.appsReach(ctx); away {
+		m.NoteAway(sessionID, c.ID)
 	}
 	m.FirstAction(sessionID, c.ID)
 	change, err := call.act(actx, target)
