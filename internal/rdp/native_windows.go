@@ -170,7 +170,7 @@ func (h *Native) State(ctx context.Context) (State, error) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	st := State{Version: ProtocolVersion, Conns: []Conn{}}
+	st := State{Version: ProtocolVersion, Parks: true, Conns: []Conn{}}
 	for _, id := range h.order {
 		st.Conns = append(st.Conns, h.conns[id].c)
 	}
@@ -649,19 +649,28 @@ func (h *Native) event(n *native, dispid int32, args []variant) {
 		n.c.Ended = strings.TrimSpace(why)
 		n.c.Prompt = false
 		n.c.Shown = false
+		n.c.Parked = false
+		parked := n.park != 0
 		h.mu.Unlock()
 		h.logf("rdp: %s ended: %s (reason %d)", n.c.ID, why, reason)
+		// Not from inside the control's own call: it is still on the
+		// stack below this event. Dispatch posts; it runs later.
 		if closing {
-			// Not from inside the control's own call: it is still on the
-			// stack below this event. Dispatch posts; it runs later.
 			h.dispatch(func() { h.destroy(n) })
+		} else if parked {
+			h.dispatch(func() { h.unpark(n) })
 		}
 	case evFatalError:
 		h.mu.Lock()
 		n.c.State = StateEnded
 		n.c.Ended = fmt.Sprintf("Windows' Remote Desktop client failed (error %d)", argInt(args, 0))
 		n.c.Shown = false
+		n.c.Parked = false
+		parked := n.park != 0
 		h.mu.Unlock()
+		if parked {
+			h.dispatch(func() { h.unpark(n) })
+		}
 	case evAuthWarningShown:
 		h.mu.Lock()
 		n.c.Prompt = true
@@ -1085,6 +1094,22 @@ func (h *Native) Park(ctx context.Context, id string) (Conn, error) {
 		return Conn{}, err
 	}
 	return out, ferr
+}
+
+// unpark takes a parked connection that ended back into the window,
+// hidden, and destroys the window it was parked in. On the window's
+// thread.
+func (h *Native) unpark(n *native) {
+	h.mu.Lock()
+	host, park := n.host, n.park
+	n.park = 0
+	h.mu.Unlock()
+	if host == 0 || park == 0 {
+		return
+	}
+	procShowWindow.Call(host, 0)
+	procSetParent.Call(host, h.parent)
+	procDestroyWindow.Call(park)
 }
 
 var (

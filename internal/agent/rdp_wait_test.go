@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"localcode/internal/config"
 	"localcode/internal/rdp"
 	"localcode/internal/tools"
 )
@@ -220,6 +221,68 @@ func TestInputWhoseQuestionOutlivedTheSwitchWaitsToo(t *testing.T) {
 	}
 	if w := f.everWaited(); len(w) != 1 || w[0] != "s1" {
 		t.Errorf("waited %v", w)
+	}
+}
+
+// On the window of an older localcode, which cannot park, a call out of
+// sight waits before anything else, as it did before: nothing is asked
+// or marked as using a remote desktop out of sight, nothing is refused
+// for what the connection was doing at the switch, and every check is
+// made after the wait.
+func TestOnAnOlderWindowACallWaitsBeforeAnythingElse(t *testing.T) {
+	rdpFastWait(t)
+	var mu sync.Mutex
+	askedAway := 0
+	var f *fakeRDP
+	var loop *Loop
+	loop, f = rdpLoop(t, func(tools.Ask) bool {
+		if !f.Viewing("s1") {
+			mu.Lock()
+			askedAway++
+			mu.Unlock()
+		}
+		return true
+	})
+	f.noPark = true
+	f.add(rdp.Conn{ID: "r1", Session: "s1", Host: "pc", Port: 3389, State: rdp.StateConnected, Shown: true, Width: 800, Height: 600, PersonAt: time.Now().UnixMilli()})
+	turn := rdpTurnCtx(t, loop)
+	f.setViewing("s1", false)
+	f.setWatching(true)
+
+	// The person had just worked in it: the call waits, not refused.
+	ctx, cancel := context.WithCancel(turn)
+	done := make(chan tools.Result, 1)
+	go func() { done <- execRDP(t, loop, ctx, map[string]any{"action": "screenshot"}) }()
+	untilWaiting(t, f, "s1")
+	cancel()
+	if res := <-done; !strings.Contains(res.Content, "cancelled") {
+		t.Errorf("a screenshot: %+v", res)
+	}
+
+	// Input: no question out of sight, and a deny rule added during the
+	// wait refuses it.
+	f.mu.Lock()
+	f.conns[0].PersonAt = 0
+	f.waited = nil
+	f.mu.Unlock()
+	go func() { done <- execRDP(t, loop, turn, map[string]any{"action": "key", "keys": "Enter"}) }()
+	untilWaiting(t, f, "s1")
+	loop.Config.AddPermissionRuleRuntime(config.RDPConnectToolName, config.PermissionRule{Match: "pc:3389", Decision: "deny"})
+	f.setViewing("s1", true)
+	select {
+	case res := <-done:
+		if !res.Refused {
+			t.Errorf("input to a host denied during the wait: %+v", res)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("still waiting after the conversation was shown")
+	}
+	parks, _, using, inputs := f.record()
+	mu.Lock()
+	asked := askedAway
+	mu.Unlock()
+	if asked != 0 || len(using) != 0 || len(parks) != 0 || inputs != 0 {
+		t.Errorf("asked out of sight %d times, marked using %v, parked %v, sent %d inputs", asked, using, parks, inputs)
 	}
 }
 

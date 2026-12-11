@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"localcode/internal/appctl"
+	"localcode/internal/rdp"
 )
 
 // Work the model does in conversations a window does not show, for the
@@ -134,7 +135,7 @@ func (d *Daemon) handleAway(w http.ResponseWriter, r *http.Request) {
 				}
 				d.rdpPanel.mu.Unlock()
 				for _, c := range st.Conns {
-					if _, ok := uses[c.Session]; ok {
+					if _, ok := uses[c.Session]; ok && c.State != rdp.StateEnded {
 						conns[c.Session] = append(conns[c.Session], awayConn{ID: c.ID, Host: appctl.Printable(c.Address(), 80), Held: held[c.ID], State: c.State})
 					}
 				}

@@ -143,10 +143,11 @@ var (
 
 // reach is the refusal for a call now, or nil, and whether it goes on out
 // of sight. A call whose conversation is not shown, in a turn that
-// started with the tool (rdpWaits), goes on out of sight when goOn, the
-// conversation marked as using a remote desktop; otherwise it waits for
-// the conversation to be shown again, up to rdpWaitMax, marked as
-// waiting meanwhile. prefix starts a refusal.
+// started with the tool (rdpWaits), goes on out of sight when goOn and
+// the window can draw it there (rdpParks), the conversation marked as
+// using a remote desktop; otherwise it waits for the conversation to be
+// shown again, up to rdpWaitMax, marked as waiting meanwhile. prefix
+// starts a refusal.
 func (t RDPTool) reach(ctx context.Context, sessionID, prefix string, goOn bool) (bool, *tools.Result) {
 	l := t.loop
 	ok, why := l.rdpOffer(ctx)
@@ -157,7 +158,7 @@ func (t RDPTool) reach(ctx context.Context, sessionID, prefix string, goOn bool)
 		r := rdpRefused("%s: %s", prefix, why)
 		return false, &r
 	}
-	if goOn {
+	if goOn && l.rdpParks(ctx) {
 		l.RDP.Using(sessionID, "")
 		return true, nil
 	}
@@ -183,6 +184,17 @@ func (t RDPTool) reach(ctx context.Context, sessionID, prefix string, goOn bool)
 			return false, &r
 		}
 	}
+}
+
+// rdpParks is whether the window can draw a connection out of sight. The
+// window of an older localcode cannot, and calls there wait as they did.
+func (l *Loop) rdpParks(ctx context.Context) bool {
+	host := l.RDP.Host()
+	if host == nil {
+		return false
+	}
+	st, err := host.State(ctx)
+	return err == nil && st.Parks
 }
 
 // rdpBase is rdpOffer but for the conversation being shown.
@@ -681,8 +693,7 @@ func (t RDPTool) onScreen(ctx context.Context, host rdp.Host, sessionID, id stri
 
 // outOfSight has a connection drawn out of sight (rdp.Host.Park), for a
 // call that goes on while its conversation is not shown, and checks it can
-// be worked in. A window that cannot do that, an older localcode's, makes
-// the call wait for the conversation to be shown again instead.
+// be worked in.
 func (t RDPTool) outOfSight(ctx context.Context, host rdp.Host, sessionID, id string) (rdp.Conn, *tools.Result) {
 	conn, res := t.current(ctx, host, sessionID, id)
 	if res != nil {
@@ -692,12 +703,6 @@ func (t RDPTool) outOfSight(ctx context.Context, host rdp.Host, sessionID, id st
 		return conn, res
 	}
 	parked, err := host.Park(ctx, id)
-	if errors.Is(err, rdp.ErrUnsupported) {
-		if _, r := t.reach(ctx, sessionID, "the remote desktop is not available", false); r != nil {
-			return conn, r
-		}
-		return t.onScreen(ctx, host, sessionID, id)
-	}
 	if err != nil {
 		r := t.notNow(conn, err)
 		return conn, &r

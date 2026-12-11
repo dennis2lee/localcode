@@ -214,6 +214,12 @@ func TestTheStripsPollNamesARemoteDesktopUsedOutOfSight(t *testing.T) {
 	}
 	panel.Using("s2", "r1")
 	f.mu.Lock()
+	f.conns[0].State, f.conns[1].State = rdp.StateEnded, rdp.StateEnded
+	f.mu.Unlock()
+	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 0 {
+		t.Errorf("its connections all ended: %+v", p.Rows)
+	}
+	f.mu.Lock()
 	f.conns = f.conns[2:]
 	f.mu.Unlock()
 	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 0 {

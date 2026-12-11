@@ -27,7 +27,7 @@ func (f *fakeHost) State(context.Context) (State, error) {
 	if v == 0 {
 		v = ProtocolVersion
 	}
-	return State{Version: v, Conns: append([]Conn(nil), f.conns...)}, f.fail
+	return State{Version: v, Parks: true, Conns: append([]Conn(nil), f.conns...)}, f.fail
 }
 
 func (f *fakeHost) Connect(_ context.Context, req ConnectRequest) (Conn, error) {

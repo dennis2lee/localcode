@@ -139,7 +139,7 @@ func (f *fakeRDP) Held(id string) bool {
 func (f *fakeRDP) State(context.Context) (rdp.State, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	st := rdp.State{Version: rdp.ProtocolVersion}
+	st := rdp.State{Version: rdp.ProtocolVersion, Parks: !f.noPark}
 	for _, c := range f.conns {
 		st.Conns = append(st.Conns, *c)
 	}

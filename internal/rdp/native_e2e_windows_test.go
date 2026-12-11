@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -50,7 +51,9 @@ var (
 	procBitBlt           = gdi32.NewProc("BitBlt")
 	procGetAncestorE2E   = user32.NewProc("GetAncestor")
 	procIsWindowE2E      = user32.NewProc("IsWindow")
-	procCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
+
+	procWTSDisconnectSession = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSDisconnectSession")
+	procCreateSolidBrush     = gdi32.NewProc("CreateSolidBrush")
 )
 
 type e2eWindow struct {
@@ -259,6 +262,70 @@ func (l *logReader) expect(t *testing.T, label string, timeout time.Duration, wa
 	t.Logf("%s: %q", label, seen)
 }
 
+// signIn answers what Windows asks while a connection signs in, as a
+// person answers it: the password, then the warning about the runner's
+// certificate. It answers how many it answered.
+func signIn(t *testing.T, h *Native, id, password string) int {
+	t.Helper()
+	answered := 0
+	deadline := time.Now().Add(3 * time.Minute)
+	for time.Now().Before(deadline) {
+		cur := connState(t, h, id)
+		if cur.State == StateConnected {
+			break
+		}
+		if cur.State == StateEnded {
+			t.Fatalf("ended while signing in: %s", cur.Ended)
+		}
+		if cur.Prompt {
+			time.Sleep(2 * time.Second)
+			t.Logf("Windows asks (%d): the foreground is %s", answered+1, foreground())
+			if answered == 0 {
+				typeAsPerson(password)
+				pressAsPerson(0x0D)
+			} else {
+				// "Yes" on the certificate warning.
+				pressAsPerson(0x12, 'Y')
+			}
+			answered++
+			if answered > 4 {
+				t.Fatalf("Windows kept asking: the foreground is %s", foreground())
+			}
+			// The next dialog can follow at once, so the flag need not
+			// drop between them: give this one time to go, then look.
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	if cur := connState(t, h, id); cur.State != StateConnected {
+		t.Fatalf("not signed in: %+v", cur)
+	}
+	return answered
+}
+
+// remoteSession is the id of the remote session the logger runs in, as
+// it wrote it at its start.
+func remoteSession(t *testing.T) uint32 {
+	t.Helper()
+	b, err := os.ReadFile(e2eLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := -1
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), "START session="); ok {
+			if n, err := strconv.Atoi(strings.Fields(rest)[0]); err == nil {
+				id = n
+			}
+		}
+	}
+	if id < 0 {
+		t.Fatal("the logger wrote no session id")
+	}
+	return uint32(id)
+}
+
 func connState(t *testing.T, h *Native, id string) Conn {
 	t.Helper()
 	st, err := h.State(context.Background())
@@ -327,43 +394,7 @@ func TestNativeHostEndToEnd(t *testing.T) {
 		t.Fatalf("View answered %q", shown)
 	}
 
-	// Windows asks for the password, then warns about the runner's
-	// certificate. Each is answered as a person answers it.
-	answered := 0
-	deadline := time.Now().Add(3 * time.Minute)
-	for time.Now().Before(deadline) {
-		cur := connState(t, h, c.ID)
-		if cur.State == StateConnected {
-			break
-		}
-		if cur.State == StateEnded {
-			t.Fatalf("ended while signing in: %s", cur.Ended)
-		}
-		if cur.Prompt {
-			time.Sleep(2 * time.Second)
-			t.Logf("Windows asks (%d): the foreground is %s", answered+1, foreground())
-			if answered == 0 {
-				typeAsPerson(password)
-				pressAsPerson(0x0D)
-			} else {
-				// "Yes" on the certificate warning.
-				pressAsPerson(0x12, 'Y')
-			}
-			answered++
-			if answered > 4 {
-				t.Fatalf("Windows kept asking: the foreground is %s", foreground())
-			}
-			// The next dialog can follow at once, so the flag need not
-			// drop between them: give this one time to go, then look.
-			time.Sleep(3 * time.Second)
-			continue
-		}
-		time.Sleep(300 * time.Millisecond)
-	}
-	if cur := connState(t, h, c.ID); cur.State != StateConnected {
-		t.Fatalf("not signed in: %+v", cur)
-	}
-	if answered == 0 {
+	if signIn(t, h, c.ID, password) == 0 {
 		t.Error("Windows never asked: a password was given some other way")
 	}
 	logs.expect(t, "the logger started", 3*time.Minute, "READY")
@@ -577,17 +608,73 @@ func TestNativeHostEndToEnd(t *testing.T) {
 		t.Errorf("a screenshot of a closed connection: %v", err)
 	}
 	// The control goes when Windows reports the end.
-	deadline = time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		h.mu.Lock()
-		dying := len(h.dying)
-		h.mu.Unlock()
-		if dying == 0 {
-			return
+	destroyed := func(label string) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			h.mu.Lock()
+			dying := len(h.dying)
+			h.mu.Unlock()
+			if dying == 0 {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
 		}
+		t.Errorf("the control was not destroyed %s", label)
+	}
+	destroyed("after the close")
+
+	// Parked, and ended from the server's side: the connection comes back
+	// into the window, hidden, and the parking window goes. The same
+	// remote session, disconnected at the close above. The page's window
+	// in front, as it was for the first: Windows' warning about the
+	// certificate does not take the foreground from another program
+	// (measured: the runner's console kept it, and got the answer).
+	w.on(func() { procSetForegroundWnd.Call(w.hwnd) })
+	time.Sleep(500 * time.Millisecond)
+	c2, err := h.Connect(ctx, ConnectRequest{Session: "s1", Host: "127.0.0.2", User: "rdpe2e", By: ByModel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.ID = c2.ID
+	w.on(func() { h.View(view) })
+	signIn(t, h, c2.ID, password)
+	time.Sleep(2 * time.Second)
+	w.on(func() { h.View(ViewSpec{}) })
+	if _, err := h.Park(ctx, c2.ID); err != nil {
+		t.Fatalf("parking: %v", err)
+	}
+	n2 := connNative(h, c2.ID)
+	park2 := n2.park
+	if r, _, err := procWTSDisconnectSession.Call(0, uintptr(remoteSession(t)), 0); r == 0 {
+		t.Fatalf("the server could not end the session: %v", err)
+	}
+	ended := time.Now().Add(20 * time.Second)
+	for connState(t, h, c2.ID).State != StateEnded && time.Now().Before(ended) {
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Error("the control was not destroyed after the close")
+	if cur := connState(t, h, c2.ID); cur.State != StateEnded || cur.Parked {
+		t.Fatalf("after the server ended it: %+v", cur)
+	}
+	var alive2, parent2 uintptr
+	gone := time.Now().Add(5 * time.Second)
+	for {
+		w.on(func() {
+			alive2, _, _ = procIsWindowE2E.Call(park2)
+			parent2, _, _ = procGetAncestorE2E.Call(n2.host, 1)
+		})
+		if alive2 == 0 || time.Now().After(gone) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if alive2 != 0 || parent2 != w.hwnd {
+		t.Errorf("ended while parked: the parking window alive %v, parent %#x (the page's window %#x)", alive2 != 0, parent2, w.hwnd)
+	}
+	if err := h.Close(ctx, c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	destroyed("after closing the ended connection")
 }
 
 // screenOver reads what is on the screen where w is: what the person

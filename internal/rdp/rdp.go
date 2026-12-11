@@ -112,8 +112,11 @@ const DefaultPort = 3389
 
 // State is everything the window holds.
 type State struct {
-	Version int    `json:"version"`
-	Conns   []Conn `json:"conns"`
+	Version int `json:"version"`
+	// Parks is whether the window can draw a connection out of sight
+	// (Host.Park). The window of an older localcode leaves it out.
+	Parks bool   `json:"parks,omitempty"`
+	Conns []Conn `json:"conns"`
 }
 
 // ConnectRequest opens a connection.
