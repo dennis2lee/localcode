@@ -455,32 +455,39 @@ func TestOutOfSightInputStopsWhenTheStripGoesDuringThePageCheck(t *testing.T) {
 	}
 }
 
-// A click refused for the person's quiet after a switch mid-call leaves
-// no mark: nothing was done out of sight.
-func TestARefusedOutOfSightInputLeavesNoMark(t *testing.T) {
-	w := newAppsWorld(t)
-	tg := w.connect(t, notepadWin(1))
-	old := appsAwayWait
-	appsAwayWait = 0
-	t.Cleanup(func() { appsAwayWait = old })
-	w.m.SetViewing("s1")
-	turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
-	// While the question is open, the person switches away and types
-	// in the other conversation.
-	w.setDuring(func() {
-		w.switchAway()
-		w.m.SetWatching()
-		w.back.Touch(w.clk.now())
-	})
-	res := w.callTurn(t, turn, map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4})
-	if !res.Refused || !strings.Contains(res.Content, "the user is using this computer") {
-		t.Fatalf("a click the person typed during the question of: %+v", res)
-	}
-	if got := len(tg.Did("pointer")); got != 0 {
-		t.Errorf("sent %d clicks", got)
-	}
-	if got := w.m.Aways(); len(got) != 0 {
-		t.Errorf("a refused click marked the conversation away: %+v", got)
+// A click refused for the person's quiet out of sight has its row, so
+// Hold is there before the model tries again: out of sight from its
+// start, or from a switch while its question was open.
+func TestARefusedOutOfSightInputIsMarked(t *testing.T) {
+	for _, midCall := range []bool{false, true} {
+		w := newAppsWorld(t)
+		tg := w.connect(t, notepadWin(1))
+		w.setAnswer(true, ScopeSession)
+		old := appsAwayWait
+		appsAwayWait = 0
+		t.Cleanup(func() { appsAwayWait = old })
+		w.m.SetViewing("s1")
+		turn := w.loop.pinApps(WithSessionID(context.Background(), "s1"), "s1")
+		away := func() {
+			w.switchAway()
+			w.m.SetWatching()
+			w.back.Touch(w.clk.now())
+		}
+		if midCall {
+			w.setDuring(away)
+		} else {
+			away()
+		}
+		res := w.callTurn(t, turn, map[string]any{"action": "click", "app": "a1", "x": 3, "y": 4})
+		if !res.Refused || !strings.Contains(res.Content, "the user is using this computer") {
+			t.Fatalf("mid-call %v: a click the person typed before: %+v", midCall, res)
+		}
+		if got := len(tg.Did("pointer")); got != 0 {
+			t.Errorf("mid-call %v: sent %d clicks", midCall, got)
+		}
+		if got := w.m.Aways(); len(got) != 1 || got[0].Session != "s1" || got[0].App != "a1" {
+			t.Errorf("mid-call %v: marks %+v", midCall, got)
+		}
 	}
 }
 

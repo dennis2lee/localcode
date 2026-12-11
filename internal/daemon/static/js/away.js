@@ -90,7 +90,7 @@ function rowFor(r) {
     const apps = r.apps || [];
     const cur = apps.find((a) => a.id === r.app) || apps[0];
     const allHeld = apps.length > 0 && apps.every((a) => a.held || a.state === 'ended');
-    let what = allHeld ? ' is held out of its apps' : ` is working in ${cur ? cur.exe : 'an app'}`;
+    let what = allHeld ? ' is held out of its apps' : ` is using ${cur ? cur.exe : 'an app'}`;
     if (!allHeld && cur && cur.title) what += ` (${cur.title})`;
     if (r.asking) what += ', waiting for your answer';
     text.appendChild(document.createTextNode(what));

@@ -92,7 +92,9 @@ test('the strip draws the conversations this window does not show, and never the
   assert.equal(drawn[0].dataset.session, 'sess-2');
   const text = drawn[0].querySelector('.what').textContent;
   assert.match(text, /the report/);
-  assert.match(text, /EXCEL\.EXE/);
+  // A call refused for the person's quiet has a row too: "using", not
+  // "working in".
+  assert.match(text, /is using EXCEL\.EXE/);
   assert.match(text, /report\.xlsx - Excel/);
   // Nothing but the shown conversation's own section asked for apps.
   const appsPolls = app.calls.filter((c) => /^\/api\/sessions\/[^/]+\/apps$/.test(c.path));

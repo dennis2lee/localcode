@@ -758,6 +758,12 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		done()
 		return appsRefused("not any more: %s", why)
 	}
+	// A call out of sight is marked, as at its start, so the strip
+	// names it: also one refused for the person's quiet below, so Hold
+	// is there before the model tries again.
+	if away {
+		m.NoteAway(sessionID, c.ID)
+	}
 	// After the page check, which can take seconds: the person's quiet.
 	// The backend asks for it again where it takes the front, after its
 	// own checks, which can take seconds too.
@@ -767,10 +773,6 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 			return *r
 		}
 		actx = appctl.WithFrontQuiet(actx, appsAwayQuiet)
-	}
-	// What is admitted out of sight is marked, so the strip names it.
-	if away {
-		m.NoteAway(sessionID, c.ID)
 	}
 	m.FirstAction(sessionID, c.ID)
 	change, err := call.act(actx, target)
