@@ -70,6 +70,11 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 		if json.Unmarshal(data, &we) == nil && we.Error != "" {
 			return &remoteError{msg: we.Error, kind: errorCodes[we.Code]}
 		}
+		if resp.StatusCode == http.StatusNotFound {
+			// The API's own refusals carry a code; a request it does not
+			// serve at all is an older window's.
+			return fmt.Errorf("%w (%s %s)", ErrUnsupported, method, path)
+		}
 		return fmt.Errorf("the desktop window's remote desktop answered %s", resp.Status)
 	}
 	if out == nil {
@@ -119,6 +124,12 @@ func (c *Client) Screenshot(ctx context.Context, id string) (Shot, error) {
 
 func (c *Client) Input(ctx context.Context, id string, events []Event) error {
 	return c.call(ctx, http.MethodPost, "/v1/input", map[string]any{"id": id, "events": events}, nil)
+}
+
+func (c *Client) Park(ctx context.Context, id string) (Conn, error) {
+	var conn Conn
+	err := c.call(ctx, http.MethodPost, "/v1/park", map[string]any{"id": id}, &conn)
+	return conn, err
 }
 
 var _ Host = (*Client)(nil)

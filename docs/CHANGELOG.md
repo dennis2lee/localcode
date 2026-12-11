@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.204.0
+
+Work in remote desktops goes on when the window switches to another conversation.
+
+**Changed**
+
+* A turn that started with the `rdp` tool keeps working in its open connections when the window switches to another conversation. The window draws each such connection out of sight, in a window of its own off every screen. The strip above the transcript names the conversation and the connection, with **Hold** for every connection of that conversation and **Show**. A new connection still waits for the conversation to be shown, since Windows asks you for its password. Each call after a switch waited for the conversation to be shown. See [Remote desktop](USAGE.md#remote-desktop)
+
 ## v0.203.0
 
 Work in apps goes on, and remote desktop calls wait, when the window switches to another conversation.

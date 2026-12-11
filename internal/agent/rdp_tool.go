@@ -25,9 +25,11 @@ import (
 // desktops is showing the conversation, and the turn has somebody in
 // front of it (not a scheduled run, not a delegated sub-agent): Windows
 // asks that person for the password and about a certificate it cannot
-// verify. The model only ever works in a connection the panel has on
-// screen, since that is the one the person can see, and the only one
-// Windows draws a picture of.
+// verify. The model works in a connection the panel has on screen, since
+// that is the one the person can see; or, in a turn that started with the
+// tool, after the window switched to another conversation, in one drawn
+// out of sight (rdp.Host.Park) while a strip on screen names the
+// conversation, with Hold (js/away.js).
 //
 // It asks inside Execute, under two rule names: rdp_connect for where a
 // connection goes, and rdp_input for clicks, keys and text, by the
@@ -59,6 +61,9 @@ type RDPPanel interface {
 	// Waiting marks the conversation as waiting to be shown again, or
 	// clears the mark.
 	Waiting(sessionID string, on bool)
+	// Using marks the conversation as working in a connection out of
+	// sight, for the strip; connID "" keeps the connection marked before.
+	Using(sessionID, connID string)
 }
 
 // rdpPersonQuiet is how long after the person last worked in a
@@ -77,11 +82,8 @@ const rdpNotShown = "no desktop window shows this conversation now (the user may
 // rdpOffer reports whether this turn is offered the rdp tool, and why
 // not. The model passes the reason on to the person, so a window that
 // switched to another conversation reads apart from the setting turned
-// off. A turn that started with the tool waits for its conversation to be
-// shown again (RDPTool.reach); it cannot go on out of sight, as a turn
-// with the browser does: the window hides the connection, and Windows
-// draws nothing for a hidden one, so neither a screenshot nor input
-// could work.
+// off. A turn that started with the tool goes on out of sight, or waits
+// for its conversation to be shown again (RDPTool.reach).
 func (l *Loop) rdpOffer(ctx context.Context) (bool, string) {
 	if ok, why := l.rdpBase(ctx); !ok {
 		return false, why
@@ -120,8 +122,9 @@ func (l *Loop) rdpTurnOffered(ctx context.Context) bool {
 }
 
 // rdpWaits reports whether a call refused only because its conversation
-// is not shown may wait for it to be shown again: the turn started with
-// the tool, and a window on screen tells the person it waits.
+// is not shown may go on out of sight, or wait for it to be shown again:
+// the turn started with the tool, and a window on screen tells the person
+// (js/away.js).
 func (l *Loop) rdpWaits(ctx context.Context) bool {
 	if ok, _ := l.rdpBase(ctx); !ok {
 		return false
@@ -138,19 +141,25 @@ var (
 	rdpWaitPoll = 500 * time.Millisecond
 )
 
-// reach is the refusal for a call now, or nil. A call whose conversation
-// is not shown, in a turn that started with the tool, waits for it to be
-// shown again (rdpWaits), up to rdpWaitMax, the conversation marked as
+// reach is the refusal for a call now, or nil, and whether it goes on out
+// of sight. A call whose conversation is not shown, in a turn that
+// started with the tool (rdpWaits), goes on out of sight when goOn, the
+// conversation marked as using a remote desktop; otherwise it waits for
+// the conversation to be shown again, up to rdpWaitMax, marked as
 // waiting meanwhile. prefix starts a refusal.
-func (t RDPTool) reach(ctx context.Context, sessionID, prefix string) *tools.Result {
+func (t RDPTool) reach(ctx context.Context, sessionID, prefix string, goOn bool) (bool, *tools.Result) {
 	l := t.loop
 	ok, why := l.rdpOffer(ctx)
 	if ok {
-		return nil
+		return false, nil
 	}
 	if !l.rdpWaits(ctx) {
 		r := rdpRefused("%s: %s", prefix, why)
-		return &r
+		return false, &r
+	}
+	if goOn {
+		l.RDP.Using(sessionID, "")
+		return true, nil
 	}
 	l.RDP.Waiting(sessionID, true)
 	defer l.RDP.Waiting(sessionID, false)
@@ -159,19 +168,19 @@ func (t RDPTool) reach(ctx context.Context, sessionID, prefix string) *tools.Res
 		select {
 		case <-ctx.Done():
 			r := tools.CancelledResult()
-			return &r
+			return false, &r
 		case <-time.After(rdpWaitPoll):
 		}
 		if ok, why = l.rdpOffer(ctx); ok {
-			return nil
+			return false, nil
 		}
 		if !l.rdpWaits(ctx) {
 			r := rdpRefused("%s: %s", prefix, why)
-			return &r
+			return false, &r
 		}
 		if time.Now().After(deadline) {
 			r := rdpRefused("%s: %s (waited %s for it)", prefix, why, rdpWaitMax)
-			return &r
+			return false, &r
 		}
 	}
 }
@@ -233,7 +242,7 @@ func NewRDPTool(loop *Loop) RDPTool {
 func (RDPTool) Name() string { return RDPToolName }
 
 func (RDPTool) Description() string {
-	return `Work in remote desktops: other Windows computers, through Windows' own Remote Desktop client. Each connection is shown to the user in the remote desktop panel of the app, and they can watch and work in it too. Windows asks the user, not you, for the password and about a server certificate it cannot verify.
+	return `Work in remote desktops: other Windows computers, through Windows' own Remote Desktop client. Each connection is shown to the user in the remote desktop panel of the app, and they can watch and work in it too. Windows asks the user, not you, for the password and about a server certificate it cannot verify. If the user switches the app to another conversation during your turn, you go on in the connections already open while the app shows them a strip naming this conversation, with Hold; a new connection waits until they show this conversation again.
 
 Actions:
 - connect {host, port?, user?}: open a connection and show it in the panel. Returns once signed in, which waits for the user to answer Windows (up to 3 minutes).
@@ -334,7 +343,10 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	if t.loop == nil {
 		return rdpRefused("the remote desktop is not available here")
 	}
-	if r := t.reach(ctx, sessionID, "the remote desktop is not available"); r != nil {
+	// Out of sight, everything but a new connection goes on: Windows
+	// asks the person for its password.
+	away, r := t.reach(ctx, sessionID, "the remote desktop is not available", in.Action != "connect")
+	if r != nil {
 		return *r
 	}
 	host := t.loop.RDP.Host()
@@ -359,6 +371,9 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	conn, res := t.pick(ctx, host, sessionID, in.Connection)
 	if res != nil {
 		return *res
+	}
+	if away {
+		t.loop.RDP.Using(sessionID, conn.ID)
 	}
 	if refusal := t.hostDenied(conn); refusal != "" {
 		return rdpRefused("%s", refusal)
@@ -395,14 +410,21 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		// The answer can take a while, and what it was for can change
 		// meanwhile: the setting turned off, a deny rule for the host
 		// added. Both are asked again before anything is sent.
-		if r := t.reach(ctx, sessionID, "the remote desktop is not available any more"); r != nil {
+		if away, r = t.reach(ctx, sessionID, "the remote desktop is not available any more", true); r != nil {
 			return *r
+		}
+		if away {
+			t.loop.RDP.Using(sessionID, conn.ID)
 		}
 		if refusal := t.hostDenied(conn); refusal != "" {
 			return rdpRefused("%s", refusal)
 		}
 	}
-	conn, res = t.onScreen(ctx, host, sessionID, conn.ID)
+	if away {
+		conn, res = t.outOfSight(ctx, host, sessionID, conn.ID)
+	} else {
+		conn, res = t.onScreen(ctx, host, sessionID, conn.ID)
+	}
 	if res != nil {
 		return *res
 	}
@@ -657,6 +679,48 @@ func (t RDPTool) onScreen(ctx context.Context, host rdp.Host, sessionID, id stri
 	}
 }
 
+// outOfSight has a connection drawn out of sight (rdp.Host.Park), for a
+// call that goes on while its conversation is not shown, and checks it can
+// be worked in. A window that cannot do that, an older localcode's, makes
+// the call wait for the conversation to be shown again instead.
+func (t RDPTool) outOfSight(ctx context.Context, host rdp.Host, sessionID, id string) (rdp.Conn, *tools.Result) {
+	conn, res := t.current(ctx, host, sessionID, id)
+	if res != nil {
+		return conn, res
+	}
+	if res := t.workable(conn); res != nil {
+		return conn, res
+	}
+	parked, err := host.Park(ctx, id)
+	if errors.Is(err, rdp.ErrUnsupported) {
+		if _, r := t.reach(ctx, sessionID, "the remote desktop is not available", false); r != nil {
+			return conn, r
+		}
+		return t.onScreen(ctx, host, sessionID, id)
+	}
+	if err != nil {
+		r := t.notNow(conn, err)
+		return conn, &r
+	}
+	return parked, nil
+}
+
+// current is the conversation's connection id as the window has it now.
+func (t RDPTool) current(ctx context.Context, host rdp.Host, sessionID, id string) (rdp.Conn, *tools.Result) {
+	st, err := host.State(ctx)
+	if err != nil {
+		r := rdpError("the remote desktop panel: %v", err)
+		return rdp.Conn{}, &r
+	}
+	for _, c := range st.Conns {
+		if c.ID == id && c.Session == sessionID {
+			return c, nil
+		}
+	}
+	r := rdpError("connection %s is gone", id)
+	return rdp.Conn{}, &r
+}
+
 // workable is the refusal for working in a connection now, or nil.
 func (t RDPTool) workable(c rdp.Conn) *tools.Result {
 	var r tools.Result
@@ -680,6 +744,8 @@ func (t RDPTool) workable(c rdp.Conn) *tools.Result {
 // notNow is a refusal the window answered with.
 func (t RDPTool) notNow(c rdp.Conn, err error) tools.Result {
 	switch {
+	case errors.Is(err, rdp.ErrHidden) && c.Parked:
+		return rdpRefused("Windows draws nothing for connection %s now: the desktop window is minimized. Try again once it is restored", c.ID)
 	case errors.Is(err, rdp.ErrHidden):
 		return rdpRefused("connection %s went off screen; try again once the panel shows it", c.ID)
 	case errors.Is(err, rdp.ErrPrompt):
@@ -758,7 +824,7 @@ func (t RDPTool) connect(ctx context.Context, host rdp.Host, sessionID string, i
 		return rdpRefused("%s", why)
 	}
 	// As for input: asked again once the question is answered.
-	if r := t.reach(ctx, sessionID, "the remote desktop is not available any more"); r != nil {
+	if _, r := t.reach(ctx, sessionID, "the remote desktop is not available any more", false); r != nil {
 		return *r
 	}
 	if t.loop.Config.DeniedAnywhere(config.RDPConnectToolName, subject) || t.loop.Config.DeniedAnywhere(config.RDPConnectToolName, rdp.Address(name, in.Port)) {

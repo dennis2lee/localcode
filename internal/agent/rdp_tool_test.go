@@ -43,6 +43,14 @@ type fakeRDP struct {
 	watching bool
 	waiting  map[string]bool
 	waited   []string
+	// noPark is a window of an older localcode, which cannot park;
+	// parks is each connection parked, and using each mark of a
+	// conversation working out of sight.
+	noPark bool
+	parks  []string
+	using  []string
+	// iconic is the desktop window minimized: nothing is drawn.
+	iconic bool
 }
 
 func newFakeRDP() *fakeRDP {
@@ -96,6 +104,32 @@ func (f *fakeRDP) Waiting(s string, on bool) {
 	delete(f.waiting, s)
 }
 
+func (f *fakeRDP) Using(s, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.using = append(f.using, s+"/"+id)
+}
+
+// Park draws a connection out of sight, as the window does: one on
+// screen is answered as it is.
+func (f *fakeRDP) Park(_ context.Context, id string) (rdp.Conn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noPark {
+		return rdp.Conn{}, rdp.ErrUnsupported
+	}
+	for _, c := range f.conns {
+		if c.ID == id {
+			if !c.Shown && !c.Parked {
+				c.Parked = true
+				f.parks = append(f.parks, id)
+			}
+			return *c, nil
+		}
+	}
+	return rdp.Conn{}, rdp.ErrNoConn
+}
+
 func (f *fakeRDP) Held(id string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -146,7 +180,7 @@ func (f *fakeRDP) Screenshot(_ context.Context, id string) (rdp.Shot, error) {
 	defer f.mu.Unlock()
 	for _, c := range f.conns {
 		if c.ID == id {
-			if !c.Shown {
+			if !c.Shown && !c.Parked || f.iconic {
 				return rdp.Shot{}, rdp.ErrHidden
 			}
 			return rdp.Shot{PNG: []byte("\x89PNG fake " + id), Width: c.Width, Height: c.Height}, nil

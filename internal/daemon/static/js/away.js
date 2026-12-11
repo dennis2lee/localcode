@@ -4,17 +4,20 @@
 // * A conversation whose turn works in apps on this computer while no
 //   client shows it: its name, the app, Hold (every app of that
 //   conversation, at once) and Show.
+// * A conversation whose turn works in a remote desktop while no window
+//   shows it, the connection drawn out of sight: its name, the
+//   connection, Hold (every connection of that conversation) and Show.
 // * A conversation whose remote desktop call waits for it to be shown
-//   again: Windows draws nothing for a connection that is not on screen,
-//   so that work cannot go on out of sight. Show.
+//   again: a new connection, for which Windows asks the person for the
+//   password, or a window that cannot draw one out of sight. Show.
 //
 // The strip polls GET /api/away every POLL_MS while apps are on here, or
 // this is a desktop window that can show remote desktops. The poll is also
 // how the daemon knows a window on this computer is on screen to show
 // this, with visible=1 (and rdp=1 from a window that can show remote
-// desktops): a turn that started with apps keeps them after the window
-// switches to another conversation only while a window draws this strip,
-// and a remote desktop call waits only while one does. A page in the
+// desktops): a turn that started with apps or remote desktops keeps them
+// after the window switches to another conversation only while a window
+// draws this strip. A page in the
 // background says visible=0, so a window nobody can see lets nothing go
 // on.
 //
@@ -59,14 +62,20 @@ function show(id) {
   draw();
 }
 
+function holdRDP(sessionID, connID) {
+  return api('POST', `/api/sessions/${encodeURIComponent(sessionID)}/rdp/${encodeURIComponent(connID)}/hold`, { held: true });
+}
+
 async function hold(r, btn) {
   if (btn) btn.disabled = true;
   failure = '';
-  const want = (r.apps || []).filter((a) => !a.held && a.state !== 'ended');
+  const rdp = r.kind === 'rdp';
+  const want = (rdp ? r.conns || [] : r.apps || []).filter((a) => !a.held && a.state !== 'ended');
   const failed = [];
   for (const a of want) {
     try {
-      await holdApp(r.session, a.id, true);
+      if (rdp) await holdRDP(r.session, a.id);
+      else await holdApp(r.session, a.id, true);
       a.held = true;
     } catch (err) {
       failed.push(`${a.id}: ${(err && err.message) || err}`);
@@ -103,8 +112,24 @@ function rowFor(r) {
     h.addEventListener('click', () => hold(r, h));
     row.appendChild(h);
   } else {
-    text.appendChild(document.createTextNode(' waits for you to show it, to go on in a remote desktop'));
+    const conns = (r.conns || []).filter((c) => c.state !== 'ended');
+    const cur = conns.find((c) => c.id === r.conn) || conns[0];
+    const allHeld = conns.length > 0 && conns.every((c) => c.held);
+    let what = ' waits for you to show it, to go on in a remote desktop';
+    if (!r.waits && allHeld) what = ' is held out of its remote desktops';
+    else if (!r.waits && cur) what = ` is using the remote desktop ${cur.host}`;
+    if (!r.waits && r.asking) what += ', waiting for your answer';
+    text.appendChild(document.createTextNode(what));
     row.appendChild(text);
+    if (conns.length) {
+      const h = document.createElement('button');
+      h.className = 'away-hold';
+      h.textContent = allHeld ? 'Held' : 'Hold';
+      h.title = 'keep the model out of every remote desktop of that conversation until you let go there';
+      h.disabled = allHeld;
+      h.addEventListener('click', () => hold(r, h));
+      row.appendChild(h);
+    }
   }
   const s = document.createElement('button');
   s.className = 'away-show';

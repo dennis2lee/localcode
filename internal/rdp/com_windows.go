@@ -58,6 +58,9 @@ var (
 	procGetWindow           = user32.NewProc("GetWindow")
 	procGetWindowLongPtr    = user32.NewProc("GetWindowLongPtrW")
 	procSetWindowLongPtr    = user32.NewProc("SetWindowLongPtrW")
+	procSetParent           = user32.NewProc("SetParent")
+	procRegisterClassEx     = user32.NewProc("RegisterClassExW")
+	procDefWindowProc       = user32.NewProc("DefWindowProcW")
 
 	procCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
@@ -301,4 +304,19 @@ func getInt(disp uintptr, name string) int32 {
 		return 0
 	}
 	return int32(uint32(r.val))
+}
+
+type wndClassEx struct {
+	size       uint32
+	style      uint32
+	proc       uintptr
+	clsExtra   int32
+	wndExtra   int32
+	instance   uintptr
+	icon       uintptr
+	cursor     uintptr
+	background uintptr
+	menuName   *uint16
+	className  *uint16
+	iconSm     uintptr
 }

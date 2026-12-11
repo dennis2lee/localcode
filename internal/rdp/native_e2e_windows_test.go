@@ -38,8 +38,6 @@ import (
 const e2eLog = `C:\rdpe2e\input.log`
 
 var (
-	procRegisterClassEx  = user32.NewProc("RegisterClassExW")
-	procDefWindowProc    = user32.NewProc("DefWindowProcW")
 	procGetMessage       = user32.NewProc("GetMessageW")
 	procTranslateMessage = user32.NewProc("TranslateMessage")
 	procDispatchMessage  = user32.NewProc("DispatchMessageW")
@@ -50,6 +48,8 @@ var (
 	procInvalidateRect   = user32.NewProc("InvalidateRect")
 	procGetWindowRect    = user32.NewProc("GetWindowRect")
 	procBitBlt           = gdi32.NewProc("BitBlt")
+	procGetAncestorE2E   = user32.NewProc("GetAncestor")
+	procIsWindowE2E      = user32.NewProc("IsWindow")
 	procCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
 )
 
@@ -100,21 +100,6 @@ func (w *e2eWindow) on(f func()) {
 	done := make(chan struct{})
 	w.dispatch(func() { defer close(done); f() })
 	<-done
-}
-
-type wndClassEx struct {
-	size       uint32
-	style      uint32
-	proc       uintptr
-	clsExtra   int32
-	wndExtra   int32
-	instance   uintptr
-	icon       uintptr
-	cursor     uintptr
-	background uintptr
-	menuName   *uint16
-	className  *uint16
-	iconSm     uintptr
 }
 
 type winMsg struct {
@@ -289,20 +274,25 @@ func connState(t *testing.T, h *Native, id string) Conn {
 	return Conn{}
 }
 
-func mostlyLoggerBlue(img image.Image) bool {
+func mostlyLoggerBlue(img image.Image) bool { return mostly(img, 51, 102, 204) }
+
+// mostlyLoggerGreen is the logger after F9.
+func mostlyLoggerGreen(img image.Image) bool { return mostly(img, 51, 204, 102) }
+
+func mostly(img image.Image, wr, wg, wb int) bool {
 	b := img.Bounds()
-	blue, total := 0, 0
+	hit, total := 0, 0
 	for y := b.Min.Y; y < b.Max.Y; y += 8 {
 		for x := b.Min.X; x < b.Max.X; x += 8 {
 			r, g, bl, _ := img.At(x, y).RGBA()
 			c := color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), 255}
 			total++
-			if near(c.R, 51) && near(c.G, 102) && near(c.B, 204) {
-				blue++
+			if near(c.R, wr) && near(c.G, wg) && near(c.B, wb) {
+				hit++
 			}
 		}
 	}
-	return total > 0 && blue*10 > total*8
+	return total > 0 && hit*10 > total*8
 }
 
 func near(a uint8, v int) bool {
@@ -488,6 +478,94 @@ func TestNativeHostEndToEnd(t *testing.T) {
 	if err := h.Input(ctx, c.ID, []Event{{Kind: "click", X: 1, Y: 1}}); !errors.Is(err, ErrHidden) {
 		t.Errorf("input while hidden: %v", err)
 	}
+
+	// Parked: drawn out of sight in a window of its own, so the picture
+	// stays current and input reaches the session, while the page's
+	// window keeps the keyboard.
+	var focusBefore uintptr
+	w.on(func() { focusBefore, _, _ = procGetFocus.Call() })
+	fgBefore := foreground()
+	parked, err := h.Park(ctx, c.ID)
+	if err != nil || !parked.Parked || parked.Shown || parked.Width != view.W || parked.Height != view.H {
+		t.Fatalf("park: %+v %v", parked, err)
+	}
+	n := connNative(h, c.ID)
+	park := n.park
+	var root, focusAfter uintptr
+	w.on(func() {
+		root, _, _ = procGetAncestorE2E.Call(n.host, 2)
+		focusAfter, _, _ = procGetFocus.Call()
+	})
+	if root != park || park == 0 || root == w.hwnd {
+		t.Errorf("parked in %#x, the parking window %#x, the page's window %#x", root, park, w.hwnd)
+	}
+	if fg := foreground(); fg != fgBefore || focusAfter != focusBefore {
+		t.Errorf("parking moved the keyboard: foreground %q -> %q, focus %#x -> %#x", fgBefore, fg, focusBefore, focusAfter)
+	}
+	if again, err := h.Park(ctx, c.ID); err != nil || !again.Parked || connNative(h, c.ID).park != park {
+		t.Errorf("parking it again: %+v %v", again, err)
+	}
+	time.Sleep(time.Second)
+	if shot, err := h.Screenshot(ctx, c.ID); err != nil || shot.Width != view.W {
+		t.Errorf("a screenshot while parked: %v", err)
+	} else if img, _ := png.Decode(bytes.NewReader(shot.PNG)); img == nil || !mostlyLoggerBlue(img) {
+		t.Error("the parked picture is not the logger's window")
+	}
+	send("F9 while parked", Event{Kind: "keys", Keys: "F9"}, "COLOR green")
+	time.Sleep(time.Second)
+	if shot, err := h.Screenshot(ctx, c.ID); err != nil {
+		t.Errorf("a screenshot after F9 while parked: %v", err)
+	} else {
+		if out != "" {
+			_ = os.WriteFile(filepath.Join(out, "parked.png"), shot.PNG, 0o644)
+		}
+		if img, _ := png.Decode(bytes.NewReader(shot.PNG)); img == nil || !mostlyLoggerGreen(img) {
+			t.Error("the parked picture did not follow the session (out/parked.png)")
+		}
+	}
+	send("click while parked", Event{Kind: "click", X: 200, Y: 300}, "MOUSEDOWN Left 200,300")
+	// Minimized, Windows keeps an old picture of a parked connection.
+	const swMinimize, swRestore = 6, 9
+	w.on(func() { procShowWindow.Call(w.hwnd, swMinimize) })
+	time.Sleep(time.Second)
+	if _, err := h.Screenshot(ctx, c.ID); !errors.Is(err, ErrHidden) {
+		t.Errorf("a screenshot while parked and minimized: %v", err)
+	}
+	w.on(func() { procShowWindow.Call(w.hwnd, swRestore) })
+	time.Sleep(time.Second)
+	// Shown again: back in the panel, the parking window gone.
+	w.on(func() { h.View(view) })
+	if cur := connState(t, h, c.ID); !cur.Shown || cur.Parked {
+		t.Errorf("shown again: %+v", cur)
+	}
+	var parent, alive uintptr
+	w.on(func() {
+		parent, _, _ = procGetAncestorE2E.Call(n.host, 1)
+		alive, _, _ = procIsWindowE2E.Call(park)
+	})
+	if parent != w.hwnd || alive != 0 || connNative(h, c.ID).park != 0 {
+		t.Errorf("shown again: parent %#x (the page's window %#x), the parking window alive %v", parent, w.hwnd, alive != 0)
+	}
+	send("F9 shown again", Event{Kind: "keys", Keys: "F9"}, "COLOR blue")
+	time.Sleep(time.Second)
+	if shot, err := h.Screenshot(ctx, c.ID); err != nil {
+		t.Errorf("a screenshot shown again: %v", err)
+	} else if img, _ := png.Decode(bytes.NewReader(shot.PNG)); img == nil || !mostlyLoggerBlue(img) {
+		t.Error("the picture shown again did not follow the session")
+	}
+	// Parked once more, then closed: the parking window goes with it.
+	w.on(func() { h.View(ViewSpec{}) })
+	if _, err := h.Park(ctx, c.ID); err != nil {
+		t.Errorf("parking before the close: %v", err)
+	}
+	park = connNative(h, c.ID).park
+	defer func() {
+		var alive uintptr
+		w.on(func() { alive, _, _ = procIsWindowE2E.Call(park) })
+		if alive != 0 {
+			t.Error("the parking window outlived the control")
+		}
+	}()
 
 	if err := h.Close(ctx, c.ID); err != nil {
 		t.Fatal(err)

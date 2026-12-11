@@ -5105,7 +5105,7 @@ Everything the copied profile is signed in to is reachable by the model. Turn th
 
 * The desktop window only. A Web UI in another browser, the TUI and `localcode run` never have the browser.
 * The model is offered the `browser` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run. A panel hidden as soon as it was shown counts as hidden, whichever of the two requests reaches localcode first.
-* A turn offered the browser keeps it to its end when the window switches to another conversation. The tab goes on in the background, and the panel shows it again on the way back. Its browser calls are refused while the setting is off or no desktop window shows a browser panel. Its work in apps on this computer goes on too, and its remote desktop calls wait for the conversation to be shown again: see [Apps on this computer](#apps-on-this-computer) and [Remote desktop](#remote-desktop).
+* A turn offered the browser keeps it to its end when the window switches to another conversation. The tab goes on in the background, and the panel shows it again on the way back. Its browser calls are refused while the setting is off or no desktop window shows a browser panel. Its work in apps on this computer and in remote desktops goes on too: see [Apps on this computer](#apps-on-this-computer) and [Remote desktop](#remote-desktop).
 * The browser runs with no window of its own. The panel is its window.
 * One browser serves the daemon. Every conversation shares the copied sign-ins.
 * A second localcode on the same machine cannot use the browser while the first one runs it. The tool says which process holds it. Once the first one's browser quits, the second can start its own.
@@ -5820,8 +5820,11 @@ On Windows, in the desktop window, the model works in other Windows computers th
 
 * The desktop window on Windows only.
 * The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's.
-* Switching the window to another conversation pauses the model's work in remote desktops. The window hides the conversation's connections, and Windows draws nothing for a hidden one, so screenshots and input cannot go on out of sight. Switching does not close the connections.
-* In a turn that started with the `rdp` tool, a call waits for a window to show the conversation again, for up to 30 minutes, while a desktop window with the remote desktop panel is on screen. That window shows a strip above the transcript naming the conversation that waits, with **Show**. Stopping the turn ends the wait.
+* A turn that started with the `rdp` tool keeps working in the conversation's open connections when the window switches to another conversation, while a desktop window with the remote desktop panel is on screen. Windows draws nothing for a hidden connection, so the window draws each one the model works in out of sight, in a window of its own off every screen. Switching does not close the connections. Showing the conversation again puts the connection back in the panel.
+* That window shows a strip above the transcript: the conversation and the connection, with **Hold** (every connection of that conversation) and **Show**.
+* Out of sight, a new connection (`connect`) waits for a window to show the conversation again, for up to 30 minutes, since Windows asks you for its password. The strip names the conversation that waits, with **Show**. Stopping the turn ends the wait.
+* A desktop window of a localcode before 0.204.0, still open after an update, cannot draw a connection out of sight. Every call there waits the same way until the app is restarted.
+* While the desktop window is minimized, a screenshot of a connection drawn out of sight is refused: Windows keeps an old picture then.
 * With no such window on screen, every `rdp` call is refused within 4 seconds of the switch. The refusal says the connections stay open, and the model asks you to show the conversation again.
 * The client is Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol.
 * localcode never sees the password. The model answers neither Windows dialog.

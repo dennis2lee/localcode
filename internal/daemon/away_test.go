@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"localcode/internal/rdp"
 )
 
 // GET /api/away: what the model does in conversations a window does not
@@ -133,7 +135,7 @@ func TestTheStripsPollSaysWhichRemoteDesktopCallsWait(t *testing.T) {
 	panel.Waiting("s2", true)
 	panel.Waiting("s2", true)
 	p := getAway(t, srv, "?visible=1&rdp=1")
-	if len(p.Rows) != 1 || p.Rows[0].Session != "s2" || p.Rows[0].Kind != "rdp" || p.Rows[0].Since == 0 {
+	if len(p.Rows) != 1 || p.Rows[0].Session != "s2" || p.Rows[0].Kind != "rdp" || p.Rows[0].Since == 0 || !p.Rows[0].Waits {
 		t.Fatalf("one call waiting: %+v", p)
 	}
 	since := p.Rows[0].Since
@@ -158,5 +160,81 @@ func TestTheStripsPollSaysWhichRemoteDesktopCallsWait(t *testing.T) {
 	d.Loop.Config.SetRDPRuntime(false)
 	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 0 {
 		t.Errorf("remote desktops off: %+v", p)
+	}
+}
+
+func TestTheStripsPollNamesARemoteDesktopUsedOutOfSight(t *testing.T) {
+	d, srv, f := rdpDaemon(t)
+	panel := d.RDPPanel()
+	f.mu.Lock()
+	f.conns = []rdp.Conn{
+		{ID: "r1", Session: "s2", Host: "pc", Port: 3389, State: rdp.StateConnected, Parked: true},
+		{ID: "r2", Session: "s2", Host: "<b>srv</b>", Port: 4000, State: rdp.StateConnected},
+		{ID: "r3", Session: "s1", Host: "mine", Port: 3389, State: rdp.StateConnected, Shown: true},
+	}
+	f.mu.Unlock()
+	panel.Using("s2", "")
+	panel.Using("s2", "r1")
+	panel.Using("s2", "")
+	d.rdpPanel.mu.Lock()
+	d.rdpPanel.held = map[string]bool{"r2": true}
+	d.rdpPanel.mu.Unlock()
+	p := getAway(t, srv, "?visible=1&rdp=1")
+	if len(p.Rows) != 1 {
+		t.Fatalf("rows %+v", p.Rows)
+	}
+	r := p.Rows[0]
+	if r.Session != "s2" || r.Kind != "rdp" || r.Waits || r.Conn != "r1" || len(r.Conns) != 2 {
+		t.Fatalf("the row %+v", r)
+	}
+	if r.Conns[0].Host != "pc:3389" || r.Conns[0].Held || !r.Conns[1].Held || r.Conns[1].Host != "<b>srv</b>:4000" {
+		t.Errorf("its connections %+v", r.Conns)
+	}
+	// A call that waits too: one row, waiting.
+	panel.Waiting("s2", true)
+	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 1 || !p.Rows[0].Waits || p.Rows[0].Conn != "r1" {
+		t.Errorf("using and waiting: %+v", p.Rows)
+	}
+	panel.Waiting("s2", false)
+	// Shown again: the row goes.
+	pollRDP(t, srv, "s2")
+	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 0 {
+		t.Errorf("after the conversation was shown: %+v", p.Rows)
+	}
+	// An old mark, with the turn over, goes; so does one whose
+	// connections are all gone.
+	panel.Using("s2", "r1")
+	d.rdpPanel.mu.Lock()
+	u := d.rdpPanel.using["s2"]
+	u.at = time.Now().Add(-(awayFresh + time.Second))
+	d.rdpPanel.using["s2"] = u
+	d.rdpPanel.mu.Unlock()
+	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 0 {
+		t.Errorf("an old mark: %+v", p.Rows)
+	}
+	panel.Using("s2", "r1")
+	f.mu.Lock()
+	f.conns = f.conns[2:]
+	f.mu.Unlock()
+	if p := getAway(t, srv, "?visible=1&rdp=1"); len(p.Rows) != 0 {
+		t.Errorf("no connections left: %+v", p.Rows)
+	}
+	// Archiving the conversation clears its mark.
+	panel.Using("s2", "r1")
+	d.closeRDP([]string{"s2"})
+	d.rdpPanel.mu.Lock()
+	_, kept := d.rdpPanel.using["s2"]
+	d.rdpPanel.mu.Unlock()
+	if kept {
+		t.Error("the mark outlived the conversation's connections")
+	}
+	// So does turning remote desktops off.
+	panel.Using("s2", "r1")
+	d.closeRDPAll()
+	d.rdpPanel.mu.Lock()
+	left := len(d.rdpPanel.using)
+	d.rdpPanel.mu.Unlock()
+	if left != 0 {
+		t.Error("a mark outlived turning remote desktops off")
 	}
 }

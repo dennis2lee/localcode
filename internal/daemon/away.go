@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"sort"
@@ -13,17 +14,19 @@ import (
 // Work the model does in conversations a window does not show, for the
 // strip above the transcript (js/away.js): a conversation whose turn
 // works in apps on this computer while no client shows it, with its apps
-// so the strip can hold them, and a conversation whose remote desktop
-// call waits for it to be shown again.
+// so the strip can hold them; a conversation whose turn works in a remote
+// desktop out of sight, with its connections; and a conversation whose
+// remote desktop call waits for it to be shown again.
 //
 // The poll is also how the daemon knows that a window on this computer is
 // on screen to show this. ?visible=1 from a client on this computer
 // stamps the apps manager's Watching; with &rdp=1, from a desktop window
 // that can show remote desktops, the remote desktop panel's too. A turn
 // that started with apps keeps them while Watching (agent.appsReach). A
-// remote desktop call waits for its conversation while the panel's is
-// (agent.RDPTool.reach). A page without the strip never polls, so it
-// never lets work go on out of its sight.
+// turn that started with remote desktops goes on in them out of sight, or
+// waits for its conversation, while the panel's is (agent.RDPTool.reach).
+// A page without the strip never polls, so it never lets work go on out
+// of its sight.
 
 // awayFresh is how long after its last call in apps a conversation whose
 // turn has ended stays in the strip.
@@ -37,11 +40,19 @@ type awayApp struct {
 	State string `json:"state"`
 }
 
+type awayConn struct {
+	ID    string `json:"id"`
+	Host  string `json:"host"`
+	Held  bool   `json:"held"`
+	State string `json:"state"`
+}
+
 type awayRow struct {
 	Session string `json:"session"`
 	Title   string `json:"title,omitempty"`
-	// Kind is "apps": the model works in apps there; or "rdp": a remote
-	// desktop call there waits for the conversation to be shown.
+	// Kind is "apps": the model works in apps there; or "rdp": it works
+	// in a remote desktop there, or a call waits for the conversation to
+	// be shown (Waits).
 	Kind string `json:"kind"`
 	// App is the app the model last worked in, of Apps.
 	App  string    `json:"app,omitempty"`
@@ -51,6 +62,11 @@ type awayRow struct {
 	Asking bool `json:"asking"`
 	// Since is when an rdp row started waiting, in Unix milliseconds.
 	Since int64 `json:"since,omitempty"`
+	Waits bool  `json:"waits,omitempty"`
+	// Conn is the connection the model last worked in out of sight, of
+	// Conns, the conversation's connections, for Hold.
+	Conn  string     `json:"conn,omitempty"`
+	Conns []awayConn `json:"conns,omitempty"`
 }
 
 func (d *Daemon) handleAway(w http.ResponseWriter, r *http.Request) {
@@ -98,8 +114,50 @@ func (d *Daemon) handleAway(w http.ResponseWriter, r *http.Request) {
 		if visible && q.Get("rdp") == "1" {
 			panel.setWatching()
 		}
-		for id, at := range panel.waits() {
-			rows = append(rows, awayRow{Session: id, Title: title(id), Kind: "rdp", Busy: busy[id], Asking: asking[id], Since: at.UnixMilli()})
+		waits := panel.waits()
+		uses := map[string]rdpUse{}
+		for id, u := range panel.uses() {
+			if busy[id] || time.Since(u.at) <= awayFresh {
+				uses[id] = u
+			}
+		}
+		conns := map[string][]awayConn{}
+		if len(uses) > 0 {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			st, err := d.RDP.State(ctx)
+			cancel()
+			if err == nil {
+				held := map[string]bool{}
+				d.rdpPanel.mu.Lock()
+				for id, on := range d.rdpPanel.held {
+					held[id] = on
+				}
+				d.rdpPanel.mu.Unlock()
+				for _, c := range st.Conns {
+					if _, ok := uses[c.Session]; ok {
+						conns[c.Session] = append(conns[c.Session], awayConn{ID: c.ID, Host: appctl.Printable(c.Address(), 80), Held: held[c.ID], State: c.State})
+					}
+				}
+			}
+		}
+		ids := map[string]bool{}
+		for id := range waits {
+			ids[id] = true
+		}
+		for id := range uses {
+			if len(conns[id]) > 0 {
+				ids[id] = true
+			}
+		}
+		for id := range ids {
+			row := awayRow{Session: id, Title: title(id), Kind: "rdp", Busy: busy[id], Asking: asking[id]}
+			if at, ok := waits[id]; ok {
+				row.Waits, row.Since = true, at.UnixMilli()
+			}
+			if u, ok := uses[id]; ok && len(conns[id]) > 0 {
+				row.Conn, row.Conns = u.conn, conns[id]
+			}
+			rows = append(rows, row)
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool {

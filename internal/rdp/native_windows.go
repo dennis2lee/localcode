@@ -70,6 +70,8 @@ type native struct {
 	resize       *time.Timer
 	// refused counts the session refusing a new size in a row.
 	refused int
+	// park is the window the control is drawn in while parked (Park).
+	park uintptr
 }
 
 // NewNative is the host for the window parent. It must be called on the
@@ -780,8 +782,8 @@ func (h *Native) destroy(n *native) {
 	if n.resize != nil {
 		n.resize.Stop()
 	}
-	host, unk, disp, cp, cookie := n.host, n.unk, n.disp, n.cp, n.cookie
-	n.host, n.unk, n.disp, n.cp, n.ih = 0, 0, 0, 0, 0
+	host, unk, disp, cp, cookie, park := n.host, n.unk, n.disp, n.cp, n.cookie, n.park
+	n.host, n.unk, n.disp, n.cp, n.ih, n.park = 0, 0, 0, 0, 0, 0
 	h.mu.Unlock()
 	if cp != 0 {
 		comCall(cp, 6, uintptr(cookie))
@@ -789,6 +791,9 @@ func (h *Native) destroy(n *native) {
 	}
 	release(disp)
 	procDestroyWindow.Call(host)
+	if park != 0 {
+		procDestroyWindow.Call(park)
+	}
 	release(unk)
 	if n.sink != nil {
 		sinksMu.Lock()
@@ -834,7 +839,7 @@ func (h *Native) ready(n *native) error {
 		return fmt.Errorf("%w: it is still signing in", ErrNotReady)
 	case n.c.Prompt:
 		return ErrPrompt
-	case !n.c.Shown:
+	case !n.c.Shown && !n.c.Parked:
 		return ErrHidden
 	}
 	return nil
@@ -853,7 +858,8 @@ func (h *Native) lookup(id string) (*native, error) {
 // Screenshot captures what the panel shows of a connection: PrintWindow
 // with PW_RENDERFULLCONTENT, which reads the control's picture even while
 // another program's window is over it. It reads nothing for a control
-// that is hidden or in a minimized window (measured), so those refuse.
+// that is hidden or in a minimized window, and an old picture for one
+// parked while the window is minimized (measured), so those refuse.
 func (h *Native) Screenshot(ctx context.Context, id string) (Shot, error) {
 	n, err := h.lookup(id)
 	if err != nil {
@@ -1020,6 +1026,93 @@ func (h *Native) Input(ctx context.Context, id string, events []Event) error {
 	return nil
 }
 
+// Park draws a connection the panel does not show in a window of its
+// own, off every screen, at the size the panel last showed it, so the
+// model can go on in it while the panel shows another conversation.
+// Windows draws nothing for a hidden control, and goes on drawing one
+// moved into an unowned window: a screenshot reads the current picture
+// and posted input reaches the session (measured with Windows' own
+// client against Windows Server 2025, on a CI runner). The window is
+// unowned because Windows hides an owned window with its minimized
+// owner, which leaves a black picture; it is a tool window that takes
+// no focus, so it has no taskbar button and is never activated. The
+// panel showing the connection again takes it back (View).
+func (h *Native) Park(ctx context.Context, id string) (Conn, error) {
+	n, err := h.lookup(id)
+	if err != nil {
+		return Conn{}, err
+	}
+	var out Conn
+	var ferr error
+	if err := h.do(ctx, func() {
+		h.mu.Lock()
+		if h.conns[id] != n {
+			h.mu.Unlock()
+			ferr = fmt.Errorf("%w %q: it was closed", ErrNoConn, id)
+			return
+		}
+		if err := h.ready(n); err != nil && !errors.Is(err, ErrHidden) {
+			h.mu.Unlock()
+			ferr = err
+			return
+		}
+		if n.c.Shown || n.c.Parked {
+			out = n.c
+			h.mu.Unlock()
+			return
+		}
+		w, ht := n.c.Width, n.c.Height
+		if w < 50 || ht < 50 {
+			w, ht = h.view.w, h.view.h
+		}
+		host := n.host
+		h.mu.Unlock()
+		park, err := makePark(w, ht)
+		if err != nil {
+			ferr = err
+			return
+		}
+		procSetParent.Call(host, park)
+		const swpNoZOrder, swpNoActivate, swpShowWindow = 0x0004, 0x0010, 0x0040
+		procSetWindowPos.Call(host, 0, 0, 0, uintptr(w), uintptr(ht), swpNoZOrder|swpNoActivate|swpShowWindow)
+		h.mu.Lock()
+		n.park = park
+		n.c.Parked = true
+		n.c.Width, n.c.Height = w, ht
+		out = n.c
+		h.mu.Unlock()
+	}); err != nil {
+		return Conn{}, err
+	}
+	return out, ferr
+}
+
+var (
+	parkClassOnce sync.Once
+	parkClass     = windows.StringToUTF16Ptr("LocalcodeRDPPark")
+)
+
+// makePark is a window to park a connection in: unowned, a tool window
+// that is never activated, shown far off every screen.
+func makePark(w, h int) (uintptr, error) {
+	inst, _, _ := procGetModuleHandle.Call(0)
+	parkClassOnce.Do(func() {
+		wc := wndClassEx{proc: procDefWindowProc.Addr(), instance: inst, className: parkClass}
+		wc.size = uint32(unsafe.Sizeof(wc))
+		procRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc)))
+	})
+	const wsPopup, wsClipChildren = 0x80000000, 0x02000000
+	const wsExToolWindow, wsExNoActivate = 0x00000080, 0x08000000
+	off := int32(-20000)
+	park, _, werr := procCreateWindowEx.Call(wsExToolWindow|wsExNoActivate, uintptr(unsafe.Pointer(parkClass)), 0, wsPopup|wsClipChildren, uintptr(off), uintptr(off), uintptr(w), uintptr(h), 0, 0, inst, 0)
+	if park == 0 {
+		return 0, fmt.Errorf("the window to draw the connection in out of sight could not be made: %v", werr)
+	}
+	const swShowNoActivate = 4
+	procShowWindow.Call(park, swShowNoActivate)
+	return park, nil
+}
+
 // ViewSpec is where the page wants a connection drawn: a rectangle in the
 // window's client area, in pixels. An empty ID hides every connection.
 type ViewSpec struct {
@@ -1065,8 +1158,20 @@ func (h *Native) View(spec ViewSpec) string {
 		return ""
 	}
 	const swpNoActivate, swpShowWindow = 0x0010, 0x0040
+	h.mu.Lock()
+	park := target.park
+	target.park = 0
+	target.c.Parked = false
+	h.mu.Unlock()
+	// A parked connection comes back into the window first.
+	if park != 0 {
+		procSetParent.Call(target.host, h.parent)
+	}
 	// HWND_TOP among the window's children: above the webview's.
 	procSetWindowPos.Call(target.host, 0, uintptr(spec.X), uintptr(spec.Y), uintptr(spec.W), uintptr(spec.H), swpNoActivate|swpShowWindow)
+	if park != 0 {
+		procDestroyWindow.Call(park)
+	}
 	h.mu.Lock()
 	h.shown = target.c.ID
 	changed := target.c.Width != spec.W || target.c.Height != spec.H

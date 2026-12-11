@@ -63,6 +63,9 @@ func (f *fakeWindowRDP) Screenshot(context.Context, string) (rdp.Shot, error) {
 }
 
 func (f *fakeWindowRDP) Input(context.Context, string, []rdp.Event) error { return nil }
+func (f *fakeWindowRDP) Park(context.Context, string) (rdp.Conn, error) {
+	return rdp.Conn{}, rdp.ErrUnsupported
+}
 
 func (f *fakeWindowRDP) closedList() string {
 	f.mu.Lock()

@@ -124,6 +124,20 @@ func NewHandler(h Host, token string) http.Handler {
 		}
 		writeJSON(w, struct{}{})
 	})
+	mux.HandleFunc("POST /v1/park", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID string `json:"id"`
+		}
+		if !readJSON(w, r, &req) {
+			return
+		}
+		c, err := h.Park(r.Context(), req.ID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, c)
+	})
 	want := []byte("Bearer " + token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {

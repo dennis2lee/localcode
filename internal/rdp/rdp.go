@@ -72,6 +72,10 @@ type Conn struct {
 	Height int `json:"height"`
 	// Shown is whether the panel draws this connection on screen now.
 	Shown bool `json:"shown"`
+	// Parked is whether the connection is drawn out of sight, in a
+	// window of its own off every screen (Host.Park), while the panel
+	// shows another conversation.
+	Parked bool `json:"parked,omitempty"`
 	// Prompt is whether a Windows dialog for this connection is open: the
 	// password, or a certificate it could not verify.
 	Prompt bool `json:"prompt,omitempty"`
@@ -163,12 +167,19 @@ type Host interface {
 	// CloseAll closes every connection.
 	CloseAll(ctx context.Context) error
 	// Screenshot captures a connection's view. It fails with ErrHidden
-	// while the view is not on screen: Windows draws nothing for a
-	// control it is not showing.
+	// while the view is neither on screen nor parked: Windows draws
+	// nothing for a control it is not showing.
 	Screenshot(ctx context.Context, id string) (Shot, error)
 	// Input sends events to a connection, in order, all or none: each is
 	// checked against the view first.
 	Input(ctx context.Context, id string, events []Event) error
+	// Park draws a connection the panel does not show in a window of its
+	// own, off every screen, at its view's size, so a screenshot and
+	// input work while the panel shows another conversation. A
+	// connection on screen or parked already is answered as it is. The
+	// panel showing it again takes it back. A window of a localcode
+	// before this fails with ErrUnsupported.
+	Park(ctx context.Context, id string) (Conn, error)
 }
 
 // Errors a host answers with. Each crosses the HTTP API by its code.
@@ -179,6 +190,9 @@ var (
 	ErrPrompt   = errors.New("a Windows prompt for this connection is open")
 	ErrLimit    = errors.New("too many connections")
 	ErrBadInput = errors.New("invalid input")
+	// ErrUnsupported is a request the window's host API does not have:
+	// the window is an older localcode's, still open after an update.
+	ErrUnsupported = errors.New("the desktop window's remote desktop is an older localcode's and cannot do this; it can once the app is restarted")
 )
 
 var errorCodes = map[string]error{

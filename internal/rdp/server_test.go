@@ -76,6 +76,21 @@ func (f *fakeHost) Input(_ context.Context, id string, events []Event) error {
 	return f.fail
 }
 
+func (f *fakeHost) Park(_ context.Context, id string) (Conn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return Conn{}, f.fail
+	}
+	for i := range f.conns {
+		if f.conns[i].ID == id {
+			f.conns[i].Parked = true
+			return f.conns[i], nil
+		}
+	}
+	return Conn{}, ErrNoConn
+}
+
 func serve(t *testing.T, h Host) (*Client, *httptest.Server) {
 	t.Helper()
 	token, err := NewToken()
@@ -123,6 +138,40 @@ func TestTheClientReachesTheHostThroughTheAPI(t *testing.T) {
 	}
 	if strings.Join(f.closed, " ") != "id:r1 session:s1 all" {
 		t.Errorf("closed %v", f.closed)
+	}
+	parked, err := c.Park(ctx, "r1")
+	if err != nil || parked.ID != "r1" || !parked.Parked {
+		t.Fatalf("park: %+v %v", parked, err)
+	}
+	if _, err := c.Park(ctx, "r9"); !errors.Is(err, ErrNoConn) {
+		t.Errorf("parking a connection the window does not hold: %v", err)
+	}
+}
+
+// A window of a localcode before Park answers it as a request it does
+// not serve, which reads apart from every refusal of a host that has it.
+func TestParkOnAnOlderWindowIsUnsupported(t *testing.T) {
+	token, _ := NewToken()
+	full := NewHandler(&fakeHost{}, token)
+	older := http.NewServeMux()
+	older.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/park" {
+			http.NotFound(w, r)
+			return
+		}
+		full.ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(older)
+	t.Cleanup(srv.Close)
+	c := NewClient(strings.TrimPrefix(srv.URL, "http://"), token)
+	if _, err := c.Park(context.Background(), "r1"); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("an older window: %v", err)
+	}
+	for _, refusal := range []error{ErrNoConn, ErrHidden, ErrNotReady, ErrPrompt} {
+		c, _ := serve(t, &fakeHost{fail: refusal})
+		if _, err := c.Park(context.Background(), "r1"); !errors.Is(err, refusal) || errors.Is(err, ErrUnsupported) {
+			t.Errorf("%v came back as %v", refusal, err)
+		}
 	}
 }
 

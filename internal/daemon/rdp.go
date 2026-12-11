@@ -41,9 +41,18 @@ type rdpPanelState struct {
 	held  map[string]bool
 	// watching is when a desktop window that can show remote desktops,
 	// on screen, last polled /api/away; waiting is each conversation
-	// whose call waits to be shown again, and since when.
+	// whose call waits to be shown again, and since when; using is each
+	// conversation whose turn works in a connection out of sight.
 	watching time.Time
 	waiting  map[string]time.Time
+	using    map[string]rdpUse
+}
+
+// rdpUse is a conversation working in a connection out of sight: the
+// connection, and when it last did.
+type rdpUse struct {
+	conn string
+	at   time.Time
 }
 
 type rdpWant struct {
@@ -99,6 +108,33 @@ func (p rdpPanel) Waiting(sessionID string, on bool) {
 	if _, ok := s.waiting[sessionID]; !ok {
 		s.waiting[sessionID] = time.Now()
 	}
+}
+
+func (p rdpPanel) Using(sessionID, connID string) {
+	s := &p.d.rdpPanel
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.using == nil {
+		s.using = map[string]rdpUse{}
+	}
+	u := s.using[sessionID]
+	if connID != "" {
+		u.conn = connID
+	}
+	u.at = time.Now()
+	s.using[sessionID] = u
+}
+
+// uses is each conversation working in a connection out of sight.
+func (p rdpPanel) uses() map[string]rdpUse {
+	s := &p.d.rdpPanel
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]rdpUse, len(s.using))
+	for id, u := range s.using {
+		out[id] = u
+	}
+	return out
 }
 
 // setWatching records a desktop window that can show remote desktops, on
@@ -196,6 +232,8 @@ func (d *Daemon) handleRDPState(w http.ResponseWriter, r *http.Request) {
 	} else {
 		delete(s.views, id)
 	}
+	// Shown again: its work out of sight is in front of the person.
+	delete(s.using, id)
 	want, hasWant := s.want[id]
 	var held []string
 	var mine []rdp.Conn
@@ -436,6 +474,7 @@ func (d *Daemon) closeRDPAll() {
 	d.rdpPanel.mu.Lock()
 	d.rdpPanel.held = nil
 	d.rdpPanel.want = nil
+	d.rdpPanel.using = nil
 	d.rdpPanel.mu.Unlock()
 }
 
@@ -456,6 +495,7 @@ func (d *Daemon) closeRDP(ids []string) {
 	for _, id := range ids {
 		delete(d.rdpPanel.want, id)
 		delete(d.rdpPanel.views, id)
+		delete(d.rdpPanel.using, id)
 	}
 	d.rdpPanel.mu.Unlock()
 }

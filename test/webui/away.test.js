@@ -109,6 +109,19 @@ test('the strip draws the conversations this window does not show, and never the
   assert.match(rdp[0].querySelector('.what').textContent, /waits for you to show it/);
   assert.equal(rdp[0].querySelector('.away-hold'), null, 'a waiting remote desktop call has a Hold');
 
+  // A remote desktop used out of sight: the connection, and Hold.
+  rows = [{ session: 'sess-2', title: 'the report', kind: 'rdp', busy: true, conn: 'r2', conns: [
+    { id: 'r1', host: 'pc:3389', held: false, state: 'connected' },
+    { id: 'r2', host: '<b>srv</b>:4000', held: false, state: 'connected' },
+  ] }];
+  await app.wait(2100);
+  await app.settle();
+  const using = stripRows(app);
+  assert.equal(using.length, 1);
+  assert.match(using[0].querySelector('.what').textContent, /the report is using the remote desktop <b>srv<\/b>:4000$/);
+  assert.ok(!strip(app).innerHTML.includes('<b>srv'), strip(app).innerHTML);
+  assert.equal(using[0].querySelector('.away-hold').textContent, 'Hold');
+
   // Nothing away: no strip.
   rows = [];
   await app.wait(2100);
@@ -154,4 +167,33 @@ test('a held conversation says so, and a refused hold says why', async () => {
   stripRows(app)[0].querySelector('.away-hold').click();
   await app.settle();
   assert.match(strip(app).querySelector('.away-error').textContent, /Not held/);
+});
+
+test('Hold on a remote desktop row holds every connection of that conversation', async () => {
+  const rdpRow = (held) => ({ session: 'sess-2', title: 'the report', kind: 'rdp', busy: true, conn: 'r1', conns: [
+    { id: 'r1', host: 'pc:3389', held, state: 'connected' },
+    { id: 'r2', host: 'srv:3389', held: false, state: 'ended' },
+    { id: 'r3', host: 'db:3389', held, state: 'connected' },
+  ] });
+  let app = await open({
+    settings: { rdp: true, rdp_available: true },
+    globals: { lcGUI: true, lcRDPView: () => '' },
+    rows: () => [rdpRow(false)],
+    routes: { 'POST /api/sessions/*/rdp/*/hold': (body, req) => ({ conn: req.path.split('/')[5], held: body.held }) },
+  });
+  stripRows(app)[0].querySelector('.away-hold').click();
+  await app.settle();
+  const holds = app.calls.filter((c) => c.method === 'POST' && /\/hold$/.test(c.path));
+  assert.deepEqual(holds.map((c) => c.path).sort(), ['/api/sessions/sess-2/rdp/r1/hold', '/api/sessions/sess-2/rdp/r3/hold']);
+  assert.ok(holds.every((c) => c.body && c.body.held === true));
+
+  app = await open({
+    settings: { rdp: true, rdp_available: true },
+    globals: { lcGUI: true, lcRDPView: () => '' },
+    rows: () => [rdpRow(true)],
+  });
+  const btn = stripRows(app)[0].querySelector('.away-hold');
+  assert.equal(btn.textContent, 'Held');
+  assert.equal(btn.disabled, true);
+  assert.match(stripRows(app)[0].querySelector('.what').textContent, /held out of its remote desktops/);
 });

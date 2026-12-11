@@ -29,4 +29,14 @@ $f.Add_MouseDown({ L ("MOUSEDOWN " + $_.Button + " " + $_.X + "," + $_.Y) })
 $f.Add_MouseUp({ L ("MOUSEUP " + $_.Button + " " + $_.X + "," + $_.Y) })
 $f.Add_MouseDoubleClick({ L ("DBLCLICK " + $_.Button + " " + $_.X + "," + $_.Y) })
 $f.Add_MouseWheel({ L ("WHEEL " + $_.Delta + " " + $_.X + "," + $_.Y) })
+# F9 turns the window green, and back to blue: one key shows that input
+# arrived and that the picture read afterwards is a new one.
+$script:green = $false
+$f.Add_KeyDown({
+  if ($_.KeyCode -eq 'F9') {
+    $script:green = -not $script:green
+    if ($script:green) { $f.BackColor = [Drawing.Color]::FromArgb(51, 204, 102); L "COLOR green" }
+    else { $f.BackColor = [Drawing.Color]::FromArgb(51, 102, 204); L "COLOR blue" }
+  }
+})
 [Windows.Forms.Application]::Run($f)
