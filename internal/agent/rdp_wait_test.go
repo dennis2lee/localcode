@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -283,6 +284,28 @@ func TestOnAnOlderWindowACallWaitsBeforeAnythingElse(t *testing.T) {
 	mu.Unlock()
 	if asked != 0 || len(using) != 0 || len(parks) != 0 || inputs != 0 {
 		t.Errorf("asked out of sight %d times, marked using %v, parked %v, sent %d inputs", asked, using, parks, inputs)
+	}
+}
+
+// A window that cannot say whether it parks fails the call at once, as
+// it did before the question was asked: the call does not wait for a
+// conversation it could go on without.
+func TestOutOfSightAFailedStateIsReportedNotWaitedOut(t *testing.T) {
+	rdpFastWait(t)
+	loop, f := rdpLoop(t, func(tools.Ask) bool { return true })
+	f.add(rdp.Conn{ID: "r1", Session: "s1", Host: "pc", Port: 3389, State: rdp.StateConnected, Shown: true, Width: 800, Height: 600})
+	turn := rdpTurnCtx(t, loop)
+	f.switchAway()
+	f.setWatching(true)
+	f.mu.Lock()
+	f.stateErr = errors.New("the window did not answer")
+	f.mu.Unlock()
+	res := execRDP(t, loop, turn, map[string]any{"action": "screenshot"})
+	if !res.IsError || !strings.Contains(res.Content, "the window did not answer") {
+		t.Errorf("a failed state: %+v", res)
+	}
+	if w := f.everWaited(); len(w) != 0 {
+		t.Errorf("waited %v", w)
 	}
 }
 

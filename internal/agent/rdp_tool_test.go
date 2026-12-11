@@ -51,6 +51,8 @@ type fakeRDP struct {
 	using  []string
 	// iconic is the desktop window minimized: nothing is drawn.
 	iconic bool
+	// stateErr is what the window's state answers, when it fails.
+	stateErr error
 }
 
 func newFakeRDP() *fakeRDP {
@@ -139,6 +141,9 @@ func (f *fakeRDP) Held(id string) bool {
 func (f *fakeRDP) State(context.Context) (rdp.State, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.stateErr != nil {
+		return rdp.State{}, f.stateErr
+	}
 	st := rdp.State{Version: rdp.ProtocolVersion, Parks: !f.noPark}
 	for _, c := range f.conns {
 		st.Conns = append(st.Conns, *c)

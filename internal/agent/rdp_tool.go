@@ -158,9 +158,16 @@ func (t RDPTool) reach(ctx context.Context, sessionID, prefix string, goOn bool)
 		r := rdpRefused("%s: %s", prefix, why)
 		return false, &r
 	}
-	if goOn && l.rdpParks(ctx) {
-		l.RDP.Using(sessionID, "")
-		return true, nil
+	if goOn {
+		parks, err := l.rdpParks(ctx)
+		if err != nil {
+			r := rdpError("the remote desktop panel: %v", err)
+			return false, &r
+		}
+		if parks {
+			l.RDP.Using(sessionID, "")
+			return true, nil
+		}
 	}
 	l.RDP.Waiting(sessionID, true)
 	defer l.RDP.Waiting(sessionID, false)
@@ -188,13 +195,13 @@ func (t RDPTool) reach(ctx context.Context, sessionID, prefix string, goOn bool)
 
 // rdpParks is whether the window can draw a connection out of sight. The
 // window of an older localcode cannot, and calls there wait as they did.
-func (l *Loop) rdpParks(ctx context.Context) bool {
+func (l *Loop) rdpParks(ctx context.Context) (bool, error) {
 	host := l.RDP.Host()
 	if host == nil {
-		return false
+		return false, nil
 	}
 	st, err := host.State(ctx)
-	return err == nil && st.Parks
+	return st.Parks, err
 }
 
 // rdpBase is rdpOffer but for the conversation being shown.
