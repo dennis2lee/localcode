@@ -21,12 +21,18 @@ Project rules for agents working in this repo.
   all-at-once while four agents built). Wait for the reviewer, or read
   its report first.
 * **Bound every unattended run, innermost first: `go test -timeout` <
-  step `timeout-minutes` < job `timeout-minutes`.** Each says something
-  the outer one cannot. A `go test` timeout panics and names the test in
-  a goroutine dump. A step timeout names the step, which is the only
+  the gate's deadline < step `timeout-minutes` < job `timeout-minutes`.**
+  Each says something the outer one cannot. A `go test` timeout panics
+  and names the test in a goroutine dump. The gate's deadline
+  (`CHECK_DEADLINE`, which `gate.yml` sets two minutes inside the step)
+  stops `check.sh` with a report: the checks still running, the test
+  binaries under them and how long each had run, and the end of each
+  check's output. A step timeout names the step, which is the only
   thing that catches a stall in the part of `go test` that is not the
   test: downloading modules, compiling, linking, waiting on the build
-  cache lock. A job timeout names nothing and cancels the run. Two tests
+  cache lock. It prints nothing else: on the macOS runner a script killed
+  at its step bound had no chance to say anything (measured 2026-12-11).
+  A job timeout names nothing and cancels the run. Two tests
   in `cmd/localcode` hold the innermost and the outermost bound. Every
   `go test` in the workflows and `check.sh` must carry a `-timeout`.
   Every workflow job must carry a `timeout-minutes`. No test checks the
@@ -62,6 +68,19 @@ Project rules for agents working in this repo.
     script misses still runs. `split_race` and `split_plain` in
     `check.sh` list them. On this machine the whole gate went from 215s
     to 144s and 154s. `CHECK_SHARDS=off` runs each lane whole.
+    On fewer than 4 cores the checks run one at a time instead
+    (`CHECK_SERIAL=on` or `off` overrides). Each check prints a line as
+    it ends. With `CHECK_HEARTBEAT` (60 seconds when `CI` is set) the gate
+    also reports, that often, the checks still running and the machine's
+    load, memory and swap.
+  * **The gate workflow's macOS job runs `race plain vet gui` only.**
+    Ubuntu runs every check, and the rest give the same answer on either
+    machine. `macos-latest` is sometimes an Apple M2 Pro with 5 cores and
+    14 GB and sometimes an Apple M1 with 3 cores and 7 GB. Measured on
+    2026-12-11 with every check: 7 to 8 minutes on the first, 22 to 29 on
+    the second at a load average of 60 to 100, with no memory pressure,
+    and one run there failed two tests on load alone. The step bound of
+    25 minutes stopped about half the runs.
   * `go vet ./...`, `go build -tags gui ./...`, and
     `go test -tags gui -race ./internal/gui/ -count=1 -timeout 10m`
     (41 tests, CGo). 34 of the 41 are behind the `gui` tag, and only this

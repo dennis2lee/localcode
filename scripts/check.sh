@@ -53,6 +53,20 @@
 # What the summary prints is each check's own duration, which is how the
 # next person knows where the time actually goes rather than guessing.
 #
+# While it runs, each check says when it ends, as it ends. With a
+# heartbeat it also says, that often, which checks are still running and
+# how loaded the machine is (load, memory, swap). And with a deadline it
+# stops itself at that age and names what was still running: the test
+# binaries and how long each had run, and the end of each check's output.
+# Both exist for the CI macOS runner, where one commit has taken 8 minutes
+# on one run and been killed at its 25-minute bound on the next, every
+# check slower by much the same factor, and the killed run's log said
+# nothing at all. The gate workflow sets the deadline below its step
+# bound, so a slow run ends with that report and not with the runner's
+# kill.
+#   CHECK_HEARTBEAT  seconds between reports; 60 when CI is set, else off
+#   CHECK_DEADLINE   seconds the gate may run; unset is no deadline
+#
 # Usage:
 #   scripts/check.sh            run everything
 #   scripts/check.sh vet test   run only these
@@ -129,6 +143,18 @@ case "${CHECK_SHARDS:-auto}" in
 on) ;;
 off) split_race="" split_plain="" ;;
 *) [ "$cores" -ge 8 ] || { split_race="" split_plain=""; } ;;
+esac
+
+# On fewer than four cores the checks run one after another instead, in
+# one lane. The CI macOS runner is sometimes an Apple M1 with three: there
+# the lanes side by side held the load average between 60 and 100, the
+# gate took 22 to 29 minutes against 7 to 8 on its five-core sibling, and
+# one run failed two tests on load alone (a package past its 20-minute
+# -timeout, a 150 ms deadline). CHECK_SERIAL=on or off overrides that.
+case "${CHECK_SERIAL:-auto}" in
+on) serial=1 ;;
+off) serial="" ;;
+*) if [ "$cores" -lt 4 ]; then serial=1; else serial=""; fi ;;
 esac
 
 # test_names lists the top-level tests, examples and fuzz targets a
@@ -240,18 +266,139 @@ selected() {
 logdir="$(mktemp -d "${TMPDIR:-/tmp}/localcode-check.XXXXXX")"
 trap 'rm -rf "$logdir"' EXIT
 
+# progress is a line about the run so far, stamped with its age.
+progress() { printf '  [%5ss] %s\n' "$(($(date +%s) - started))" "$*"; }
+
 run_one() {
-	local name="$1" cmd="$2" t0
+	local name="$1" cmd="$2" t0 status
 	if [ "$name" = "gui" ] && [ -n "$skip_gui" ]; then
 		printf 'skip\t0\t%s\n' "$skip_gui" > "$logdir/$name.status"
+		progress "$name: skip"
 		return
 	fi
 	t0=$(date +%s)
-	if eval "$cmd" > "$logdir/$name.log" 2>&1; then
-		printf 'pass\t%s\t\n' "$(($(date +%s) - t0))" > "$logdir/$name.status"
-	else
-		printf 'fail\t%s\t\n' "$(($(date +%s) - t0))" > "$logdir/$name.status"
+	printf '%s\n' "$t0" > "$logdir/$name.start"
+	if eval "$cmd" > "$logdir/$name.log" 2>&1; then status=pass; else status=fail; fi
+	printf '%s\t%s\t\n' "$status" "$(($(date +%s) - t0))" > "$logdir/$name.status"
+	progress "$name: $status in $(($(date +%s) - t0))s"
+}
+
+# running names the checks started and not ended, each with its age.
+running() {
+	local now n out=""
+	now=$(date +%s)
+	for n in "${names[@]}"; do
+		if [ -f "$logdir/$n.start" ] && [ ! -f "$logdir/$n.status" ]; then
+			out="$out, $n $((now - $(cat "$logdir/$n.start")))s"
+		fi
+	done
+	printf '%s' "${out#, }"
+}
+
+# machine_size and machine_load say what this machine is and how busy,
+# as far as it says: a slow run is told from a slow change by these.
+machine_size() {
+	case "$(uname -s)" in
+	Darwin)
+		printf '%s cores, %s GB, %s' "$(sysctl -n hw.ncpu 2>/dev/null)" \
+			"$(($(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824))" \
+			"$(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
+		;;
+	Linux)
+		printf '%s cores, %s GB' "$(nproc 2>/dev/null)" \
+			"$(awk '/^MemTotal:/ {printf "%d", $2 / 1048576}' /proc/meminfo 2>/dev/null)"
+		;;
+	esac
+}
+machine_load() {
+	case "$(uname -s)" in
+	Darwin)
+		printf 'load %s, memory free %s, swap used %s, swapouts %s' \
+			"$(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{print $1, $2, $3}')" \
+			"$(memory_pressure 2>/dev/null | awk '/free percentage/ {print $NF}')" \
+			"$(sysctl -n vm.swapusage 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "used") print $(i + 2)}')" \
+			"$(vm_stat 2>/dev/null | awk '/^Swapouts:/ {gsub(/\./, "", $2); print $2}')"
+		;;
+	Linux)
+		printf 'load %s, memory available %s, swap used %s' \
+			"$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)" \
+			"$(awk '/^MemAvailable:/ {printf "%dM", $2 / 1024}' /proc/meminfo 2>/dev/null)" \
+			"$(awk '/^SwapTotal:/ {t = $2} /^SwapFree:/ {f = $2} END {printf "%dM", (t - f) / 1024}' /proc/meminfo 2>/dev/null)"
+		;;
+	esac
+}
+
+# proc_tree is a process and everything under it, children first.
+proc_tree() {
+	local p
+	for p in $(pgrep -P "$1" 2>/dev/null); do proc_tree "$p"; done
+	printf '%s\n' "$1"
+}
+
+# watch_gate reports on the run every heartbeat, and at the deadline has the
+# gate stop (USR1, which stop answers).
+watch_gate() {
+	local age beat=0
+	while sleep 5; do
+		age=$(($(date +%s) - started))
+		if [ "$deadline" -gt 0 ] && [ "$age" -ge "$deadline" ]; then
+			kill -USR1 $$ 2>/dev/null
+			return
+		fi
+		if [ "$heartbeat" -gt 0 ] && [ $((age - beat)) -ge "$heartbeat" ]; then
+			beat=$age
+			progress "running: $(running); $(machine_load)"
+		fi
+	done
+}
+
+# stop ends a gate that is past its deadline or was told to stop, and
+# says what it was doing: the checks still running, the test binaries
+# under them and how long each had run, and the end of each one's output.
+stop() {
+	local p q n seen="" fresh
+	trap - INT TERM USR1
+	[ -z "$watcher" ] || kill "$watcher" 2>/dev/null
+	# Everything under the lanes is held still first, again and again
+	# until no new process turns up: go test starts a test binary
+	# whenever a package finishes building, and one started after the
+	# list was taken outlived the gate.
+	while :; do
+		fresh=""
+		for p in ${pids[@]+"${pids[@]}"}; do
+			for q in $(proc_tree "$p"); do
+				case " $seen " in *" $q "*) ;; *) fresh="$fresh $q" ;; esac
+			done
+		done
+		[ -n "$fresh" ] || break
+		# shellcheck disable=SC2086
+		kill -STOP $fresh 2>/dev/null
+		seen="$seen$fresh"
+	done
+	printf '\n'
+	progress "stopped, $1: still running $(running); $(machine_load)"
+	for p in $seen; do
+		ps -o etime=,command= -p "$p" 2>/dev/null |
+			awk '$2 ~ /\.test$/ {n = split($2, part, "/"); print "    " part[n] " had run " $1}'
+	done
+	for n in "${names[@]}"; do
+		if [ -f "$logdir/$n.start" ] && [ ! -f "$logdir/$n.status" ]; then
+			printf '\n===== %s, still running: the end of its output =====\n' "$n"
+			tail -n 40 "$logdir/$n.log"
+		fi
+	done
+	# Off the job table first, or bash reports each lane it was told to
+	# end, with the lane's whole source.
+	disown -a 2>/dev/null
+	if [ -n "$seen" ]; then
+		# shellcheck disable=SC2086
+		kill -TERM $seen 2>/dev/null
+		# shellcheck disable=SC2086
+		kill -CONT $seen 2>/dev/null
 	fi
+	rm -f .check-passed
+	printf '\n  the gate did not finish: %s\n' "$1"
+	exit 1
 }
 
 names=()
@@ -276,12 +423,35 @@ fi
 width=0
 for name in "${names[@]}"; do [ ${#name} -gt $width ] && width=${#name}; done
 
+heartbeat=${CHECK_HEARTBEAT:-}
+if [ -z "$heartbeat" ]; then
+	if [ -n "${CI:-}" ]; then heartbeat=60; else heartbeat=0; fi
+fi
+deadline=${CHECK_DEADLINE:-0}
+case "$heartbeat$deadline" in *[!0-9]*)
+	printf 'check: CHECK_HEARTBEAT and CHECK_DEADLINE are whole seconds, not %s and %s\n' "$heartbeat" "$deadline" >&2
+	exit 2
+	;;
+esac
+
 started=$(date +%s)
 pids=()
-for lane in $lanes; do
+watcher=""
+trap 'stop "interrupted"' INT
+trap 'stop "terminated"' TERM
+trap 'stop "past its deadline of ${deadline}s"' USR1
+if [ "$heartbeat" -gt 0 ]; then
+	progress "on $(machine_size); $(machine_load)"
+fi
+run_lanes=$lanes
+if [ -n "$serial" ]; then
+	run_lanes=all
+	progress "one check at a time ($cores cores)"
+fi
+for lane in $run_lanes; do
 	(
 		for entry in "${checks[@]}"; do
-			[ "$(lane_of "$entry")" = "$lane" ] || continue
+			[ "$lane" = all ] || [ "$(lane_of "$entry")" = "$lane" ] || continue
 			name="$(name_of "$entry")"
 			selected "$name" || continue
 			run_one "$name" "$(cmd_of "$entry")"
@@ -289,7 +459,13 @@ for lane in $lanes; do
 	) &
 	pids+=("$!")
 done
+if [ "$heartbeat" -gt 0 ] || [ "$deadline" -gt 0 ]; then
+	watch_gate &
+	watcher=$!
+fi
 for pid in "${pids[@]}"; do wait "$pid"; done
+trap - INT TERM USR1
+[ -z "$watcher" ] || kill "$watcher" 2>/dev/null
 elapsed=$(($(date +%s) - started))
 
 failed=()

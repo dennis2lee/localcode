@@ -1,6 +1,6 @@
 # The gate, on a machine that is not the one it was written on.
 #
-# Everything here already ran locally: scripts/check.sh is the same eleven
+# Everything here already ran locally: scripts/check.sh is the same
 # checks a commit is supposed to pass. What it did not do is run anywhere
 # else, and that is the hole this fills. Both of this project's CI
 # accidents were the same shape — a check that reported success without
@@ -46,10 +46,36 @@ jobs:
       # other's answer — "it fails on Linux too" is worth knowing in the
       # same run.
       fail-fast: false
+      # Ubuntu runs every check. macOS runs the ones that say something
+      # about macOS: both test lanes, vet, and gui. The rest (the Windows
+      # and Linux cross-builds, deadcode, which builds for macOS on any
+      # host, the Web UI suite, docs, fmt, whitespace) give the same answer
+      # on either machine, and Ubuntu gives it. macos-latest is sometimes
+      # an Apple M1 with 3 cores and 7 GB: measured on 2026-12-11, the
+      # whole gate there took 22 to 29 minutes at a load average of 60 to
+      # 100, failed two tests on load alone, and ran past the 25-minute
+      # step bound on about half the runs, against 7 to 8 minutes on its
+      # 5-core M2 Pro sibling. scripts/check.sh runs one check at a time
+      # on fewer than 4 cores.
+      #
+      # step is the step's bound in minutes and job the job's, step < job.
+      # The gate's own deadline is two minutes inside the step, so a slow
+      # run stops with check.sh's report of what was still running: the
+      # runner's kill at the step bound leaves nothing in the log
+      # (measured). The race and plain lanes' -timeout (20m, in
+      # scripts/check.sh) is inside both.
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            checks: ''
+            step: 25
+            job: 30
+          - os: macos-latest
+            checks: race plain vet gui
+            step: 45
+            job: 50
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.job }}
     steps:
       - uses: actions/checkout@v4
 
@@ -65,16 +91,21 @@ jobs:
         with:
           node-version: '22'
 
-      # 25 sits between the race lane's own -timeout (20m, in
-      # scripts/check.sh) and the job bound (30m), so the innermost and
-      # most informative bound always fires first: a `go test` timeout
-      # names the test, a step timeout names the step, and a job timeout
-      # names nothing.
       - name: Run the gate
-        timeout-minutes: 25
+        timeout-minutes: ${{ matrix.step }}
         # bash explicitly. A multi-line `run:` under PowerShell reports
         # only the last command's exit code, which is how 27 failing tests
         # once passed for green; this job is not on Windows, and the habit
         # is still worth keeping.
         shell: bash
-        run: ./scripts/check.sh
+        env:
+          STEP_MINUTES: ${{ matrix.step }}
+          CHECKS: ${{ matrix.checks }}
+          # The Ubuntu job's js check runs the Web UI suite, so on a job
+          # that does not run it TestWebUI is not to run it twice more
+          # inside the Go lanes (internal/daemon/webui_test.go).
+          LOCALCODE_GATE_RUNS_WEBUI: ${{ matrix.checks != '' && '1' || '' }}
+        run: |
+          export CHECK_DEADLINE=$(( (STEP_MINUTES - 2) * 60 ))
+          # shellcheck disable=SC2086
+          ./scripts/check.sh $CHECKS
