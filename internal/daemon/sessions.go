@@ -272,6 +272,33 @@ func forkTitle(src *session.Session) string {
 	return "fork of " + base
 }
 
+// askingSessions is every session stopped for a person. Asking is the
+// other half of "what is this session doing". Busy says the model is
+// working; asking says it stopped and is waiting for a person, which is
+// the one state a client should draw differently because it is the one
+// the person can do something about.
+func (d *Daemon) askingSessions() map[string]bool {
+	asking := d.Broker.Asking()
+	// The model's own question stops a session for a person as much as a
+	// permission request does, and draws the same.
+	for id := range d.Loop.Input.Asking() {
+		if asking == nil {
+			asking = map[string]bool{}
+		}
+		asking[id] = true
+	}
+	// So does an SSH terminal waiting for a host key or a password.
+	if d.SSH != nil {
+		for id := range d.SSH.Asking() {
+			if asking == nil {
+				asking = map[string]bool{}
+			}
+			asking[id] = true
+		}
+	}
+	return asking
+}
+
 // handleListSessions returns every top-level (visible) session, newest
 // first, so a client can offer "resume an existing session" instead of
 // always starting a new one.
@@ -298,28 +325,7 @@ func (d *Daemon) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		// ownedElsewhereFor.
 		busy[d.Loop.TopLevelSession(id)] = true
 	}
-	// Asking is the other half of "what is this session doing". Busy says
-	// the model is working; asking says it stopped and is waiting for a
-	// person, which is the one state a client should draw differently
-	// because it is the one the person can do something about.
-	asking := d.Broker.Asking()
-	// The model's own question stops a session for a person as much as a
-	// permission request does, and draws the same.
-	for id := range d.Loop.Input.Asking() {
-		if asking == nil {
-			asking = map[string]bool{}
-		}
-		asking[id] = true
-	}
-	// So does an SSH terminal waiting for a host key or a password.
-	if d.SSH != nil {
-		for id := range d.SSH.Asking() {
-			if asking == nil {
-				asking = map[string]bool{}
-			}
-			asking[id] = true
-		}
-	}
+	asking := d.askingSessions()
 	type listed struct {
 		session.Session
 		Busy   bool `json:"busy"`

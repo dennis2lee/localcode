@@ -4103,8 +4103,8 @@ Every tool the model can call, and when it is offered. A tool that is not offere
 | `browser` | Work a page in the desktop window's browser panel: `navigate`, `back`, `forward`, `reload`, `read`, `screenshot`, `click`, `type`, `key`, `scroll`, `wait`. See [Browser](#browser) | Browser setting on, and a desktop window shows this conversation's browser panel. Not in a turn nobody watches | No. A `browser` deny rule matching the URL refuses. A file outside the workspace asks the `read_file` question |
 | `ssh` | Work on other machines in the SSH panel: `connect`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [SSH](#ssh) | SSH setting on. Not in a turn nobody watches. A task works in terminals of its own: see [Tasks and the SSH panel](#tasks-and-the-ssh-panel) | Inside the tool, under `ssh_connect`, `ssh` and `ssh_input` |
 | `powershell` | Work in PowerShell on this computer in the PowerShell panel: `open`, `run`, `type`, `key`, `read`, `wait`, `list`, `close`. See [PowerShell](#powershell) | Windows, PowerShell setting on. Not in a sub-agent or a turn nobody watches | Inside the tool, under `powershell` and `powershell_input` |
-| `rdp` | Work in remote desktops in the remote desktop panel: `connect`, `list`, `screenshot`, `click`, `drag`, `move`, `scroll`, `type`, `key`, `wait`, `close`. See [Remote desktop](#remote-desktop) | Desktop window on Windows, Remote desktop setting on, and that window shows this conversation. Not in a sub-agent or a turn nobody watches | Inside the tool, under `rdp_connect` and `rdp_input` |
-| `apps` | Read and work in application windows you connected: `list`, `read`, `find`, `text`, `screenshot`, `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value`, `click`, `drag`, `scroll`, `type`, `key`, `wait`. See [Apps on this computer](#apps-on-this-computer) | Windows, Apps setting on and available, and a client on this computer shows this conversation. Not in a sub-agent or a turn nobody watches, and never in `localcode run` | Inside the tool, under `apps_input` |
+| `rdp` | Work in remote desktops in the remote desktop panel: `connect`, `list`, `screenshot`, `click`, `drag`, `move`, `scroll`, `type`, `key`, `wait`, `close`. See [Remote desktop](#remote-desktop) | Desktop window on Windows, Remote desktop setting on, and that window shows this conversation when the turn starts. Not in a sub-agent or a turn nobody watches | Inside the tool, under `rdp_connect` and `rdp_input` |
+| `apps` | Read and work in application windows you connected: `list`, `read`, `find`, `text`, `screenshot`, `invoke`, `toggle`, `expand`, `collapse`, `select`, `focus`, `set_value`, `click`, `drag`, `scroll`, `type`, `key`, `wait`. See [Apps on this computer](#apps-on-this-computer) | Windows, Apps setting on and available, and a client on this computer shows this conversation when the turn starts. Not in a sub-agent or a turn nobody watches, and never in `localcode run` | Inside the tool, under `apps_input` |
 | `session_read` | Read another conversation on this daemon: `mode=summary` for what it concluded and which files it touched, `mode=transcript` for its messages a page at a time. See [Referring to another conversation](#referring-to-another-conversation-with-name) | Daemon turns, not in a sub-agent | No |
 | `mcp__<server>__<tool>` | A tool from a configured MCP server | The server is connected and not turned off with `/mcps` | Yes |
 | `Task` | Delegate to another agent and wait for its answer. See [One delegation: `Task`](#one-delegation-task) | Orchestration on, and 2 or more agents to delegate to | No |
@@ -5105,7 +5105,7 @@ Everything the copied profile is signed in to is reachable by the model. Turn th
 
 * The desktop window only. A Web UI in another browser, the TUI and `localcode run` never have the browser.
 * The model is offered the `browser` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run. A panel hidden as soon as it was shown counts as hidden, whichever of the two requests reaches localcode first.
-* A turn offered the browser keeps it to its end when the window switches to another conversation. The tab goes on in the background, and the panel shows it again on the way back. Its browser calls are refused while the setting is off or no desktop window shows a browser panel. A remote desktop or an app on this computer is refused once no window shows the conversation.
+* A turn offered the browser keeps it to its end when the window switches to another conversation. The tab goes on in the background, and the panel shows it again on the way back. Its browser calls are refused while the setting is off or no desktop window shows a browser panel. Its work in apps on this computer goes on too, and its remote desktop calls wait for the conversation to be shown again: see [Apps on this computer](#apps-on-this-computer) and [Remote desktop](#remote-desktop).
 * The browser runs with no window of its own. The panel is its window.
 * One browser serves the daemon. Every conversation shares the copied sign-ins.
 * A second localcode on the same machine cannot use the browser while the first one runs it. The tool says which process holds it. Once the first one's browser quits, the second can start its own.
@@ -5820,7 +5820,9 @@ On Windows, in the desktop window, the model works in other Windows computers th
 
 * The desktop window on Windows only.
 * The model is offered the `rdp` tool while the setting is on and a desktop window shows the conversation, in any turn but a scheduled run and a delegated sub-agent's.
-* Switching the window to another conversation stops the model's work in remote desktops, in a turn under way too. The window hides the conversation's connections, and Windows draws nothing for a hidden one, so screenshots and input are refused. Every `rdp` call is refused within 4 seconds of the switch. Switching does not close the connections. The refusal says so, and the model asks you to show the conversation again.
+* Switching the window to another conversation pauses the model's work in remote desktops. The window hides the conversation's connections, and Windows draws nothing for a hidden one, so screenshots and input cannot go on out of sight. Switching does not close the connections.
+* In a turn that started with the `rdp` tool, a call waits for a window to show the conversation again, for up to 30 minutes, while a desktop window with the remote desktop panel is on screen. That window shows a strip above the transcript naming the conversation that waits, with **Show**. Stopping the turn ends the wait.
+* With no such window on screen, every `rdp` call is refused within 4 seconds of the switch. The refusal says the connections stay open, and the model asks you to show the conversation again.
 * The client is Windows' Remote Desktop control (`mstscax.dll`, the client `mstsc.exe` uses), hosted in the desktop window. localcode does not implement the protocol.
 * localcode never sees the password. The model answers neither Windows dialog.
 * Shared with the remote desktop: the clipboard, as `mstsc.exe` shares it. Not drives, printers or other devices. A connection whose control refuses those settings, the port or the certificate warning is not made.
@@ -5976,6 +5978,8 @@ Connect a window on this computer (File Explorer or Finder, Notepad or TextEdit,
 | Warnings in the picker | A browser (on macOS its installed web apps too): the model reaches every tab of that window, signed in as you, including tabs opened later. File Explorer and Finder: they reach every folder and can open programs, so every action there asks. |
 | Limits | 4 windows per conversation, 16 in all. A window belongs to one conversation at a time. |
 | Lifetime | In memory only. A connection ends when the window closes or changes program, when you disconnect it, when the conversation is archived or deleted, when the setting is turned off, and when localcode restarts or updates. |
+| Switching to another conversation | A turn that started with the `apps` tool keeps it to its end. Its calls go on while a localcode window on this computer is on screen (the Web UI or the desktop window), and that window shows a strip above the transcript: the conversation, the app and its window title, with **Hold** (every app of that conversation) and **Show**. With no such window, the calls are refused. A turn that starts while no client on this computer shows the conversation is not offered the tool. |
+| Input while the conversation is not shown | Clicks, typing, keys, drags, scrolls and `focus` take the front window. They wait until you have left the keyboard and mouse alone for 10 seconds, for up to 15 seconds, and are refused after that. Reading does not wait. |
 
 **What the model can do** (the `apps` tool):
 
@@ -6044,7 +6048,7 @@ A rule is a pattern over the whole subject, and `*` spans spaces. `* click` allo
 * A password field is read without its value. On macOS, `set_value` refuses it (`type` into it instead), and a text field whose kind cannot be read is taken for a password field.
 * Text is typed as characters, whatever the keyboard layout or input method.
 * A drag that stops partway is let go where it reached. When another window now covers that point, it is let go at its start; when both are covered, where it reached.
-* The model is offered the tool only while a client on this computer (the Web UI, the desktop window or the TUI) shows the conversation.
+* A turn is offered the tool when a client on this computer (the Web UI, the desktop window or the TUI) shows the conversation as the turn starts. The TUI draws no strip of work out of sight, so it does not keep a turn working in apps after a switch.
 
 </details>
 

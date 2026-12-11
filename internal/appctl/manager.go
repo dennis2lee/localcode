@@ -140,10 +140,16 @@ type Manager struct {
 	backend Backend
 	now     func() time.Time
 
-	mu       sync.Mutex
-	conns    []*conn
-	next     map[string]int
-	viewing  map[string]time.Time
+	mu      sync.Mutex
+	conns   []*conn
+	next    map[string]int
+	viewing map[string]time.Time
+	// watching is when a client on this computer last polled what the
+	// model does in conversations it does not show (SetWatching).
+	watching time.Time
+	// away is, per conversation, the app the model last worked in while
+	// no client showed the conversation (NoteAway).
+	away     map[string]Away
 	want     map[string]Want
 	wantSeq  int
 	listen   string
@@ -164,6 +170,7 @@ func NewManager(b Backend) *Manager {
 		now:     time.Now,
 		next:    map[string]int{},
 		viewing: map[string]time.Time{},
+		away:    map[string]Away{},
 		want:    map[string]Want{},
 		input:   make(chan struct{}, 1),
 	}
@@ -599,6 +606,7 @@ func (m *Manager) CloseSession(sessions ...string) {
 	for s := range drop {
 		delete(m.viewing, s)
 		delete(m.want, s)
+		delete(m.away, s)
 	}
 	m.mu.Unlock()
 }
@@ -611,6 +619,7 @@ func (m *Manager) CloseAll() {
 	m.closeWhere(func(*conn) bool { return true })
 	m.mu.Lock()
 	m.want = map[string]Want{}
+	m.away = map[string]Away{}
 	m.mu.Unlock()
 	if w, ok := m.backend.(closeWaiter); ok {
 		w.WaitClosed(closeWait)
@@ -799,6 +808,7 @@ func (m *Manager) SetViewing(session string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.viewing[session] = m.now()
+	delete(m.away, session)
 }
 
 // Viewing reports whether a client on this computer showed the
@@ -809,6 +819,55 @@ func (m *Manager) Viewing(session string) bool {
 	defer m.mu.Unlock()
 	at, ok := m.viewing[session]
 	return ok && m.now().Sub(at) < ViewingFresh
+}
+
+// SetWatching records that a client on this computer, on screen, polled
+// what the model does in conversations it does not show: it draws that
+// with a Hold of its own. A turn that started with the apps tool keeps
+// it while Watching, when its conversation is no longer shown.
+func (m *Manager) SetWatching() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.watching = m.now()
+}
+
+// Watching reports whether a client did so within ViewingFresh.
+func (m *Manager) Watching() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.watching.IsZero() && m.now().Sub(m.watching) < ViewingFresh
+}
+
+// Away is the app the model last worked in, in a conversation no client
+// showed, and when.
+type Away struct {
+	Session string    `json:"session"`
+	App     string    `json:"app,omitempty"`
+	At      time.Time `json:"-"`
+}
+
+// NoteAway records the model working in app (or listing, with app "")
+// in a conversation no client shows. A client showing the conversation
+// again ends the mark (SetViewing).
+func (m *Manager) NoteAway(session, app string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := Away{Session: session, App: app, At: m.now()}
+	if app == "" {
+		a.App = m.away[session].App
+	}
+	m.away[session] = a
+}
+
+// Aways is every conversation marked by NoteAway and not shown since.
+func (m *Manager) Aways() []Away {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Away, 0, len(m.away))
+	for _, a := range m.away {
+		out = append(out, a)
+	}
+	return out
 }
 
 // FirstAction notes the model acting on an app, and the first time it

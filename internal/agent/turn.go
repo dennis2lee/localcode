@@ -93,6 +93,9 @@ func (l *Loop) sendWithModelText(ctx context.Context, sessionID, agentName, disp
 	// Whether this turn has the browser, kept for the whole turn: see
 	// browserUsable.
 	ctx = l.pinBrowser(ctx, sessionID)
+	// And apps and remote desktops: see appsReach and RDPTool.reach.
+	ctx = l.pinApps(ctx, sessionID)
+	ctx = l.pinRDP(ctx, sessionID)
 	ctx = config.WithAgent(ctx, resolveAgent)
 	// Who is working on this, for the delegation tools: see
 	// delegation_chain.go.

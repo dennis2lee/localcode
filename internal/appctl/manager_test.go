@@ -435,6 +435,71 @@ func TestViewingIsFreshForSixSeconds(t *testing.T) {
 	}
 }
 
+func TestWatchingIsFreshForSixSeconds(t *testing.T) {
+	m, _, clk := newManager(t)
+	if m.Watching() {
+		t.Fatal("watching before any poll")
+	}
+	m.SetWatching()
+	clk.add(appctl.ViewingFresh - time.Second)
+	if !m.Watching() {
+		t.Error("not watching five seconds after a poll")
+	}
+	clk.add(2 * time.Second)
+	if m.Watching() {
+		t.Error("watching seven seconds after the last poll")
+	}
+	// Watching is not viewing any conversation.
+	m.SetWatching()
+	if m.Viewing("s1") {
+		t.Error("a strip's poll showed a conversation")
+	}
+}
+
+func TestAnAwayMarkLastsUntilTheConversationIsShown(t *testing.T) {
+	m, b, clk := newManager(t)
+	b.Add(notepad(1))
+	b.Add(notepad(2))
+	ctx := context.Background()
+	for _, s := range []string{"s1", "s2"} {
+		if _, err := m.Connect(ctx, s, appctltest.Token(map[string]uint64{"s1": 1, "s2": 2}[s]), nil); err != nil {
+			t.Fatal(err)
+		}
+		b.Touch(clk.now())
+	}
+	if got := m.Aways(); len(got) != 0 {
+		t.Fatalf("marks before any: %+v", got)
+	}
+	m.NoteAway("s1", "a1")
+	at := clk.now()
+	clk.add(time.Second)
+	// A list keeps the app the model last worked in.
+	m.NoteAway("s1", "")
+	got := m.Aways()
+	if len(got) != 1 || got[0].Session != "s1" || got[0].App != "a1" || !got[0].At.Equal(at.Add(time.Second)) {
+		t.Fatalf("after a call and a list: %+v", got)
+	}
+	m.NoteAway("s2", "")
+	if got := m.Aways(); len(got) != 2 {
+		t.Fatalf("two conversations: %+v", got)
+	}
+	// Shown again: the mark goes.
+	m.SetViewing("s1")
+	if got := m.Aways(); len(got) != 1 || got[0].Session != "s2" {
+		t.Errorf("after s1 is shown: %+v", got)
+	}
+	// Its apps closed: so does the mark.
+	m.CloseSession("s2")
+	if got := m.Aways(); len(got) != 0 {
+		t.Errorf("after s2's apps close: %+v", got)
+	}
+	m.NoteAway("s1", "a1")
+	m.CloseAll()
+	if got := m.Aways(); len(got) != 0 {
+		t.Errorf("after every app closes: %+v", got)
+	}
+}
+
 func TestTheFirstActionOnAnAppAsksForItToBeShown(t *testing.T) {
 	m, b, _ := newManager(t)
 	b.Add(notepad(1))

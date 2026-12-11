@@ -52,6 +52,13 @@ type RDPPanel interface {
 	// Held reports whether the person holds the connection: the model
 	// keeps out of it until they let go.
 	Held(connID string) bool
+	// Watching reports whether a desktop window that can show remote
+	// desktops, on screen, polled what the model does in conversations
+	// it does not show (js/away.js): it tells the person a turn waits.
+	Watching() bool
+	// Waiting marks the conversation as waiting to be shown again, or
+	// clears the mark.
+	Waiting(sessionID string, on bool)
 }
 
 // rdpPersonQuiet is how long after the person last worked in a
@@ -64,13 +71,113 @@ func (l *Loop) rdpOffered(ctx context.Context) bool {
 	return ok
 }
 
+// rdpNotShown is the refusal for a conversation no window shows.
+const rdpNotShown = "no desktop window shows this conversation now (the user may have switched to another conversation). Switching to another conversation does not close its connections. Ask the user to show this conversation again, then try again"
+
 // rdpOffer reports whether this turn is offered the rdp tool, and why
 // not. The model passes the reason on to the person, so a window that
 // switched to another conversation reads apart from the setting turned
-// off. Unlike the browser, a turn does not keep the tool across a switch:
-// the window hides the connection, and Windows draws nothing for a hidden
-// one, so neither a screenshot nor input could work.
+// off. A turn that started with the tool waits for its conversation to be
+// shown again (RDPTool.reach); it cannot go on out of sight, as a turn
+// with the browser does: the window hides the connection, and Windows
+// draws nothing for a hidden one, so neither a screenshot nor input
+// could work.
 func (l *Loop) rdpOffer(ctx context.Context) (bool, string) {
+	if ok, why := l.rdpBase(ctx); !ok {
+		return false, why
+	}
+	id, _ := SessionIDFromContext(ctx)
+	if !l.RDP.Viewing(id) {
+		return false, rdpNotShown
+	}
+	return true, ""
+}
+
+// rdpTurnKey keeps in a turn's context whether it started with the rdp
+// tool offered (pinRDP).
+type rdpTurnKey struct{}
+
+type rdpTurn struct {
+	sessionID string
+	offered   bool
+}
+
+// pinRDP records whether the turn starting in sessionID is offered the
+// rdp tool.
+func (l *Loop) pinRDP(ctx context.Context, sessionID string) context.Context {
+	ok, _ := l.rdpOffer(WithSessionID(ctx, sessionID))
+	return context.WithValue(ctx, rdpTurnKey{}, rdpTurn{sessionID: sessionID, offered: ok})
+}
+
+// rdpTurnOffered is whether this turn is offered the rdp tool: what was
+// recorded at its start for this conversation, or the answer now.
+func (l *Loop) rdpTurnOffered(ctx context.Context) bool {
+	sessionID, ok := SessionIDFromContext(ctx)
+	if pin, pinned := ctx.Value(rdpTurnKey{}).(rdpTurn); ok && pinned && pin.sessionID == sessionID {
+		return pin.offered
+	}
+	return l.rdpOffered(ctx)
+}
+
+// rdpWaits reports whether a call refused only because its conversation
+// is not shown may wait for it to be shown again: the turn started with
+// the tool, and a window on screen tells the person it waits.
+func (l *Loop) rdpWaits(ctx context.Context) bool {
+	if ok, _ := l.rdpBase(ctx); !ok {
+		return false
+	}
+	id, _ := SessionIDFromContext(ctx)
+	pin, _ := ctx.Value(rdpTurnKey{}).(rdpTurn)
+	return pin.offered && pin.sessionID == id && !l.RDP.Viewing(id) && l.RDP.Watching()
+}
+
+// How long a call waits for its conversation to be shown again, and how
+// often it looks.
+var (
+	rdpWaitMax  = 30 * time.Minute
+	rdpWaitPoll = 500 * time.Millisecond
+)
+
+// reach is the refusal for a call now, or nil. A call whose conversation
+// is not shown, in a turn that started with the tool, waits for it to be
+// shown again (rdpWaits), up to rdpWaitMax, the conversation marked as
+// waiting meanwhile. prefix starts a refusal.
+func (t RDPTool) reach(ctx context.Context, sessionID, prefix string) *tools.Result {
+	l := t.loop
+	ok, why := l.rdpOffer(ctx)
+	if ok {
+		return nil
+	}
+	if !l.rdpWaits(ctx) {
+		r := rdpRefused("%s: %s", prefix, why)
+		return &r
+	}
+	l.RDP.Waiting(sessionID, true)
+	defer l.RDP.Waiting(sessionID, false)
+	deadline := time.Now().Add(rdpWaitMax)
+	for {
+		select {
+		case <-ctx.Done():
+			r := tools.CancelledResult()
+			return &r
+		case <-time.After(rdpWaitPoll):
+		}
+		if ok, why = l.rdpOffer(ctx); ok {
+			return nil
+		}
+		if !l.rdpWaits(ctx) {
+			r := rdpRefused("%s: %s", prefix, why)
+			return &r
+		}
+		if time.Now().After(deadline) {
+			r := rdpRefused("%s: %s (waited %s for it)", prefix, why, rdpWaitMax)
+			return &r
+		}
+	}
+}
+
+// rdpBase is rdpOffer but for the conversation being shown.
+func (l *Loop) rdpBase(ctx context.Context) (bool, string) {
 	switch {
 	case l.Config == nil || l.RDP == nil || l.RDP.Host() == nil:
 		return false, "this localcode has no remote desktop panel: it is in the desktop window on Windows only"
@@ -87,9 +194,6 @@ func (l *Loop) rdpOffer(ctx context.Context) (bool, string) {
 		if sess, err := l.Store.Get(id); err == nil && sess.ParentID != "" {
 			return false, "remote desktops belong to the conversation the user is in, not to delegated work"
 		}
-	}
-	if !l.RDP.Viewing(id) {
-		return false, "no desktop window shows this conversation now (the user may have switched to another conversation). Switching to another conversation does not close its connections. Ask the user to show this conversation again, then try again"
 	}
 	return true, ""
 }
@@ -230,8 +334,8 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 	if t.loop == nil {
 		return rdpRefused("the remote desktop is not available here")
 	}
-	if ok, why := t.loop.rdpOffer(ctx); !ok {
-		return rdpRefused("the remote desktop is not available: %s", why)
+	if r := t.reach(ctx, sessionID, "the remote desktop is not available"); r != nil {
+		return *r
 	}
 	host := t.loop.RDP.Host()
 	switch in.Action {
@@ -291,8 +395,8 @@ func (t RDPTool) Execute(ctx context.Context, input json.RawMessage) tools.Resul
 		// The answer can take a while, and what it was for can change
 		// meanwhile: the setting turned off, a deny rule for the host
 		// added. Both are asked again before anything is sent.
-		if ok, why := t.loop.rdpOffer(ctx); !ok {
-			return rdpRefused("the remote desktop is not available any more: %s", why)
+		if r := t.reach(ctx, sessionID, "the remote desktop is not available any more"); r != nil {
+			return *r
 		}
 		if refusal := t.hostDenied(conn); refusal != "" {
 			return rdpRefused("%s", refusal)
@@ -654,8 +758,8 @@ func (t RDPTool) connect(ctx context.Context, host rdp.Host, sessionID string, i
 		return rdpRefused("%s", why)
 	}
 	// As for input: asked again once the question is answered.
-	if ok, why := t.loop.rdpOffer(ctx); !ok {
-		return rdpRefused("the remote desktop is not available any more: %s", why)
+	if r := t.reach(ctx, sessionID, "the remote desktop is not available any more"); r != nil {
+		return *r
 	}
 	if t.loop.Config.DeniedAnywhere(config.RDPConnectToolName, subject) || t.loop.Config.DeniedAnywhere(config.RDPConnectToolName, rdp.Address(name, in.Port)) {
 		return rdpRefused("a permission rule for %q denies %s", config.RDPConnectToolName, name)

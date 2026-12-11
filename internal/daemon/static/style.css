@@ -296,6 +296,25 @@ main {
   background: var(--panel);
 }
 #find-bar[hidden] { display: none; }
+/* The strip of work out of sight (js/away.js): one row per conversation
+   the model works in, or waits in, while this window shows another. The
+   warn edge says it wants a look; the text says why, so colour is not
+   the only sign. */
+#away-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--border);
+  border-left: 3px solid var(--warn);
+  background: var(--panel);
+  font-size: var(--t-ui);
+}
+#away-bar[hidden] { display: none; }
+.away-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.away-row .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.away-row button { padding: 3px 8px; font-size: var(--t-fine); }
+.away-error { color: var(--warn); font-size: var(--t-fine); white-space: pre-wrap; }
 #find-input {
   flex: 1;
   min-width: 0;

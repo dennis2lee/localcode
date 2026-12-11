@@ -460,14 +460,16 @@ func (l *Loop) hiddenTools(ctx context.Context) map[string]bool {
 	}
 	// Remote desktops while a desktop window on Windows shows the
 	// conversation, for the same reason as the browser, and with somebody
-	// to answer Windows' questions, as for SSH.
-	if !l.rdpOffered(ctx) {
+	// to answer Windows' questions, as for SSH. By the turn's start, as
+	// for the browser: see rdpTurnOffered.
+	if !l.rdpTurnOffered(ctx) {
 		hidden[RDPToolName] = true
 	}
 	// Apps on this computer while a client on this computer shows the
 	// conversation, for the same reason, and only in a turn somebody is
-	// in: the person answers its questions and can hold it.
-	if !l.appsOffered(ctx) {
+	// in: the person answers its questions and can hold it. By the
+	// turn's start: see appsReach.
+	if !l.appsTurnOffered(ctx) {
 		hidden[AppsToolName] = true
 	}
 	// Answer belongs to one role in one situation: a stage that declared

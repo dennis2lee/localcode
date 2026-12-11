@@ -82,9 +82,88 @@ const appsFrontQuiet = 3 * time.Second
 
 var appsFrontWait = 5 * time.Second
 
+// While the conversation is not shown, the model takes the front for
+// input only after the person has left the keyboard and mouse alone for
+// appsAwayQuiet, waiting for it up to appsAwayWait: they are at work in
+// another conversation, and the next key they press would reach the app.
+var (
+	appsAwayQuiet = appctl.PersonQuiet
+	appsAwayWait  = 15 * time.Second
+)
+
+// appsNotShown is the refusal for a conversation no client shows.
+const appsNotShown = "this conversation is not open in localcode on the computer the apps are on"
+
 // appsOffer reports whether this turn is offered the apps tool, and why
 // not.
 func (l *Loop) appsOffer(ctx context.Context) (bool, string) {
+	if ok, why := l.appsBase(ctx); !ok {
+		return false, why
+	}
+	id, _ := SessionIDFromContext(ctx)
+	if !l.Apps.Viewing(id) {
+		return false, appsNotShown
+	}
+	return true, ""
+}
+
+// appsTurnKey keeps in a turn's context whether it started with the apps
+// tool offered (pinApps).
+type appsTurnKey struct{}
+
+type appsTurn struct {
+	sessionID string
+	offered   bool
+}
+
+// pinApps records whether the turn starting in sessionID is offered the
+// apps tool. A turn that is keeps it when the window switches to another
+// conversation (appsReach), as a turn keeps the browser (browserUsable):
+// a person who switched to do something else came back to find the work
+// stopped.
+func (l *Loop) pinApps(ctx context.Context, sessionID string) context.Context {
+	ok, _ := l.appsOffer(WithSessionID(ctx, sessionID))
+	return context.WithValue(ctx, appsTurnKey{}, appsTurn{sessionID: sessionID, offered: ok})
+}
+
+// appsTurnOffered is whether this turn is offered the apps tool: what was
+// recorded at its start for this conversation, or the answer now.
+func (l *Loop) appsTurnOffered(ctx context.Context) bool {
+	sessionID, ok := SessionIDFromContext(ctx)
+	if pin, pinned := ctx.Value(appsTurnKey{}).(appsTurn); ok && pinned && pin.sessionID == sessionID {
+		return pin.offered
+	}
+	return l.appsOffered(ctx)
+}
+
+// appsReach reports whether a call may work in apps now, whether its
+// conversation is out of sight (away), and why not. A conversation a
+// client on this computer shows may. One that no client shows may only
+// in a turn that started with the tool offered, and only while a client
+// on this computer is on screen with the strip that names what the model
+// does in conversations it does not show, with a Hold for it
+// (Manager.Watching, js/away.js). The person can still see it and stop
+// it without switching back.
+func (l *Loop) appsReach(ctx context.Context) (ok, away bool, why string) {
+	if ok, why := l.appsBase(ctx); !ok {
+		return false, false, why
+	}
+	id, _ := SessionIDFromContext(ctx)
+	if l.Apps.Viewing(id) {
+		return true, false, ""
+	}
+	pin, _ := ctx.Value(appsTurnKey{}).(appsTurn)
+	if !pin.offered || pin.sessionID != id {
+		return false, false, appsNotShown
+	}
+	if !l.Apps.Watching() {
+		return false, false, "this conversation is not shown, and no localcode window on this computer is on screen to show the user what you do in apps"
+	}
+	return true, true, ""
+}
+
+// appsBase is appsOffer but for the conversation being shown.
+func (l *Loop) appsBase(ctx context.Context) (bool, string) {
 	switch {
 	case l.Config == nil || l.Apps == nil:
 		return false, "apps on this computer are not part of this localcode"
@@ -104,9 +183,6 @@ func (l *Loop) appsOffer(ctx context.Context) (bool, string) {
 		if sess, err := l.Store.Get(id); err == nil && sess.ParentID != "" {
 			return false, "apps belong to the conversation the user is in, not to delegated work"
 		}
-	}
-	if !l.Apps.Viewing(id) {
-		return false, "this conversation is not open in localcode on the computer the apps are on"
 	}
 	return true, ""
 }
@@ -290,12 +366,16 @@ func (t AppsTool) Execute(ctx context.Context, input json.RawMessage) tools.Resu
 	if t.loop == nil {
 		return appsRefused("apps on this computer are not part of this localcode")
 	}
-	if ok, why := t.loop.appsOffer(ctx); !ok {
+	ok, away, why := t.loop.appsReach(ctx)
+	if !ok {
 		return appsRefused("%s", why)
 	}
 	m := t.loop.Apps
 	switch in.Action {
 	case "list":
+		if away {
+			m.NoteAway(sessionID, "")
+		}
 		return t.list(ctx, sessionID)
 	case "connect", "hold", "release", "disconnect":
 		return appsRefused("only the user connects, holds, releases and disconnects apps. %s", appsConnectHow)
@@ -317,6 +397,9 @@ func (t AppsTool) Execute(ctx context.Context, input json.RawMessage) tools.Resu
 	}
 	if r := appsUsable(c); r != nil {
 		return *r
+	}
+	if away {
+		m.NoteAway(sessionID, c.ID)
 	}
 	call, res := t.prepare(c, in, element)
 	if res != nil {
@@ -662,6 +745,12 @@ func (t AppsTool) act(ctx context.Context, sessionID string, c appctl.Conn, targ
 		done()
 		return *r
 	}
+	if call.input {
+		if r := t.awayInput(ctx); r != nil {
+			done()
+			return *r
+		}
+	}
 	if r := t.page(ctx, actx, sessionID, c, target); r != nil {
 		done()
 		return *r
@@ -689,7 +778,7 @@ func (t AppsTool) recheck(ctx context.Context, sessionID string, c appctl.Conn, 
 		r := appsRefused(format, args...)
 		return &r
 	}
-	if ok, why := t.loop.appsOffer(ctx); !ok {
+	if ok, _, why := t.loop.appsReach(ctx); !ok {
 		return refuse("not any more: %s", why)
 	}
 	// A rule for the tool itself is decided at the call; one added since
@@ -725,15 +814,19 @@ func (t AppsTool) recheck(ctx context.Context, sessionID string, c appctl.Conn, 
 }
 
 // frontQuiet waits, for up to appsFrontWait, until the person has left
-// the keyboard and mouse alone for appsFrontQuiet.
+// the keyboard and mouse alone for appsFrontQuiet; while the conversation
+// is not shown, for up to appsAwayWait until appsAwayQuiet.
 func (t AppsTool) frontQuiet(ctx context.Context) {
-	deadline := time.Now().Add(appsFrontWait)
+	quiet, deadline := appsFrontQuiet, time.Now().Add(appsFrontWait)
+	if _, away, _ := t.loop.appsReach(ctx); away {
+		quiet, deadline = appsAwayQuiet, time.Now().Add(appsAwayWait)
+	}
 	for {
 		since := t.loop.Apps.SinceInput()
-		if since < 0 || since >= appsFrontQuiet {
+		if since < 0 || since >= quiet {
 			return
 		}
-		wait := appsFrontQuiet - since + 50*time.Millisecond
+		wait := quiet - since + 50*time.Millisecond
 		if time.Now().Add(wait).After(deadline) {
 			return
 		}
@@ -743,6 +836,21 @@ func (t AppsTool) frontQuiet(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// awayInput is the refusal for input that takes the front while the
+// conversation is not shown and the person used the keyboard or mouse
+// within appsAwayQuiet, or nil. Asked holding the input lock, right
+// before the input: frontQuiet only waits.
+func (t AppsTool) awayInput(ctx context.Context) *tools.Result {
+	if _, away, _ := t.loop.appsReach(ctx); !away {
+		return nil
+	}
+	if since := t.loop.Apps.SinceInput(); since >= 0 && since < appsAwayQuiet {
+		r := appsRefused("the user is using this computer. While this conversation is not shown, you click, type or press keys in an app only after %d seconds without their keyboard or mouse; try again shortly", int(appsAwayQuiet/time.Second))
+		return &r
+	}
+	return nil
 }
 
 // page is the refusal for a browser one of whose shown pages the model

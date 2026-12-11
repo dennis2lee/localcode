@@ -378,6 +378,9 @@ func (d *Daemon) routes(webFS fs.FS) {
 	// conversation. See apps.go.
 	d.mux.HandleFunc("POST /api/settings/apps", d.handleSetApps)
 	d.mux.HandleFunc("GET /api/apps", d.handleAppsLive)
+	// What the model does in conversations a window does not show: see
+	// away.go.
+	d.mux.HandleFunc("GET /api/away", d.handleAway)
 	d.mux.HandleFunc("GET /api/apps/windows", d.handleAppsWindows)
 	d.mux.HandleFunc("GET /api/sessions/{id}/apps", d.handleAppsState)
 	d.mux.HandleFunc("POST /api/sessions/{id}/apps/connect", d.handleAppsConnect)

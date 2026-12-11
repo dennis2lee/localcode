@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.203.0
+
+Work in apps goes on, and remote desktop calls wait, when the window switches to another conversation.
+
+**Changed**
+
+* A turn that started with apps on this computer keeps working in them when the window switches to another conversation. A strip above the transcript names the conversation, the app and its window, with **Hold** for every app of that conversation and **Show**. The calls go on only while a localcode window on this computer is on screen with that strip. Input that takes the front window waits until the keyboard and mouse have been left alone for 10 seconds. Each call after a switch was refused. See [Apps on this computer](USAGE.md#apps-on-this-computer)
+* A remote desktop call in a turn that started with the `rdp` tool waits, for up to 30 minutes, for its conversation to be shown again, while a desktop window with the remote desktop panel is on screen. The strip names the conversation that waits, with **Show**. Each call after a switch was refused. See [Remote desktop](USAGE.md#remote-desktop)
+
+**Added**
+
+* `GET /api/away`: work out of sight, for the strip. See [API](API.md#apps-on-this-computer)
+
 ## v0.202.2
 
 A refused remote desktop call tells the model why, so it can tell you what to do.

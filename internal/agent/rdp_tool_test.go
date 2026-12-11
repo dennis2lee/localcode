@@ -37,6 +37,12 @@ type fakeRDP struct {
 	closed        []string
 	noHost        bool
 	next          int
+	// watching is whether a window on screen tells the person a turn
+	// waits; waiting is each conversation marked waiting, and waited
+	// every one ever marked.
+	watching bool
+	waiting  map[string]bool
+	waited   []string
 }
 
 func newFakeRDP() *fakeRDP {
@@ -68,6 +74,26 @@ func (f *fakeRDP) Show(s, id string) {
 			c.Shown = c.ID == id
 		}
 	}
+}
+
+func (f *fakeRDP) Watching() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.watching
+}
+
+func (f *fakeRDP) Waiting(s string, on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.waiting == nil {
+		f.waiting = map[string]bool{}
+	}
+	if on {
+		f.waited = append(f.waited, s)
+		f.waiting[s] = true
+		return
+	}
+	delete(f.waiting, s)
 }
 
 func (f *fakeRDP) Held(id string) bool {

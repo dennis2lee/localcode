@@ -52,6 +52,7 @@ import { initSSHPanel, renderSSHPanel } from './ssh.js';
 import { initPowerShellPanel, renderPowerShellPanel } from './powershell.js';
 import { initRDPPanel, renderRDPPanel } from './rdp.js';
 import { initAppsPanel, renderAppsPanel, appsPicker } from './apps.js';
+import { initAway } from './away.js';
 import { initTranslate, translateOpen, closeTranslate } from './translate.js';
 import { wireExternalLinks } from './links.js';
 
@@ -340,6 +341,7 @@ async function init() {
   initPowerShellPanel();
   initRDPPanel();
   initAppsPanel();
+  initAway();
   initTranslate();
   wireExternalLinks();
   initResizers();
@@ -448,6 +450,7 @@ export { isMac as terminalIsMac } from './termpanel.js';
 export { renderPowerShellPanel, powershellShown } from './powershell.js';
 export { renderRDPPanel, rdpShown } from './rdp.js';
 export { renderAppsPanel, appsShown, appsPicker, POLL_MS as APPS_POLL_MS } from './apps.js';
+export { POLL_MS as AWAY_POLL_MS } from './away.js';
 export { fitsWith, makeRoomFor, showPanelsFor, forgetPanels, VIEWS_KEEP, SSH_BOUNDS, PS_BOUNDS } from './resize.js';
 export { snapshotURL } from './transcript.js';
 export { externalHref, openExternally } from './links.js';

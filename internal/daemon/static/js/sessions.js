@@ -4,6 +4,7 @@ import { renderSSHPanel } from './ssh.js';
 import { renderPowerShellPanel } from './powershell.js';
 import { renderRDPPanel } from './rdp.js';
 import { renderAppsPanel } from './apps.js';
+import { renderAway } from './away.js';
 import { showPanelsFor, forgetPanels } from './resize.js';
 import { readPref, writePref, changePref, watchPref } from './prefs.js';
 import { app, session, resetSession, forgetHistory, stashDraft, draftFor, forgetDraft, returnToDraft, sessionWorking, overlayActivity } from './state.js';
@@ -1286,6 +1287,7 @@ export function selectSession(id, agent, workspace) {
   renderPowerShellPanel();
   renderRDPPanel();
   renderAppsPanel();
+  renderAway();
   setWaiting(false);
   // Through the Modal object, not by reaching past it to the class list.
   // The class is an output of that object and never an input, so hiding

@@ -39,6 +39,11 @@ type rdpPanelState struct {
 	want  map[string]rdpWant
 	seq   int
 	held  map[string]bool
+	// watching is when a desktop window that can show remote desktops,
+	// on screen, last polled /api/away; waiting is each conversation
+	// whose call waits to be shown again, and since when.
+	watching time.Time
+	waiting  map[string]time.Time
 }
 
 type rdpWant struct {
@@ -71,6 +76,51 @@ func (p rdpPanel) Show(sessionID, connID string) {
 	}
 	s.seq++
 	s.want[sessionID] = rdpWant{ID: connID, Seq: s.seq}
+}
+
+func (p rdpPanel) Watching() bool {
+	s := &p.d.rdpPanel
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.watching.IsZero() && time.Since(s.watching) < rdpViewFresh
+}
+
+func (p rdpPanel) Waiting(sessionID string, on bool) {
+	s := &p.d.rdpPanel
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !on {
+		delete(s.waiting, sessionID)
+		return
+	}
+	if s.waiting == nil {
+		s.waiting = map[string]time.Time{}
+	}
+	if _, ok := s.waiting[sessionID]; !ok {
+		s.waiting[sessionID] = time.Now()
+	}
+}
+
+// setWatching records a desktop window that can show remote desktops, on
+// screen, polling /api/away.
+func (p rdpPanel) setWatching() {
+	s := &p.d.rdpPanel
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.watching = time.Now()
+}
+
+// waits is each conversation a call waits in to be shown again, and
+// since when.
+func (p rdpPanel) waits() map[string]time.Time {
+	s := &p.d.rdpPanel
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]time.Time, len(s.waiting))
+	for id, at := range s.waiting {
+		out[id] = at
+	}
+	return out
 }
 
 func (p rdpPanel) Held(connID string) bool {
