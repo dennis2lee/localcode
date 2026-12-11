@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.202.2
+
+A refused remote desktop call tells the model why, so it can tell you what to do.
+
+**Changed**
+
+* A refused `rdp` call names its reason: the window shows another conversation, the setting is off, there is no remote desktop panel, nobody is watching the turn, or the turn is a sub-agent's. After a switch it says that switching does not close the connections, and to ask you to show the conversation again. One message covered all of them: "it is off, or this conversation is not open in the desktop window on Windows". See [Remote desktop](USAGE.md#remote-desktop)
+
 ## v0.202.1
 
 The browser keeps working for the model when the desktop window switches to another conversation.
