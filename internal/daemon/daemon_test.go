@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -297,7 +298,7 @@ func TestDaemonBackgroundTask(t *testing.T) {
 		t.Fatal("expected a non-empty task id")
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		tasks, err := c.ListTasks(ctx, parent.ID)
 		if err != nil {
@@ -320,7 +321,13 @@ func TestDaemonBackgroundTask(t *testing.T) {
 		pollCtx, cancelPoll := context.WithTimeout(ctx, 150*time.Millisecond)
 		evCh, err := c.SubscribeEvents(pollCtx, parent.ID, 0)
 		if err != nil {
+			// The poll's 150 ms include the connect, which on a loaded
+			// machine took longer (macOS CI, twice): poll again.
+			late := errors.Is(pollCtx.Err(), context.DeadlineExceeded)
 			cancelPoll()
+			if late && time.Now().Before(deadline) {
+				continue
+			}
 			t.Fatalf("SubscribeEvents: %v", err)
 		}
 		completed := false

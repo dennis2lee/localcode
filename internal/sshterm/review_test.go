@@ -289,8 +289,17 @@ func TestAnEmptyLineIsEmptyWhereverThePromptIsDrawn(t *testing.T) {
 				t.Fatalf("after Ctrl+L: %+v", res)
 			}
 			settled(t, term)
+			// The new size after the shell has drawn both keys. bash 3.2
+			// redraws its line inside the SIGWINCH handler, and a size that
+			// lands between the two keys left the x on the screen with the
+			// cursor before it: "\r\x1b[Kbash-3.2$ x\rbash-3.2$ " (macOS CI,
+			// 10 of 480 runs). A line that shows text is not empty, so that
+			// refusal is right.
+			prompt := strings.TrimRight(lastRows(readScreen(term), 1)[0], " ")
 			term.PersonInput(nil, "x", "")
+			typedLine(t, term, "x")
 			term.PersonInput(&PersonKey{Key: "Backspace"}, "", "")
+			typedLine(t, term, prompt)
 			term.ViewerSize("v", 90, 30)
 			if res := runWhenFree(t, term, "echo after-resize"); res.Output != "after-resize" {
 				t.Fatalf("after typing, erasing and a resize: %+v", res)
