@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.204.1
+
+Apps on this computer works on a Windows account where every program runs as administrator.
+
+**Changed**
+
+* Apps on this computer works when Windows runs every program of the account as administrator: User Account Control off, or the built-in Administrator account. There is no lower level to start localcode at there. Windows of the system stay out of reach. It was refused with "localcode runs as administrator". See [Apps on this computer](USAGE.md#apps-on-this-computer)
+* When localcode was started as administrator on an account that has the boundary, the refusal says so and what to do: close every localcode window and terminal, and start it again from the Start menu.
+
 ## v0.204.0
 
 Work in remote desktops goes on when the window switches to another conversation.

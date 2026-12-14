@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // The daemon's own place (integrity, session, input desktop) and what a
@@ -15,6 +16,10 @@ import (
 
 const (
 	integrityMedium = 0x2000
+	integrityHigh   = 0x3000
+
+	tokenElevationTypeDefault = 1
+	tokenElevationTypeFull    = 2
 
 	wtsCurrentSession = 0xFFFFFFFF
 	wtsConnectState   = 8
@@ -133,11 +138,67 @@ func sessionState() (uint32, bool) {
 func hostState(allowElevated bool) HostState {
 	var h HostState
 	if il, ok := ownIntegrity(); !ok || il > integrityMedium {
-		h.Elevated = !allowElevated
+		h.Elevated = true
+		if ok && il == integrityHigh {
+			h.By = ownElevation()
+			// The end-to-end test on a CI runner: lifted only at an
+			// administrator's level, and only where it would be refused.
+			// A runner whose account has no administrator boundary goes
+			// through the rule a person's daemon does.
+			h.Elevated = !allowElevated || h.By == ElevatedAccount
+		}
 	}
 	h.Session, h.SessionActive = sessionState()
 	h.Desktop = inputDesktopName()
 	return h
+}
+
+// ownElevation is how this process came to run as administrator, from
+// its token's elevation type. Read only at an administrator's level: a
+// service's token has the default type too. The default type says only
+// that the token has no linked half; the account having no administrator
+// boundary is read from the system.
+func ownElevation() ElevatedBy {
+	var v, n uint32
+	if err := windows.GetTokenInformation(windows.GetCurrentProcessToken(), windows.TokenElevationType, (*byte)(unsafe.Pointer(&v)), uint32(unsafe.Sizeof(v)), &n); err != nil {
+		return ElevatedUnknown
+	}
+	switch v {
+	case tokenElevationTypeFull:
+		return ElevatedStarted
+	case tokenElevationTypeDefault:
+		if uacOff() || builtinAdministrator() {
+			return ElevatedAccount
+		}
+	}
+	return ElevatedUnknown
+}
+
+// uacOff reports User Account Control turned off (EnableLUA 0), where
+// every program of an administrator runs as administrator. A missing
+// value is the default, on.
+func uacOff() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("EnableLUA")
+	return err == nil && v == 0
+}
+
+// builtinAdministrator reports this process running as an account's
+// built-in Administrator (relative id 500). With a default-type token
+// Windows has not filtered it, so every program of it runs as
+// administrator; a filtered one has the full and limited types instead.
+func builtinAdministrator() bool {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil || u.User.Sid == nil {
+		return false
+	}
+	sid := u.User.Sid
+	n := sid.SubAuthorityCount()
+	return n > 0 && sid.SubAuthority(uint32(n)-1) == 500
 }
 
 // ownImagePath is this program's image path, for refusing the desktop

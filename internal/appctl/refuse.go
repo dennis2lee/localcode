@@ -141,7 +141,7 @@ func RefuseReason(exe, class string, flags WindowFlags) string {
 	case flags&FlagTokenUnreadable != 0:
 		return "the app runs as another user or as administrator (its access could not be read)"
 	case flags&FlagHigherIntegrity != 0:
-		return "the app runs as administrator, above localcode"
+		return "the app runs above localcode's level (as administrator, or as the system)"
 	case flags&FlagNoPath != 0:
 		return "the app's program file could not be named"
 	case flags&FlagUnresolvedApp != 0:
@@ -178,12 +178,41 @@ func AsksEach(exe string) bool { return strings.EqualFold(exe, "explorer.exe") }
 // checked before every call.
 func IsBrowserImage(exe string) bool { return browserImages[strings.ToLower(exe)] }
 
+// ElevatedBy says how an elevated daemon came to run as administrator,
+// so the refusal can say what to do about it.
+type ElevatedBy int
+
+const (
+	// ElevatedUnknown: the token did not say, the daemon runs above an
+	// administrator's level (a service), or the account has the
+	// administrator boundary and something started localcode across it
+	// another way.
+	ElevatedUnknown ElevatedBy = iota
+	// ElevatedStarted: it was started across the account's administrator
+	// boundary (Run as administrator, or from a program that runs as
+	// administrator). Windows' "full" elevation type. Refused: windows
+	// the person raised to administrator through a consent prompt would
+	// be in reach.
+	ElevatedStarted
+	// ElevatedAccount: the account has no administrator boundary, so every
+	// program of it runs as administrator: User Account Control is off,
+	// or this is the built-in Administrator account. Windows' "default"
+	// elevation type at an administrator's level, with one of those two
+	// read from the system. Not refused: there is no lower level to start
+	// localcode at, and the windows it reaches are the ones any program of
+	// the account reaches. Windows above an administrator's level (the
+	// system's) stay out of reach.
+	ElevatedAccount
+)
+
 // HostState is what Available measured of the daemon's own place.
 type HostState struct {
-	// Elevated: the daemon runs above medium integrity. UIPI, which keeps
-	// a medium process's input out of an administrator's windows, would
-	// then protect nothing.
+	// Elevated: the daemon runs above medium integrity. UIPI keeps a
+	// process's input out of windows above its own level only, so an
+	// elevated daemon reaches administrators' windows.
 	Elevated bool
+	// By is how it came to be elevated.
+	By ElevatedBy
 	// Session is the Windows session id; 0 is the services' session,
 	// which has no desktop a person sees.
 	Session uint32
@@ -202,7 +231,9 @@ type HostState struct {
 // "" when it can.
 func AvailabilityReason(h HostState) string {
 	switch {
-	case h.Elevated:
+	case h.Elevated && h.By == ElevatedStarted:
+		return "localcode was started as administrator (Run as administrator, or from a window that runs as administrator); apps on this computer need it to run as you: close every localcode window and terminal, and start it again from the Start menu"
+	case h.Elevated && h.By != ElevatedAccount:
 		return "localcode runs as administrator; apps on this computer need it to run as you, without elevation"
 	case h.Session == 0:
 		return "localcode runs as a service, with no desktop"

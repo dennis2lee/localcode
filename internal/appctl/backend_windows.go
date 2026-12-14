@@ -21,7 +21,9 @@ import (
 // the person at the computer.
 
 // allowElevatedForTest lets the end-to-end test run on a CI runner, whose
-// processes run as administrator; a person's daemon never sets it.
+// processes run as administrator; a person's daemon never sets it. It
+// lifts only what an administrator's level would be refused for (see
+// hostState).
 var allowElevatedForTest atomic.Bool
 
 type backend struct {

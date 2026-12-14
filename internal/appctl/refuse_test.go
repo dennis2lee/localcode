@@ -93,6 +93,34 @@ func TestAvailabilityNeedsAPersonsDesktop(t *testing.T) {
 	}
 }
 
+// An elevated daemon is refused when it was started across the account's
+// administrator boundary, with what to do about it, or when how is not
+// known. On an account with no such boundary it is not refused.
+func TestAnElevatedDaemonByHow(t *testing.T) {
+	for by, want := range map[ElevatedBy]string{
+		ElevatedStarted: "start it again from the Start menu",
+		ElevatedUnknown: "localcode runs as administrator;",
+	} {
+		h := HostState{Elevated: true, By: by, Session: 1, SessionActive: true, Desktop: "Default"}
+		if why := AvailabilityReason(h); !strings.Contains(why, want) {
+			t.Errorf("by %d: %q, want %q in it", by, why, want)
+		}
+	}
+	account := HostState{Elevated: true, By: ElevatedAccount, Session: 1, SessionActive: true, Desktop: "Default"}
+	if why := AvailabilityReason(account); why != "" {
+		t.Errorf("an account with no administrator boundary: %s", why)
+	}
+	// The rest of the place still counts.
+	account.Desktop = "Winlogon"
+	if AvailabilityReason(account) == "" {
+		t.Error("an account with no administrator boundary, at a locked screen: available")
+	}
+	// Not elevated, how says nothing.
+	if why := AvailabilityReason(HostState{By: ElevatedStarted, Session: 1, SessionActive: true, Desktop: "Default"}); why != "" {
+		t.Errorf("not elevated: %s", why)
+	}
+}
+
 // The address check: what a browser may be on, and every spelling of
 // this machine it may not.
 func TestURLRefusal(t *testing.T) {
