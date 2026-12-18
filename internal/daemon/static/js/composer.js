@@ -353,8 +353,33 @@ function retryQueueSoon() {
 // whole pixel, and at a display scale of 1.25 or 1.5 the row is not a
 // whole number of pixels high. Held at the rounded height, the row still
 // moved, and the cost was the same as not holding it.
+//
+// Most keys do not collapse the box at all. The box is set to its own
+// scrollHeight, and read as it stands, its scrollHeight is that height
+// again while what is in it has not changed height, and more once what is
+// in it reaches past it: the same number the collapse gives. Only less
+// says the contents may fit a smaller box, a line taken out, and only
+// then is the box collapsed to measure them. Less than the height set,
+// not than clientHeight: in WebKit at a page zoom of 1.1, a box 59 high
+// with one line in it reports a clientHeight of 57 and a scrollHeight of
+// 58, which reads as contents past the box and kept it from shrinking.
+//
+// WebKit, which draws the desktop app on macOS, lays out the whole page
+// at every read that needs a layout, the row held or not: each read
+// after the first cost as much as the key itself. Measured in WKWebView
+// with 38,000 elements in a transcript of ordinary turns: 1.15 ms a key
+// collapsing the box, 1.73 ms collapsing it with the row held, and
+// 0.55 ms reading it as it stands, the same as the key with no
+// measurement at all (0.65 ms). Chrome: 0.02 ms.
 export function autoResizeInput() {
   if (!inputEl.offsetWidth) return;
+  const need = inputEl.scrollHeight;
+  const shown = parseFloat(inputEl.style.height);
+  if (need > shown) {
+    inputEl.style.height = need + 'px';
+    return;
+  }
+  if (need === shown) return;
   const row = inputEl.parentNode;
   const held = row && row.style && typeof getComputedStyle === 'function' ? getComputedStyle(row).height : '';
   const was = held ? row.style.height : '';

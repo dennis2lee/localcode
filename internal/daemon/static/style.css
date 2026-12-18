@@ -716,7 +716,14 @@ mark.find-hit.current {
   font-weight: 600;
 }
 /* The argument gets whatever room is left and is cut off rather than
-   wrapped: a long shell command must not turn one line into five. */
+   wrapped: a long shell command must not turn one line into five.
+
+   The argument and the state are faint by their colour, not by opacity.
+   In WebKit, which draws the macOS app, an element with opacity below 1
+   gets a layer of its own, and every frame walks every layer. Two on
+   each tool call made the frame after a keystroke cost 6.4 to 7.2 ms
+   with 38,000 elements in the transcript and 13 ms with 80,000, against
+   2.9 to 4.2 and 2.8 to 3.3 ms with these two drawn by colour. */
 #transcript .msg-toolcall .arg,
 #task-modal-body .msg-toolcall .arg {
   flex: 1 1 auto;
@@ -725,16 +732,18 @@ mark.find-hit.current {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--f-mono);
-  opacity: 0.85;
+  color: color-mix(in srgb, currentColor 85%, transparent);
 }
 #transcript .msg-toolcall .state,
-#task-modal-body .msg-toolcall .state { flex: none; opacity: 0.7; }
+#task-modal-body .msg-toolcall .state { flex: none; color: color-mix(in srgb, currentColor 70%, transparent); }
 #transcript .msg-toolcall.running .state,
-#task-modal-body .msg-toolcall.running .state { color: var(--run); opacity: 1; }
+#task-modal-body .msg-toolcall.running .state { color: var(--run); }
 #transcript .msg-toolcall.running .marker,
 #task-modal-body .msg-toolcall.running .marker { animation: toolpulse 1s ease-in-out infinite; }
-#transcript .msg-toolcall.failed .marker, #transcript .msg-toolcall.failed .state,
-#task-modal-body .msg-toolcall.failed .marker, #task-modal-body .msg-toolcall.failed .state { color: var(--err); }
+#transcript .msg-toolcall.failed .marker,
+#task-modal-body .msg-toolcall.failed .marker { color: var(--err); }
+#transcript .msg-toolcall.failed .state,
+#task-modal-body .msg-toolcall.failed .state { color: color-mix(in srgb, var(--err) 70%, transparent); }
 #transcript .msg-toolcall .detail,
 #task-modal-body .msg-toolcall .detail {
   white-space: pre-wrap;
@@ -2662,10 +2671,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .session-item.archived:hover { background: none; }
 
 /* The time beside a turn boundary, when /timestamps is on. Faint and to
-   the side: it is there to be looked up, not read. */
+   the side: it is there to be looked up, not read. Faint by its colour,
+   not by opacity, for the reason the tool calls' arguments are (see
+   .msg-toolcall .arg). */
 .turn-time {
   margin-left: .6em;
   font-size: .85em;
-  opacity: .55;
+  color: color-mix(in srgb, currentColor 55%, transparent);
   font-variant-numeric: tabular-nums;
 }

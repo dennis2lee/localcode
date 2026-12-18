@@ -62,10 +62,14 @@ test('the row around the box keeps its height while the box is measured', async 
   row.appendChild(input);
   row.style.height = '';         // what a browser reads for no inline height
   input.style.width = '600px';
+  // A box 40 high holding 34: read as it stands, its scrollHeight is its
+  // own height, and only the collapse says how much it holds.
+  input.clientHeight = 40;
   let rowWhileMeasured = null;
   Object.defineProperty(input, 'scrollHeight', {
     configurable: true,
     get: () => {
+      if (input.style.height !== 'auto') return 40;
       rowWhileMeasured = row.style.height;
       return 34;
     },
@@ -74,4 +78,73 @@ test('the row around the box keeps its height while the box is measured', async 
   assert.equal(rowWhileMeasured, '82.6667px', 'the row moved while the box was collapsed to be measured');
   assert.equal(row.style.height, '', 'the row kept a height after the measurement');
   assert.equal(input.style.height, '34px');
+});
+
+// A box measured by collapsing it lays out the page twice more, and WebKit
+// lays out all of it each time. While what is in the box reaches past it,
+// its scrollHeight read as it stands is the height it needs: a key that
+// keeps the box's height, or adds a line, does not collapse it.
+//
+// box is the box as a browser reports it: holding contents high, drawn
+// height high, of which the border takes 2. Read as it stands, its
+// scrollHeight is the larger of what it holds and what it shows.
+function box(app, { contents, height }) {
+  const input = app.el('input');
+  input.style.width = '600px';
+  input.style.height = height + 'px';
+  input.clientHeight = height - 2;
+  const seen = { collapsed: false };
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    get: () => {
+      if (input.style.height === 'auto') {
+        seen.collapsed = true;
+        return contents;
+      }
+      return Math.max(contents, input.clientHeight);
+    },
+  });
+  return { input, seen };
+}
+
+test('a key that keeps the box at its height does not collapse it', async () => {
+  const app = await load();
+  const { input, seen } = box(app, { contents: 37, height: 37 });
+  app.autoResizeInput();
+  assert.equal(seen.collapsed, false, 'the box was collapsed to measure what it already showed');
+  assert.equal(input.style.height, '37px');
+});
+
+test('a key that adds a line grows the box without collapsing it', async () => {
+  const app = await load();
+  const { input, seen } = box(app, { contents: 58, height: 37 });
+  app.autoResizeInput();
+  assert.equal(seen.collapsed, false, 'the box was collapsed to measure a line added');
+  assert.equal(input.style.height, '58px');
+});
+
+test('a line taken out shrinks the box', async () => {
+  const app = await load();
+  const { input, seen } = box(app, { contents: 37, height: 58 });
+  app.autoResizeInput();
+  assert.equal(seen.collapsed, true);
+  assert.equal(input.style.height, '37px', 'the box kept the height of a line taken out');
+});
+
+// The numbers WebKit reported at a page zoom of 1.1, for a box 59 high
+// with one line in it: clientHeight 57, and scrollHeight 58 read as it
+// stands, which is more than clientHeight. Taken as contents past the
+// box, they kept it at two lines' height with one line in it.
+test('a line taken out shrinks the box at a page zoom WebKit rounds', async () => {
+  const app = await load();
+  const input = app.el('input');
+  input.style.width = '600px';
+  input.style.height = '59px';
+  input.clientHeight = 57;
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    get: () => (input.style.height === 'auto' ? 38 : 58),
+  });
+  app.autoResizeInput();
+  assert.equal(input.style.height, '38px', 'the box kept the height of a line taken out');
 });

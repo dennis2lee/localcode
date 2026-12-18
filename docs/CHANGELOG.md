@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.204.3
+
+A keystroke in a conversation left open for days costs the macOS app about a quarter of what it did.
+
+**Fixed**
+
+* A tool call's arguments and state are drawn faint by their colour, not by opacity. In WKWebView, which draws the macOS app, an element with opacity below 1 gets a layer of its own, and the frame after each keystroke walks every layer. Two on every tool call made that frame cost 6.4 to 7.2 ms with 38,000 elements in the transcript and 13 ms with 80,000. It is 2.9 to 4.2 ms and 2.8 to 3.3 ms now. The time beside a turn (`/timestamps`) is drawn the same way.
+* The prompt box is measured without collapsing it, except after a line was taken out. The keystroke's script in WKWebView with 38,000 elements: 1.75 ms in v0.204.1 and v0.204.2, 0.55 ms now. With 80,000: 3.65 ms, and 1.07 ms now.
+* Measured with turns of six tool calls and a reply each. A day of use is roughly 16,000 to 49,000 elements. Korean and other composed input sends four of these keystrokes a syllable.
+
 ## v0.204.2
 
 Typing in the prompt box stays as fast in a conversation that has been open all day as in a new one.
