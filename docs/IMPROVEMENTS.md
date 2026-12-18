@@ -11,6 +11,7 @@ The work this table tracked is closed as of v0.184.0. Item 35's edit-time syntax
 | Coverage | Item 64 verified in v0.182.0 on a macOS runner. |
 | SSH terminals | Item 67's four open cases accepted as limits in v0.182.0. Item 69, connections and browser tabs restored after a restart, done in v0.185.0. |
 | Config messages | Item 70 open: a value expanded from `{env:NAME}` can appear in a config message. |
+| Web UI in WKWebView | Item 71 open: elements faint by opacity outside the transcript, and the costs that still grow with a transcript left open. |
 
 The summary said these four areas were open until v0.184.0. Items 64 and 67 had been closed in v0.182.0 without this table following.
 
@@ -673,6 +674,14 @@ Completed findings remain in this list to preserve item numbers and release hist
     * A message about a setting names the value it refuses, as it did before v0.199.0: `default_profile "X" not found in profiles`, `autoupdate is "X"`, a permission rule, opencode's `share`. When X came from `{env:NAME}`, the message shows what the variable holds. No message quotes an `api_key` or a header value, and from v0.199.0 none quotes an MCP server's `url`, whose query is where a token goes.
     * Found by review of v0.199.0, which adds the line and column to these messages and changes none of the values they quote. Decided with a second model before release: keep USAGE accurate about it, fix the `url` message, and record redaction here.
     * A fix: record which bytes of each expanded string came from a variable, carry that through decoding, the opencode reader and validation, and have every message that quotes a value write `{env:NAME}` for those bytes. About 40 messages quote a value.
+
+71. **Web UI in WKWebView: elements faint by opacity outside the transcript, and what still grows with a transcript left open. Open.**
+
+    * v0.204.3 draws the transcript's repeated faint parts by colour. In WKWebView, which draws the macOS app, an element with opacity below 1 gets a layer of its own, and the frame after every keystroke walks every layer.
+    * Still faint by opacity: the SSH panel's faint text (`.ssh-faint`, two spans a dim line; 5,000 lines of scrollback added 3.5 ms a keystroke), an idle conversation's light in the sidebar (`.session-led.idle`) and an archived conversation's row (`.session-item.archived`; 300 idle and 100 archived added 0.6 ms). Faint text in a terminal takes its colour from a palette class or an inline colour, so drawing it by colour needs the colour in a custom property.
+    * Still growing with a transcript left open, measured in WKWebView at 80,000 elements against 8,000: a change of the transcript's width 57 ms against 12, a tool call appended 11 against 8 ms, memory about 370 MB against 95. A bound that drops the oldest turns was reviewed three rounds and left out of v0.204.3 (branch `wip/transcript-bound`): it removes nodes from a live page, and its reviews kept finding defects in that.
+    * A position other than static gives an element a layer too, and the stylesheet guard (test/webui/transcript_layers.test.js) does not police it: it is too common in the stylesheet to list. `position: relative` on every tool call's state at 80,000 elements made the frame after a keystroke 9.3 ms against 3.4.
+    * Found by review of v0.204.3.
 
 ## UI ideas
 

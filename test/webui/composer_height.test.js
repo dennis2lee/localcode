@@ -93,7 +93,14 @@ function box(app, { contents, height }) {
   input.style.width = '600px';
   input.style.height = height + 'px';
   input.clientHeight = height - 2;
-  const seen = { collapsed: false };
+  const seen = { collapsed: false, writes: 0 };
+  const style = input.style;
+  let h = style.height;
+  Object.defineProperty(style, 'height', {
+    configurable: true,
+    get: () => h,
+    set: (v) => { seen.writes++; h = v; },
+  });
   Object.defineProperty(input, 'scrollHeight', {
     configurable: true,
     get: () => {
@@ -112,6 +119,7 @@ test('a key that keeps the box at its height does not collapse it', async () => 
   const { input, seen } = box(app, { contents: 37, height: 37 });
   app.autoResizeInput();
   assert.equal(seen.collapsed, false, 'the box was collapsed to measure what it already showed');
+  assert.equal(seen.writes, 0, 'the box\'s height was set to what it already was');
   assert.equal(input.style.height, '37px');
 });
 
@@ -147,4 +155,15 @@ test('a line taken out shrinks the box at a page zoom WebKit rounds', async () =
   });
   app.autoResizeInput();
   assert.equal(input.style.height, '38px', 'the box kept the height of a line taken out');
+});
+
+// The shrink is seen only because the box's own border makes the room
+// inside it less than the height set: see autoResizeInput.
+test('the box is border-box with a border, which is what shows a line taken out', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'internal', 'daemon', 'static', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const input = /(^|\n)#input \{([^}]*)\}/.exec(css);
+  assert.ok(input, 'no #input rule');
+  assert.match(input[2], /\bborder:\s*1px solid\b/);
+  assert.doesNotMatch(input[2], /box-sizing:\s*content-box/);
+  assert.match(css, /(^|\n)\* \{ box-sizing: border-box; \}/);
 });

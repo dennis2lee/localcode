@@ -364,6 +364,13 @@ function retryQueueSoon() {
 // with one line in it reports a clientHeight of 57 and a scrollHeight of
 // 58, which reads as contents past the box and kept it from shrinking.
 //
+// The shrink is seen only because of the box's border. The box is
+// border-box with a 1 px border (style.css #input), so the room inside
+// it is 2 px less than the height set, and a box holding a line less
+// reports that room as its scrollHeight: less than the height set.
+// Without the border, scrollHeight would never read below the height
+// set, and the box would never shrink.
+//
 // WebKit, which draws the desktop app on macOS, lays out the whole page
 // at every read that needs a layout, the row held or not: each read
 // after the first cost as much as the key itself. Measured in WKWebView

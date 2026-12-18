@@ -2,13 +2,14 @@
 
 ## v0.204.3
 
-A keystroke in a conversation left open for days costs the macOS app about a quarter of what it did.
+In the macOS app, typing in a conversation left open for days no longer waits on every tool call the conversation holds.
 
 **Fixed**
 
-* A tool call's arguments and state are drawn faint by their colour, not by opacity. In WKWebView, which draws the macOS app, an element with opacity below 1 gets a layer of its own, and the frame after each keystroke walks every layer. Two on every tool call made that frame cost 6.4 to 7.2 ms with 38,000 elements in the transcript and 13 ms with 80,000. It is 2.9 to 4.2 ms and 2.8 to 3.3 ms now. The time beside a turn (`/timestamps`) is drawn the same way.
-* The prompt box is measured without collapsing it, except after a line was taken out. The keystroke's script in WKWebView with 38,000 elements: 1.75 ms in v0.204.1 and v0.204.2, 0.55 ms now. With 80,000: 3.65 ms, and 1.07 ms now.
-* Measured with turns of six tool calls and a reply each. A day of use is roughly 16,000 to 49,000 elements. Korean and other composed input sends four of these keystrokes a syllable.
+* A tool call's arguments and state are drawn faint by their colour, not by opacity. In WKWebView, which draws the macOS app, an element with opacity below 1 forms a stacking context, and on a page that also has code blocks scrolling sideways, each frame walked every one of them. With two on every tool call, the frame after a keystroke cost 13 ms with 1,482 tool calls in the transcript and 28 ms with 3,002. It is about 3 ms now at both. The time beside a turn (`/timestamps`) is drawn the same way.
+* The same walk ran for every event of a turn in flight, and keys waited behind it. With 1,482 tool calls, a piece of streamed text cost 18 ms and a tool call's start and end 38 ms. They are 5 ms and 11 ms now.
+* The prompt box is measured without collapsing it, except after a line was taken out. The keystroke's script with 1,482 tool calls: 3.65 ms in v0.204.1 and v0.204.2, 1.07 ms now.
+* Korean and other composed input fires the prompt box's `input` event five times a syllable, and each paid the frame and the script above.
 
 ## v0.204.2
 

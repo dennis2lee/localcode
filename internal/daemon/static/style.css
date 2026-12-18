@@ -720,10 +720,12 @@ mark.find-hit.current {
 
    The argument and the state are faint by their colour, not by opacity.
    In WebKit, which draws the macOS app, an element with opacity below 1
-   gets a layer of its own, and every frame walks every layer. Two on
-   each tool call made the frame after a keystroke cost 6.4 to 7.2 ms
-   with 38,000 elements in the transcript and 13 ms with 80,000, against
-   2.9 to 4.2 and 2.8 to 3.3 ms with these two drawn by colour. */
+   forms a stacking context, and on a page that also has code blocks
+   scrolling sideways, every frame and every scroll walks all of them.
+   Two on each tool call made the frame after a keystroke cost 13 ms
+   with 1,482 tool calls in the transcript and 28 ms with 3,002, against
+   about 3 ms with these two drawn by colour. The argument still has a
+   layer for its overflow, which costs about 1 ms. */
 #transcript .msg-toolcall .arg,
 #task-modal-body .msg-toolcall .arg {
   flex: 1 1 auto;
