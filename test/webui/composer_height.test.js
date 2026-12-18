@@ -159,8 +159,10 @@ test('a line taken out shrinks the box at a page zoom WebKit rounds', async () =
 
 // The shrink is seen only because the box's own border makes the room
 // inside it less than the height set: see autoResizeInput. So the box
-// keeps a border at its top and bottom, and stays border-box, whatever
-// rule reaches it.
+// keeps a border at its top and bottom, and stays border-box. The check
+// reads the rules that name the box (#input), and bare textarea or * not
+// scoped under another id; a rule that reaches the box another way is
+// not seen.
 test('the box is border-box with a border, which is what shows a line taken out', () => {
   const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'internal', 'daemon', 'static', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const reaching = [];
