@@ -9,7 +9,7 @@ The work this table tracked is closed as of v0.184.0. Item 35's edit-time syntax
 | Orchestration | Item 36 closed in v0.184.0. Concurrent permission display: identical requests take one answer. Child-session retention: decided, children are kept with no cleanup policy. |
 | Client behavior | The UI ideas below are done as of v0.184.0, except the light theme and mobile layout, which were declined. |
 | Coverage | Item 64 verified in v0.182.0 on a macOS runner. |
-| SSH terminals | Item 67's four open cases accepted as limits in v0.182.0. Item 69, connections and browser tabs restored after a restart, done in v0.185.0. |
+| SSH terminals | Item 67's four open cases accepted as limits in v0.182.0. Item 69, connections and browser tabs restored after a restart, done in v0.185.0. Item 72 open: concealed text with a colour is drawn. |
 | Config messages | Item 70 open: a value expanded from `{env:NAME}` can appear in a config message. |
 | Web UI in WKWebView | Item 71 open: elements faint by opacity outside the transcript, and the costs that still grow with a transcript left open. |
 
@@ -677,11 +677,16 @@ Completed findings remain in this list to preserve item numbers and release hist
 
 71. **Web UI in WKWebView: elements faint by opacity outside the transcript, and what still grows with a transcript left open. Open.**
 
-    * v0.204.3 draws the transcript's repeated faint parts by colour. In WKWebView, which draws the macOS app, an element with opacity below 1 gets a layer of its own, and the frame after every keystroke walks every layer.
-    * Still faint by opacity: the SSH panel's faint text (`.ssh-faint`, two spans a dim line; 5,000 lines of scrollback added 3.5 ms a keystroke), an idle conversation's light in the sidebar (`.session-led.idle`) and an archived conversation's row (`.session-item.archived`; 300 idle and 100 archived added 0.6 ms). Faint text in a terminal takes its colour from a palette class or an inline colour, so drawing it by colour needs the colour in a custom property.
+    * v0.204.3 draws the transcript's repeated faint parts by colour. In WKWebView, which draws the macOS app, an element with opacity below 1 forms a stacking context, and on a page that also has code blocks scrolling sideways, every frame and every scroll walks all of them.
+    * Still faint by opacity: the SSH panel's faint text (`.ssh-faint`, one span a faint run; 5,000 lines of scrollback, every line faint, added 3.5 ms a keystroke while the panel is open; a hidden or collapsed panel is `display: none` and costs nothing), an idle conversation's light in the sidebar (`.session-led.idle`) and an archived conversation's row (`.session-item.archived`; 300 idle and 100 archived added 0.6 ms). Faint text in a terminal takes its colour from a palette class (`.f0` to `.f15`, after `.ssh-faint` in the sheet) or an inline colour, so drawing it by colour needs the colour in a custom property. Opacity also fades a faint run's background, and colour would not: a visible change. Reverse video and conceal need their own order.
     * Still growing with a transcript left open, measured in WKWebView at 80,000 elements against 8,000: a change of the transcript's width 57 ms against 12, a tool call appended 11 against 8 ms, memory about 370 MB against 95. A bound that drops the oldest turns was reviewed three rounds and left out of v0.204.3 (branch `wip/transcript-bound`): it removes nodes from a live page, and its reviews kept finding defects in that.
-    * A position other than static gives an element a layer too, and the stylesheet guard (test/webui/transcript_layers.test.js) does not police it: it is too common in the stylesheet to list. `position: relative` on every tool call's state at 80,000 elements made the frame after a keystroke 9.3 ms against 3.4.
-    * Found by review of v0.204.3.
+    * A position other than static, and z-index, give an element a layer too, and the stylesheet guard (test/webui/transcript_layers.test.js) does not police them: they are too common in the stylesheet to list. `position: relative` on every tool call's state at 80,000 elements made the frame after a keystroke 9.3 ms against 3.4.
+    * Found by review of v0.204.3. Decided with a second model before release: these go in a following release with their own review.
+
+72. **SSH terminal: concealed text with a colour is drawn. Open.**
+
+    * `.ssh-conceal { color: transparent; }` comes before the palette classes `.f0` to `.f15` in the stylesheet, with the same specificity, and an inline colour beats any class. Chrome computes a run with `f3 ssh-conceal` as `rgb(229, 192, 123)` and a run with an inline red as `rgb(255, 0, 0)`. A run with no colour of its own is concealed.
+    * Found by review of v0.204.3, outside its change.
 
 ## UI ideas
 

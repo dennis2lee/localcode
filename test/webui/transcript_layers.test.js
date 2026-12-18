@@ -1,22 +1,28 @@
 'use strict';
 
 // In WKWebView, which draws the macOS app, an element with opacity below 1
-// gets a render layer of its own, and the frame after every keystroke walks
-// every layer on the page. An element drawn once per tool call or once per
-// turn is drawn thousands of times in a conversation left open for days:
-// two per tool call made that frame 13 ms with 80,000 elements in the
-// transcript, against 3 ms with the two drawn faint by their colour.
+// forms a stacking context, and on a page that also has code blocks
+// scrolling sideways, every frame and every scroll walks all of them. An
+// element drawn once per tool call or once per turn is drawn thousands of
+// times in a conversation left open for days: two per tool call made the
+// frame after a keystroke 13 ms with 1,482 tool calls in the transcript,
+// against 3 ms with the two drawn faint by their colour.
 //
 // So no rule in the stylesheet may give opacity other than 1, in any form,
 // except the ones listed below, each with what it stands for. A new one
 // is drawn faint by its colour, color-mix(in srgb, currentColor N%,
 // transparent), or listed here with its reason. The same holds for the
-// other properties that give an element a layer of its own: transform,
-// filter, backdrop-filter, will-change, mix-blend-mode and isolation.
-// Added to a part of every tool call at 80,000 elements, each made that
-// frame 6.3 to 10.9 ms against 3.4. (A position other than static does
-// too, and is too common in the stylesheet to list: docs/IMPROVEMENTS.md
-// item 71.)
+// other properties that give an element a layer of its own in WebKit:
+// transform and its parts (translate, scale, rotate), filter,
+// backdrop-filter, will-change, mix-blend-mode, isolation, perspective,
+// clip-path, mask and contain with paint. Measured: transform, filter,
+// will-change and mix-blend-mode on every tool call's state at 1,482 tool
+// calls made the frame 6.3 to 9.3 ms against 3.4. The rest are by WebKit's
+// source. An animation that changes one of them is listed too, and none
+// may hold its last frame (fill mode forwards or both), which would keep
+// the layer after it ends. Position other than static and z-index make
+// layers as well, and are too common in the stylesheet to list:
+// docs/IMPROVEMENTS.md item 71.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -24,6 +30,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SHEET = fs.readFileSync(path.join(__dirname, '..', '..', 'internal', 'daemon', 'static', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
+const TEXT = SHEET.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const ALLOWED = new Map([
   ['#transcript .msg-user.pending', 'a prompt not yet confirmed: one, or the few in the queue'],
@@ -55,12 +62,19 @@ const LAYERED = new Map([
   ['#settings-modal .setting-switch:checked::before', 'a switch in the settings window'],
 ]);
 
-// The rules with a declaration block, @-rule wrappers and nesting peeled
-// off, comments dropped. Keyframe steps (0%, from, to) are not selectors
-// and are skipped: an animation runs on one element at a time.
-function rules(css) {
+const ANIMATED = new Map([
+  ['toolpulse', 'the marker of a tool call or a thought in flight'],
+  ['pulse', 'one dot a connection while it is active'],
+  ['led-blink', 'a light while its service is degraded'],
+  ['session-led-pulse', 'a running conversation\'s light'],
+]);
+
+const LAYER_PROPS = 'transform|translate|scale|rotate|filter|backdrop-filter|will-change|mix-blend-mode|isolation|perspective|clip-path|mask|mask-image|contain';
+
+// The rules with a declaration block, @-rule wrappers peeled off.
+// Keyframe steps (0%, from, to) are not selectors: keyframes() reads them.
+function rules(text) {
   const out = [];
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const re = /([^{}]+)\{([^{}]*)\}/g;
   let m;
   while ((m = re.exec(text)) !== null) {
@@ -71,32 +85,65 @@ function rules(css) {
   return out;
 }
 
+// Each @keyframes by name, with the bodies of its steps.
+function keyframes(text) {
+  const out = [];
+  const re = /@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    let depth = 1;
+    let i = re.lastIndex;
+    for (; i < text.length && depth > 0; i++) {
+      if (text[i] === '{') depth++;
+      else if (text[i] === '}') depth--;
+    }
+    const inner = text.slice(re.lastIndex, i - 1);
+    out.push({ name: m[1], bodies: [...inner.matchAll(/\{([^{}]*)\}/g)].map((x) => x[1]) });
+  }
+  return out;
+}
+
 // Every opacity a block declares that is not 1: a number, a percentage,
 // var() or calc() alike.
 function faint(body) {
-  return [...body.matchAll(/(?:^|;)\s*opacity\s*:\s*([^;]+)/gi)]
-    .map((m) => m[1].replace(/!important/i, '').trim())
+  return [...body.matchAll(/(?:^|[;{}])\s*opacity\s*:\s*([^;{}]+)/gi)]
+    .map((m) => m[1].replace(/!\s*important/i, '').trim())
     .filter((v) => !/^(1(\.0+)?|100(\.0+)?%)$/.test(v));
 }
 
-// Every transform, filter, backdrop-filter, will-change, mix-blend-mode
-// or isolation a block declares, other than the values that leave no
-// layer.
+// Every layer-making property a block declares, other than the values
+// that leave no layer. A -webkit- prefix counts as the property.
 function layered(body) {
-  return [...body.matchAll(/(?:^|;)\s*(transform|filter|backdrop-filter|will-change|mix-blend-mode|isolation)\s*:\s*([^;]+)/gi)]
-    .map((m) => [m[1].toLowerCase(), m[2].replace(/!important/i, '').trim().toLowerCase()])
-    .filter(([prop, v]) => !(v === 'none' || v === 'initial' || v === 'unset' || (prop === 'will-change' && v === 'auto') || (prop === 'mix-blend-mode' && v === 'normal') || (prop === 'isolation' && v === 'auto')));
+  const re = new RegExp(`(?:^|[;{}])\\s*(?:-webkit-)?(${LAYER_PROPS})\\s*:\\s*([^;{}]+)`, 'gi');
+  return [...body.matchAll(re)]
+    .map((m) => [m[1].toLowerCase(), m[2].replace(/!\s*important/i, '').trim().toLowerCase()])
+    .filter(([prop, v]) => {
+      if (['none', 'initial', 'unset', 'revert'].includes(v)) return false;
+      if (prop === 'will-change' || prop === 'isolation') return v !== 'auto';
+      if (prop === 'mix-blend-mode') return v !== 'normal';
+      if (prop === 'contain') return /\b(paint|strict|content)\b/.test(v);
+      return true;
+    });
 }
 
 test('the stylesheet parses into rules', () => {
-  const all = rules(SHEET);
+  const all = rules(TEXT);
   assert.ok(all.length > 500, `only ${all.length} rules read`);
   assert.ok(all.some((r) => r.selectors.includes('#transcript .msg-user.pending')), 'the pending prompt\'s rule is not where it was');
 });
 
+// A declaration beside a nested rule is in no block rules() reads. Every
+// declaration in the sheet must be in one it reads, or in a keyframe step.
+test('every opacity and layer the sheet declares is in a rule this test reads', () => {
+  const inBlocks = (fn) => rules(TEXT).reduce((n, r) => n + fn(r.body).length, 0)
+    + keyframes(TEXT).reduce((n, k) => n + k.bodies.reduce((a, b) => a + fn(b).length, 0), 0);
+  assert.equal(faint(TEXT).length, inBlocks(faint), 'an opacity outside any rule read: is a rule nested?');
+  assert.equal(layered(TEXT).length, inBlocks(layered), 'a layer outside any rule read: is a rule nested?');
+});
+
 test('nothing is faint by opacity but what is listed', () => {
   const found = [];
-  for (const r of rules(SHEET)) {
+  for (const r of rules(TEXT)) {
     if (faint(r.body).length === 0) continue;
     for (const s of r.selectors) if (!ALLOWED.has(s)) found.push(s);
   }
@@ -105,24 +152,32 @@ test('nothing is faint by opacity but what is listed', () => {
 
 test('nothing else has a layer of its own but what is listed', () => {
   const found = [];
-  for (const r of rules(SHEET)) {
+  for (const r of rules(TEXT)) {
     if (layered(r.body).length === 0) continue;
     for (const s of r.selectors) if (!LAYERED.has(s)) found.push(s);
   }
   assert.deepEqual(found, [], 'these give an element a layer of its own: do without, or list them with a reason');
-  const stale = [...LAYERED.keys()].filter((s) => !rules(SHEET).some((r) => r.selectors.includes(s) && layered(r.body).length > 0));
+  const stale = [...LAYERED.keys()].filter((s) => !rules(TEXT).some((r) => r.selectors.includes(s) && layered(r.body).length > 0));
   assert.deepEqual(stale, [], 'no longer layered: take these off the list');
+});
+
+test('only the listed animations change a layer, and none holds its last frame', () => {
+  const changing = keyframes(TEXT).filter((k) => k.bodies.some((b) => faint(b).length > 0 || layered(b).length > 0)).map((k) => k.name);
+  assert.deepEqual(changing.filter((n) => !ANIMATED.has(n)), [], 'these animations change a layer: list them with a reason');
+  assert.deepEqual([...ANIMATED.keys()].filter((n) => !changing.includes(n)), [], 'no longer changes a layer: take these off the list');
+  const held = rules(TEXT).filter((r) => /(?:^|;)\s*animation(?:-fill-mode)?\s*:[^;]*\b(forwards|both)\b/i.test(r.body)).flatMap((r) => r.selectors);
+  assert.deepEqual(held, [], 'an animation that holds its last frame keeps its layer');
 });
 
 test('every listed rule is still faint by opacity', () => {
   const faintSelectors = new Set();
-  for (const r of rules(SHEET)) if (faint(r.body).length > 0) for (const s of r.selectors) faintSelectors.add(s);
+  for (const r of rules(TEXT)) if (faint(r.body).length > 0) for (const s of r.selectors) faintSelectors.add(s);
   const stale = [...ALLOWED.keys()].filter((s) => !faintSelectors.has(s));
   assert.deepEqual(stale, [], 'no longer faint by opacity: take these off the list');
 });
 
 test('the tool call parts and the turn time are faint by colour, in the transcript and the task window', () => {
-  const body = (sel) => rules(SHEET).filter((r) => r.selectors.includes(sel)).map((r) => r.body).join(';');
+  const body = (sel) => rules(TEXT).filter((r) => r.selectors.includes(sel)).map((r) => r.body).join(';');
   for (const where of ['#transcript', '#task-modal-body']) {
     assert.match(body(`${where} .msg-toolcall .arg`), /color:\s*color-mix\(in srgb, currentColor 85%, transparent\)/, where);
     assert.match(body(`${where} .msg-toolcall .state`), /color:\s*color-mix\(in srgb, currentColor 70%, transparent\)/, where);

@@ -158,12 +158,29 @@ test('a line taken out shrinks the box at a page zoom WebKit rounds', async () =
 });
 
 // The shrink is seen only because the box's own border makes the room
-// inside it less than the height set: see autoResizeInput.
+// inside it less than the height set: see autoResizeInput. So the box
+// keeps a border at its top and bottom, and stays border-box, whatever
+// rule reaches it.
 test('the box is border-box with a border, which is what shows a line taken out', () => {
   const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '..', 'internal', 'daemon', 'static', 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const input = /(^|\n)#input \{([^}]*)\}/.exec(css);
-  assert.ok(input, 'no #input rule');
-  assert.match(input[2], /\bborder:\s*1px solid\b/);
-  assert.doesNotMatch(input[2], /box-sizing:\s*content-box/);
+  const reaching = [];
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1].split(',').map((x) => x.trim());
+    // A selector reaches the box if its last part names #input, or is a
+    // bare textarea or * not scoped under another element's id.
+    const hit = selectors.some((sel) => {
+      const last = sel.split(/[\s>+~]+/).pop();
+      if (/#input(?![\w-])/.test(last)) return true;
+      return /^(textarea|\*)(?![\w-])/.test(last) && !/#(?!input(?![\w-]))[\w-]+/.test(sel);
+    });
+    if (hit) reaching.push({ selectors: m[1].trim(), body: m[2] });
+  }
+  const decl = (re) => reaching.flatMap((r) => [...r.body.matchAll(re)].map((x) => `${r.selectors}: ${x[0].trim()}`));
+  const main = reaching.find((r) => r.selectors === '#input');
+  assert.ok(main, 'no #input rule');
+  assert.match(main.body, /(?:^|;)\s*border:\s*[1-9]\d*(\.\d+)?px solid\b/);
+  assert.deepEqual(decl(/(?:^|;)\s*border(?:-top|-bottom)?(?:-width)?\s*:\s*(0|0px|none|hidden)\s*(?:;|$)/gi), [], 'a rule takes the box\'s border away');
+  assert.deepEqual(decl(/(?:^|;)\s*border(?:-top|-bottom)?(?:-style)?\s*:\s*[^;]*\b(none|hidden)\b/gi), [], 'a rule takes the box\'s border away');
+  assert.deepEqual(decl(/(?:^|;)\s*box-sizing\s*:\s*content-box/gi), [], 'a rule makes the box content-box');
   assert.match(css, /(^|\n)\* \{ box-sizing: border-box; \}/);
 });

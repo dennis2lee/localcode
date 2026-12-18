@@ -725,7 +725,8 @@ mark.find-hit.current {
    Two on each tool call made the frame after a keystroke cost 13 ms
    with 1,482 tool calls in the transcript and 28 ms with 3,002, against
    about 3 ms with these two drawn by colour. The argument still has a
-   layer for its overflow, which costs about 1 ms. */
+   layer for its overflow, which costs about 0.5 ms with 1,482 tool
+   calls. */
 #transcript .msg-toolcall .arg,
 #task-modal-body .msg-toolcall .arg {
   flex: 1 1 auto;

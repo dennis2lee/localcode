@@ -2,14 +2,14 @@
 
 ## v0.204.3
 
-In the macOS app, typing in a conversation left open for days no longer waits on every tool call the conversation holds.
+In the macOS app, the frame after a keystroke in a conversation with 3,002 tool calls is about 3 ms, against 28 ms before.
 
 **Fixed**
 
 * A tool call's arguments and state are drawn faint by their colour, not by opacity. In WKWebView, which draws the macOS app, an element with opacity below 1 forms a stacking context, and on a page that also has code blocks scrolling sideways, each frame walked every one of them. With two on every tool call, the frame after a keystroke cost 13 ms with 1,482 tool calls in the transcript and 28 ms with 3,002. It is about 3 ms now at both. The time beside a turn (`/timestamps`) is drawn the same way.
-* The same walk ran for every event of a turn in flight, and keys waited behind it. With 1,482 tool calls, a piece of streamed text cost 18 ms and a tool call's start and end 38 ms. They are 5 ms and 11 ms now.
+* The same walk ran for every event of a turn in flight, on the thread that also handles keys. With 1,482 tool calls, a piece of streamed text cost 18 ms and a tool call's start and end 38 ms. They are 5 ms and 11 ms now.
 * The prompt box is measured without collapsing it, except after a line was taken out. The keystroke's script with 1,482 tool calls: 3.65 ms in v0.204.1 and v0.204.2, 1.07 ms now.
-* Korean and other composed input fires the prompt box's `input` event five times a syllable, and each paid the frame and the script above.
+* Korean and other composed input fires the prompt box's `input` event four or five times a syllable and draws three or four frames, so a syllable paid these costs several times.
 
 ## v0.204.2
 
