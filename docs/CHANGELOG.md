@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.204.2
+
+Typing in the prompt box stays as fast in a conversation that has been open all day as in a new one.
+
+**Fixed**
+
+* Each keystroke in the prompt box measured the box in a way that laid out the whole conversation on screen again. A conversation that stays open is not cut back to the end an opened one starts with, so the cost grew for as long as the window stayed on it. Measured in Chrome with 38,000 elements on screen: 3 to 4 ms a keystroke before, 0.1 ms after, at display scales of 100%, 125% and 150% and page zooms of 90% to 110%.
+
 ## v0.204.1
 
 Apps on this computer works on a Windows account where every program runs as administrator.

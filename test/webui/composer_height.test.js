@@ -43,3 +43,35 @@ test('a box with a width is measured as before', async () => {
   app.autoResizeInput();
   assert.equal(input.style.height, '72px');
 });
+
+// Collapsing the box to measure it moved everything above it: the row
+// shrank, the transcript grew, and reading scrollHeight laid the whole
+// transcript out again, once a keystroke. The row holds its height while
+// the box is measured, and lets go after.
+//
+// At the exact height the row was laid out at: at a display scale of 1.5
+// that is a fraction of a pixel, and a row held at the rounded height
+// moved all the same.
+test('the row around the box keeps its height while the box is measured', async () => {
+  let row = null;
+  const app = await load({
+    globals: { getComputedStyle: (el) => ({ height: el === row ? '82.6667px' : 'auto' }) },
+  });
+  const input = app.el('input');
+  row = app.document.createElement('footer');
+  row.appendChild(input);
+  row.style.height = '';         // what a browser reads for no inline height
+  input.style.width = '600px';
+  let rowWhileMeasured = null;
+  Object.defineProperty(input, 'scrollHeight', {
+    configurable: true,
+    get: () => {
+      rowWhileMeasured = row.style.height;
+      return 34;
+    },
+  });
+  app.autoResizeInput();
+  assert.equal(rowWhileMeasured, '82.6667px', 'the row moved while the box was collapsed to be measured');
+  assert.equal(row.style.height, '', 'the row kept a height after the measurement');
+  assert.equal(input.style.height, '34px');
+});

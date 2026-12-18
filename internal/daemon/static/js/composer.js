@@ -339,10 +339,29 @@ function retryQueueSoon() {
 // Hence also the resize listener in main.js. A window that gains a size
 // is the one moment a stale height can be corrected, and until now no
 // code ran there.
+//
+// The row the box sits in keeps its height while the box is collapsed to
+// be measured. Without that, the collapse moved the transcript above it,
+// and reading scrollHeight laid out the whole conversation on screen,
+// once a keystroke. The live transcript is never cut back to the tail an
+// opened conversation starts with, so that cost grew for as long as the
+// window stayed open. Measured in Chrome with 38,000 elements on screen:
+// 3 to 4 ms a keystroke, and 0.05 to 0.07 ms with the row held, at
+// display scales 1, 1.25 and 1.5.
+//
+// The computed height, not offsetHeight: offsetHeight is rounded to a
+// whole pixel, and at a display scale of 1.25 or 1.5 the row is not a
+// whole number of pixels high. Held at the rounded height, the row still
+// moved, and the cost was the same as not holding it.
 export function autoResizeInput() {
   if (!inputEl.offsetWidth) return;
+  const row = inputEl.parentNode;
+  const held = row && row.style && typeof getComputedStyle === 'function' ? getComputedStyle(row).height : '';
+  const was = held ? row.style.height : '';
+  if (held) row.style.height = held;
   inputEl.style.height = 'auto';
   inputEl.style.height = inputEl.scrollHeight + 'px';
+  if (held) row.style.height = was;
 }
 
 export function insertAtCursor(el, text) {
