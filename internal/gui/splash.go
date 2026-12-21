@@ -85,7 +85,8 @@ const maxCutAddress = 1 << 10
 
 // addressInRaw is urlInText for the reason before it is escaped: what
 // urlInText stops at, an entity other than &amp;, is a quote or an angle
-// bracket here.
+// bracket here. \s is tab, newline, form feed, carriage return and space,
+// the characters cutReason scans back over.
 var addressInRaw = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
 
 // cutReason is reason, or its first maxShownReason bytes, ended on a whole
@@ -100,10 +101,28 @@ func cutReason(reason string) string {
 	for back := 0; back < utf8.UTFMax-1 && !utf8.RuneStart(reason[cut]); back++ {
 		cut--
 	}
-	lo := max(cut-maxCutAddress, 0)
-	for _, m := range addressInRaw.FindAllStringIndex(reason[lo:cut+1], -1) {
-		if lo+m[1] > cut {
-			cut = lo + m[0]
+	// The search starts where the run of characters an address can hold
+	// starts, so it finds the addresses the whole reason has, and not a
+	// second scheme inside one that began further back. The address is
+	// taken as the page would link it: without the punctuation after it
+	// (linkAndTrail), which is the same in the raw text. One that runs to
+	// the end of what is searched, short of the reason's end, is taken to
+	// cross the cut.
+	lo, hi := max(cut-maxCutAddress, 0), min(cut+maxCutAddress, len(reason))
+	from := lo
+	for from > 0 && !strings.ContainsRune("\t\n\f\r <>\"'", rune(reason[from-1])) {
+		from--
+	}
+	for _, m := range addressInRaw.FindAllStringIndex(reason[from:hi], -1) {
+		start, end := from+m[0], from+m[1]
+		if end < hi || hi == len(reason) {
+			_, trail := linkAndTrail(html.EscapeString(reason[start:end]))
+			end -= len(trail)
+		}
+		if start < cut && end > cut {
+			if start >= lo {
+				cut = start
+			}
 			break
 		}
 	}
@@ -125,26 +144,34 @@ var urlInText = regexp.MustCompile(`(?i)https?://(?:[^\s<>"'&]|&amp;)+`)
 // stays text.
 func failureMarkup(reason string) string {
 	return urlInText.ReplaceAllStringFunc(html.EscapeString(reason), func(u string) string {
-		trail := ""
-		for u != "" {
-			last := u[len(u)-1]
-			if !strings.ContainsRune(".,;:)", rune(last)) {
-				break
-			}
-			if last == ')' && strings.Count(u, "(") >= strings.Count(u, ")") {
-				break
-			}
-			if last == ';' && strings.HasSuffix(u, "&amp;") {
-				break
-			}
-			trail = u[len(u)-1:] + trail
-			u = u[:len(u)-1]
-		}
+		u, trail := linkAndTrail(u)
 		if i := strings.Index(u, "://"); i < 0 || i+3 == len(u) {
 			return u + trail
 		}
 		return `<a href="` + u + `" target="_blank" rel="noopener">` + u + `</a>` + trail
 	})
+}
+
+// linkAndTrail splits an escaped address into what failureMarkup links and
+// the punctuation after it. The punctuation is ASCII that escaping leaves
+// as it is.
+func linkAndTrail(u string) (string, string) {
+	trail := ""
+	for u != "" {
+		last := u[len(u)-1]
+		if !strings.ContainsRune(".,;:)", rune(last)) {
+			break
+		}
+		if last == ')' && strings.Count(u, "(") >= strings.Count(u, ")") {
+			break
+		}
+		if last == ';' && strings.HasSuffix(u, "&amp;") {
+			break
+		}
+		trail = u[len(u)-1:] + trail
+		u = u[:len(u)-1]
+	}
+	return u, trail
 }
 
 // splashDoc is the splash: status is its status line (a failure's reason

@@ -70,7 +70,7 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	w := webview.New(false)
 	if madeNothing(w) {
 		// No window to run, and nothing has started yet.
-		startLog("window: none was made, after %d ms: %v", time.Since(launched).Milliseconds(), errNoWindow)
+		startLog("window: %v, after %d ms", errNoWindow, time.Since(launched).Milliseconds())
 		return errNoWindow
 	}
 	defer w.Destroy()

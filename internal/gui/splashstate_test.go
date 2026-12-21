@@ -291,6 +291,8 @@ func TestALongReasonIsCut(t *testing.T) {
 		"space": strings.Repeat("a", maxShownReason-11) + " " + addr + " more",
 		"cr":    strings.Repeat("a ", 600) + strings.Repeat("b", maxShownReason-1211) + "\r" + addr + " more",
 		"json":  strings.Repeat("{", maxShownReason-18) + `"url":"` + addr + `"}`,
+		"dot":   strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + ".x more",
+		"dots":  strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + strings.Repeat(".", 1100) + "x more",
 	} {
 		if cut := cutReason(r); !strings.HasPrefix(cut, r[:maxShownReason-maxCutAddress]) {
 			t.Errorf("%s: more than the address was left out: %d bytes shown", name, strings.LastIndex(cut, "\n("))
@@ -310,9 +312,22 @@ func TestALongReasonIsCut(t *testing.T) {
 	if got := cutReason(far); !strings.HasPrefix(got, far[:maxShownReason]) {
 		t.Errorf("an address starting %d bytes before the cut was left out", 1500)
 	}
+	// An address after the cut does not move it.
+	after := strings.Repeat("a", maxShownReason+2) + " " + addr
+	if got := cutReason(after); strings.LastIndex(got, "\n(") != maxShownReason {
+		t.Errorf("an address after the cut moved it: %d bytes shown", strings.LastIndex(got, "\n("))
+	}
+	// Nor at a second scheme inside it, such as a redirect address.
+	nested := strings.Repeat("a", maxShownReason-1300) + " https://x.test/" + strings.Repeat("p", 1200) + "?r=https://y.test/" + strings.Repeat("q", 200) + " more"
+	if got := cutReason(nested); !strings.HasPrefix(got, nested[:maxShownReason]) {
+		t.Errorf("the cut went back to an address inside an address: %d bytes shown", strings.LastIndex(got, "\n("))
+	}
 	for name, whole := range map[string]string{
-		"at the cut":     strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + " and more after it",
-		"before newline": strings.Repeat("a", maxShownReason-len(addr)-11) + " " + addr + "\n" + strings.Repeat("b", 40),
+		"at the cut":           strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + " and more after it",
+		"before newline":       strings.Repeat("a", maxShownReason-len(addr)-11) + " " + addr + "\n" + strings.Repeat("b", 40),
+		"before a full stop":   strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + ". more",
+		"before a parenthesis": strings.Repeat("a", maxShownReason-len(addr)-2) + " (" + addr + ") more",
+		"at the reason's end":  strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + ".",
 	} {
 		if got := failureMarkup(cutReason(whole)); !strings.Contains(got, `<a href="`+addr+`"`) {
 			t.Errorf("%s: a whole address before the cut was not linked: ...%q", name, got[len(got)-160:])

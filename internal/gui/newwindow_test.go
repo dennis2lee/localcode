@@ -370,7 +370,7 @@ func TestMadeNothingIsOnlyANullHandle(t *testing.T) {
 		t.Fatal("cannot find the end of the madeNothing block")
 	}
 	block = block[:end]
-	if !strings.Contains(block, `startLog("window: none was made,`) || !strings.Contains(block, "return errNoWindow") {
+	if !strings.Contains(block, `startLog("window: %v, after %d ms", errNoWindow,`) || !strings.Contains(block, "return errNoWindow") {
 		t.Errorf("the madeNothing block does not log and return: %q", block)
 	}
 }

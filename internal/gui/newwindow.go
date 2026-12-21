@@ -238,8 +238,9 @@ var errNoWindow = errors.New("no window was made (on Windows: the window was clo
 // ended the process with an access violation. (With no WebView2 runtime,
 // or when COM or the window cannot start, the constructor returns before
 // it makes its message window, and webview_create does not return at all:
-// the destructor's deplete_run_loop_event_queue waits for a message posted
-// to that window. Read from webview.h, not measured.)
+// the destructor's deplete_run_loop_event_queue posts its own wake-up with
+// that NULL handle, so to the thread, where DispatchMessageW has no window
+// to give it to, and waits for it. Read from webview.h, not measured.)
 //
 // Only the shape webviewHandle reads counts: a shape this does not know is
 // assumed to hold a webview, so a library that changed cannot make every
