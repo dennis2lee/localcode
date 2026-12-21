@@ -481,7 +481,7 @@ config.json has a mistake. To fix it:
 | No config file | Create the first file the error names, and copy into it a block from the README's First run section. Windows: in Notepad, set "Save as type" to "All files". |
 | `config.json.txt` where `config.json` was looked for | Rename it to `config.json`. Windows: Explorer shows the `.txt` with View > Show > File name extensions. |
 | `{env:NAME}` not set | The key that asks for it and its line, and how to set `NAME` where localcode reads it (table below). `{env:NAME:-}` makes it optional. |
-| Mistakes in the file | Each with its file and line, up to 5. The rest are in the error. Then the key reference, `config.example.json`. |
+| Mistakes in the file | Each with its file and line, up to 5. The error lists the rest, up to 20 in all, and counts any past that. Then the key reference, `config.example.json`. |
 
 How to set a variable, by where localcode was started:
 

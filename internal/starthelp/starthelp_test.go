@@ -85,7 +85,7 @@ func lacks(t *testing.T, h Help, unwanted ...string) {
 
 // The last step says how to start again, as the place it is shown can:
 // Try again in a window that offers it, closing and opening one that does
-// not, and running localcode again in a terminal.
+// not, and running the command again in a terminal.
 func TestTheLastStepIsHowToStartAgain(t *testing.T) {
 	err, _ := loadErr(t, `{"providers": {"a": {"type": "nope"}}}`)
 	for _, c := range []struct {
@@ -255,22 +255,22 @@ func TestMistakesAreListedWithTheirLines(t *testing.T) {
 	if h = mustHelp(t, err, winWindow); h.Steps[maxSteps] != "And 20 more: the details below list 15 of them." {
 		t.Errorf("window: step %q", h.Steps[maxSteps])
 	}
-	// Values of the wrong type are kept every one, past 20, and the error
-	// still lists 20 of them.
+	// An opencode key refused is kept every one, past 20 (compat.go), and
+	// the error still lists 20 of them: the places outnumber the listed.
 	b.Reset()
-	b.WriteString("{\"profiles\": {")
-	for i := range 15 {
+	b.WriteString("{\"tools\": {")
+	for i := range 25 {
 		if i > 0 {
 			b.WriteString(",\n")
 		}
-		fmt.Fprintf(&b, "\"p%02d\": {\"provider\": 3, \"model\": 4}", i)
+		fmt.Fprintf(&b, "\"t%02d\": 1", i)
 	}
 	b.WriteString("}}\n")
 	err, _ = loadErr(t, b.String())
-	if !strings.Contains(err.Error(), "and 10 more") {
-		t.Fatalf("the error does not list 20 of 30: %v", err)
+	if !strings.Contains(err.Error(), "and 5 more") {
+		t.Fatalf("the error does not list 20 of 25: %v", err)
 	}
-	if h = mustHelp(t, err, macTerminal); h.Title != "config.json has 30 mistakes" || h.Steps[maxSteps] != "And 25 more: the error above lists 15 of them." {
+	if h = mustHelp(t, err, macTerminal); h.Title != "config.json has 25 mistakes" || h.Steps[maxSteps] != "And 20 more: the error above lists 15 of them." {
 		t.Errorf("title %q, step %q", h.Title, h.Steps[maxSteps])
 	}
 }
