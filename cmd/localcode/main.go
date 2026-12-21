@@ -80,15 +80,14 @@ func main() {
 	if len(os.Args) > 1 {
 		if cmd, ok := subcommands[os.Args[1]]; ok {
 			if err := cmd(os.Args[2:]); err != nil {
-				fmt.Fprintln(os.Stderr, "error:", err)
+				reportFailure(os.Stderr, err, runtime.GOOS)
 				os.Exit(1)
 			}
 			return
 		}
 	}
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		printStartHelp(os.Stderr, err, runtime.GOOS)
+		reportFailure(os.Stderr, err, runtime.GOOS)
 		os.Exit(1)
 	}
 }

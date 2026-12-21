@@ -388,6 +388,11 @@ func TestLaunchWiresTheSplashAndTheWindowCalls(t *testing.T) {
 	if p, b, s := strings.Index(attempt, "listen, err := prepare()"), strings.Index(attempt, "bindWindow(listen)"), strings.Index(attempt, "start(progress, setVersion, reload)"); p < 0 || !(p < b && b < s) {
 		t.Errorf("an attempt does not prepare, bind and start in that order: %d %d %d", p, b, s)
 	}
+	// Try again clears the failure it answers: a window closed during the
+	// next attempt returns what a close during the first start returned.
+	if body := launch[strings.Index(launch, "again := func() {"):]; !strings.Contains(body[:strings.Index(body, "\n\t}\n")], "setStartErr(nil)") {
+		t.Error("Try again leaves the failure it answers as the start's error")
+	}
 	// A start that succeeds after Try again leaves no error from the
 	// attempt before it for Launch to return when the window closes.
 	if ok, served := strings.Index(attempt, "setStartErr(nil)"), strings.Index(attempt, "remember()"); ok < 0 || served < ok {

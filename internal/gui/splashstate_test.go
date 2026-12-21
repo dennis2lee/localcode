@@ -507,6 +507,20 @@ func TestStartLoopWaitsForTryAgain(t *testing.T) {
 	if attempts.Load() != 1 || len(leftOver) != 1 || leftOver[0] != 0 {
 		t.Errorf("stale press: %d attempts, presses left when the failure was shown %v", attempts.Load(), leftOver)
 	}
+	// A press and the window's end ready at once: no attempt after the
+	// end, whichever the select takes. Repeated, since it picks at random.
+	for range 200 {
+		retry, ended := make(chan struct{}, 1), make(chan struct{})
+		n := 0
+		startLoop(func() error { n++; return errBad }, func(error) bool {
+			retry <- struct{}{}
+			close(ended)
+			return true
+		}, func() {}, retry, ended)
+		if n != 1 {
+			t.Fatalf("an attempt ran after the window ended: %d attempts", n)
+		}
+	}
 }
 
 // Open the folder makes the folder a config file is to be written in, and

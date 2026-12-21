@@ -186,6 +186,9 @@ func Launch(title string, prepare func() (string, error), start func(progress fu
 		return help.Retry
 	}
 	again := func() {
+		// A window closed during this attempt is a start that did not
+		// end, as it was before the first failure: not that failure.
+		setStartErr(nil)
 		startLog("start: again after %d ms", time.Since(launched).Milliseconds())
 		splash.again()
 	}
@@ -323,6 +326,12 @@ func startLoop(attempt func() error, failed func(error) bool, again func(), retr
 		}
 		select {
 		case <-retry:
+			// A press and the window's end at once: the end wins.
+			select {
+			case <-ended:
+				return
+			default:
+			}
 			again()
 		case <-ended:
 			return

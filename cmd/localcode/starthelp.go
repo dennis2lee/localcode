@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"runtime"
 
 	"localcode/internal/starthelp"
@@ -28,6 +29,20 @@ func (e configLoadError) Unwrap() error { return e.error }
 func windowStartError(err error) error {
 	var unread configLoadError
 	return starthelp.Explain(err, guiSurface(errors.As(err, &unread)))
+}
+
+// reportFailure is how a command that failed says so: the error, then
+// what to do about it when starthelp knows. `localcode run` and the other
+// subcommands read the config too.
+//
+// Not the steps in a successor a handoff started: the process that started
+// it quotes the end of its output (successorOutput.note), and steps after
+// the error would push the error out of what it quotes.
+func reportFailure(w io.Writer, err error, goos string) {
+	fmt.Fprintln(w, "error:", err)
+	if os.Getenv(envTakeover) == "" {
+		printStartHelp(w, err, goos)
+	}
 }
 
 // printStartHelp writes, after a failed start's "error:" line, what to do

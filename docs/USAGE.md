@@ -492,7 +492,7 @@ How to set a variable, by where localcode was started:
 | Windows, a terminal | `set NAME=value` in a Command Prompt, or `$env:NAME = "value"` in PowerShell. `setx` keeps it for windows opened later. |
 | macOS or Linux, a terminal | `export NAME="value"`, and the same line in `~/.zshrc` or `~/.bashrc` to keep it. |
 
-The window's error screen has two more buttons beside **Close**:
+The window's error screen has two more buttons, beside **Close** on Windows:
 
 * **Open the folder** opens the folder the config file is in, in Finder or Explorer. It makes the folder when it is not there.
 * **Try again** reads the config again and starts in the same window. It is offered when the config did not load or `window_listen` was refused: nothing has started then. A variable set after the window started is not seen. Close the window and open it again for that.

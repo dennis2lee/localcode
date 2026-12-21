@@ -215,7 +215,11 @@ func mistakes(t config.Trouble, s Surface) Help {
 	}
 	for i, p := range t.Places {
 		if i == maxSteps {
-			h.Steps = append(h.Steps, fmt.Sprintf("And %d more, in the details below.", n-maxSteps))
+			where := "in the error above"
+			if s.Window {
+				where = "in the details below"
+			}
+			h.Steps = append(h.Steps, fmt.Sprintf("And %d more, %s.", n-maxSteps, where))
 			break
 		}
 		switch {

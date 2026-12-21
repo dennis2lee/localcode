@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,6 +41,40 @@ func TestATerminalStartSaysWhatToFix(t *testing.T) {
 	printStartHelp(&b, errors.New("listen tcp 127.0.0.1:1: bind: address already in use"), "linux")
 	if b.Len() != 0 {
 		t.Errorf("help for an error starthelp knows nothing of: %q", b.String())
+	}
+
+	// What main prints: the error, then the steps; the error alone for any
+	// other. A subcommand (`localcode run`) reads the config too, so both
+	// of main's ways out go through it.
+	b.Reset()
+	reportFailure(&b, err, "linux")
+	if b.String() != "error: "+err.Error()+"\n"+want {
+		t.Errorf("reportFailure printed:\n%s", b.String())
+	}
+	// A successor's output is quoted from its end by the process that
+	// started it: the error, and no steps after it.
+	t.Setenv(envTakeover, "1")
+	b.Reset()
+	reportFailure(&b, err, "linux")
+	if b.String() != "error: "+err.Error()+"\n" {
+		t.Errorf("a handoff successor printed:\n%s", b.String())
+	}
+	t.Setenv(envTakeover, "")
+	b.Reset()
+	reportFailure(&b, errors.New("bind: address already in use"), "linux")
+	if b.String() != "error: bind: address already in use\n" {
+		t.Errorf("reportFailure printed %q", b.String())
+	}
+	src, rerr := os.ReadFile("main.go")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	// A Windows checkout ends its lines with CRLF.
+	main := strings.ReplaceAll(string(src), "\r\n", "\n")
+	main = main[strings.Index(main, "\nfunc main() {"):]
+	main = main[:strings.Index(main, "\n}\n")]
+	if n := strings.Count(main, "reportFailure(os.Stderr, err, runtime.GOOS)"); n != 2 {
+		t.Errorf("main reports %d of its two failures through reportFailure", n)
 	}
 }
 

@@ -224,8 +224,13 @@ func TestMistakesAreListedWithTheirLines(t *testing.T) {
 	if h.Title != "config.json has 8 mistakes" {
 		t.Errorf("title %q", h.Title)
 	}
-	if len(h.Steps) != maxSteps+3 || h.Steps[maxSteps] != "And 3 more, in the details below." {
+	// The terminal prints the error above the steps; the window shows it
+	// below them, under Details.
+	if len(h.Steps) != maxSteps+3 || h.Steps[maxSteps] != "And 3 more, in the error above." {
 		t.Errorf("steps %q", h.Steps)
+	}
+	if h = mustHelp(t, err, winWindow); h.Steps[maxSteps] != "And 3 more, in the details below." {
+		t.Errorf("window: step %q", h.Steps[maxSteps])
 	}
 }
 
