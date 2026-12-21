@@ -79,13 +79,19 @@ func failedHTML(reason, version string) string {
 // whole reason is in gui-frame.log on Windows.
 const maxShownReason = 16 << 10
 
-// maxCutWord is how far back the cut looks for a space.
-const maxCutWord = 1 << 10
+// maxCutAddress is how far before the cut an address the cut falls in may
+// start and still be left out whole.
+const maxCutAddress = 1 << 10
+
+// addressInRaw is urlInText for the reason before it is escaped: what
+// urlInText stops at, an entity other than &amp;, is a quote or an angle
+// bracket here.
+var addressInRaw = regexp.MustCompile(`(?i)https?://[^\s<>"']+`)
 
 // cutReason is reason, or its first maxShownReason bytes, ended on a whole
-// character, with a line that says how much is not shown. A cut inside a
-// word goes back to the space before it, if that is near: an address cut
-// short would be a link to some other address.
+// character, with a line that says how much is not shown. An address the
+// cut falls in is left out whole when it starts within maxCutAddress of
+// the cut: cut short, it would be a link to some other address.
 func cutReason(reason string) string {
 	if len(reason) <= maxShownReason {
 		return reason
@@ -94,8 +100,12 @@ func cutReason(reason string) string {
 	for back := 0; back < utf8.UTFMax-1 && !utf8.RuneStart(reason[cut]); back++ {
 		cut--
 	}
-	if i := strings.LastIndexAny(reason[:cut], " \t\n"); i >= 0 && cut-i <= maxCutWord && !strings.ContainsAny(reason[cut:cut+1], " \t\n") {
-		cut = i + 1
+	lo := max(cut-maxCutAddress, 0)
+	for _, m := range addressInRaw.FindAllStringIndex(reason[lo:cut+1], -1) {
+		if lo+m[1] > cut {
+			cut = lo + m[0]
+			break
+		}
 	}
 	rest := utf8.RuneCountInString(reason[cut:])
 	return reason[:cut] + fmt.Sprintf("\n(%d more characters not shown)", rest)

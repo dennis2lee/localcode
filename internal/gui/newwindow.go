@@ -3,6 +3,7 @@
 package gui
 
 import (
+	"errors"
 	"net/url"
 	"reflect"
 	"strings"
@@ -222,16 +223,23 @@ const (
 	eInvalidArg  = 0x80070057 // E_INVALIDARG
 )
 
+// errNoWindow is Launch's error when madeNothing.
+var errNoWindow = errors.New("no window was made (on Windows: the window was closed before WebView2 was ready)")
+
 // madeNothing reports whether w is webview_go's wrapper around no webview,
 // which is what webview.New returns when webview_create failed.
 //
-// On Windows that is a window closed while WebView2 was still being made:
-// the engine waits for it in a message loop, a WM_QUIT ends the wait, and
-// webview_create returns NULL for a window that is gone (webview.h, embed
-// and webview_create). webview_go wraps the NULL all the same, so every
-// call on it is a call through a null pointer. A new install on a slow
-// machine spends seconds there behind a blank window, and closing it
-// ended the process with an access violation.
+// webview_create returns NULL when the engine ends up without a window
+// (webview.h, webview_create). On Windows that is a window closed while
+// WebView2 was still being made: the engine waits in a message loop and a
+// WM_QUIT ends the wait (embed). webview_go wraps the NULL all the same,
+// so every call on it is a call through a null pointer. A new install on a
+// slow machine spends seconds behind a blank window, and closing it then
+// ended the process with an access violation. (With no WebView2 runtime,
+// or when COM or the window cannot start, the constructor returns before
+// it makes its message window, and webview_create does not return at all:
+// the destructor's deplete_run_loop_event_queue waits for a message posted
+// to that window. Read from webview.h, not measured.)
 //
 // Only the shape webviewHandle reads counts: a shape this does not know is
 // assumed to hold a webview, so a library that changed cannot make every

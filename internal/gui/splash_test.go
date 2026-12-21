@@ -310,6 +310,9 @@ func TestLaunchWiresTheSplashAndTheWindowCalls(t *testing.T) {
 			t.Errorf("%s does not run before Launch's first goroutine", binder)
 		}
 	}
+	if body := launch[:strings.Index(launch, "\n}\n")]; strings.LastIndex(body, "w.Bind(") > firstGo {
+		t.Error("a Bind in Launch runs after its first goroutine")
+	}
 	// The start's milliseconds count from before WebView2 is made.
 	if at, made := strings.Index(code, "launched := time.Now()"), strings.Index(code, "w := webview.New(false)"); at < 0 || made < at {
 		t.Error("launched is not taken before the webview is made")

@@ -282,12 +282,41 @@ func TestALongReasonIsCut(t *testing.T) {
 	if n := len(dataURL(failedHTML(long, "v1.2.3"))); n > 1<<20 {
 		t.Errorf("the failure page for a 600 KB reason is a %d byte URL", n)
 	}
-	// A cut that would fall inside an address goes back to the space
-	// before it, so the page does not link the address's first half.
+	// A cut that would fall inside an address leaves the address out, so
+	// the page does not link its first half: after a space, after a
+	// carriage return, and after a kilobyte with no space at all, as in a
+	// compact JSON body. An address that ends at the cut is kept whole.
 	addr := "https://github.com/dennis2lee/localcode#first-run"
-	r := strings.Repeat("a", maxShownReason-11) + " " + addr + " more"
-	if got := failureMarkup(cutReason(r)); strings.Contains(got, "<a ") {
-		t.Errorf("an address cut in two became a link: ...%q", got[len(got)-120:])
+	for name, r := range map[string]string{
+		"space": strings.Repeat("a", maxShownReason-11) + " " + addr + " more",
+		"cr":    strings.Repeat("a ", 600) + strings.Repeat("b", maxShownReason-1211) + "\r" + addr + " more",
+		"json":  strings.Repeat("{", maxShownReason-18) + `"url":"` + addr + `"}`,
+	} {
+		if cut := cutReason(r); !strings.HasPrefix(cut, r[:maxShownReason-maxCutAddress]) {
+			t.Errorf("%s: more than the address was left out: %d bytes shown", name, strings.LastIndex(cut, "\n("))
+		}
+		got := failureMarkup(cutReason(r))
+		if strings.Contains(got, "<a ") {
+			t.Errorf("%s: an address cut in two became a link: ...%q", name, got[len(got)-120:])
+		}
+		if !strings.HasSuffix(got, ` more characters not shown)`) {
+			t.Errorf("%s: the reason was not cut", name)
+		}
+	}
+	// An address that starts further back than maxCutAddress is cut where
+	// it is: leaving it out would leave out that much more of the reason.
+	farAddr := "https://x.test/" + strings.Repeat("p", 2000)
+	far := strings.Repeat("a", maxShownReason-1500) + " " + farAddr + " more"
+	if got := cutReason(far); !strings.HasPrefix(got, far[:maxShownReason]) {
+		t.Errorf("an address starting %d bytes before the cut was left out", 1500)
+	}
+	for name, whole := range map[string]string{
+		"at the cut":     strings.Repeat("a", maxShownReason-len(addr)-1) + " " + addr + " and more after it",
+		"before newline": strings.Repeat("a", maxShownReason-len(addr)-11) + " " + addr + "\n" + strings.Repeat("b", 40),
+	} {
+		if got := failureMarkup(cutReason(whole)); !strings.Contains(got, `<a href="`+addr+`"`) {
+			t.Errorf("%s: a whole address before the cut was not linked: ...%q", name, got[len(got)-160:])
+		}
 	}
 	exact := strings.Repeat("a", maxShownReason)
 	if got := cutReason(exact); got != exact {

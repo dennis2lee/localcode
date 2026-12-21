@@ -360,7 +360,18 @@ func TestMadeNothingIsOnlyANullHandle(t *testing.T) {
 	check := strings.Index(code, "if madeNothing(w) {")
 	destroy := strings.Index(code, "defer w.Destroy()")
 	if made < 0 || check < made || destroy < check {
-		t.Error("Launch does not stop on a webview that was never made before it first uses it")
+		t.Fatal("Launch does not stop on a webview that was never made before it first uses it")
+	}
+	// What the check does: says so in gui-frame.log and returns, before
+	// anything else touches w.
+	block := code[check:destroy]
+	end := strings.Index(block, "\n\t}\n")
+	if end < 0 {
+		t.Fatal("cannot find the end of the madeNothing block")
+	}
+	block = block[:end]
+	if !strings.Contains(block, `startLog("window: none was made,`) || !strings.Contains(block, "return errNoWindow") {
+		t.Errorf("the madeNothing block does not log and return: %q", block)
 	}
 }
 
