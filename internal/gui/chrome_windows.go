@@ -226,6 +226,12 @@ func frameLog(format string, args ...any) {
 	fmt.Fprintf(f, format+"\n", args...)
 }
 
+// startLog puts a step of the start in the same file. The splash is the
+// only other place a step or a failure is shown, so a start that stalled
+// or failed on somebody's machine can be told apart afterwards only from
+// here.
+func startLog(format string, args ...any) { frameLog(format, args...) }
+
 func previousProc(hwnd uintptr) uintptr {
 	framedMu.Lock()
 	defer framedMu.Unlock()

@@ -8,6 +8,9 @@ package gui
 // manager draws.
 func hideTitleBar(uintptr) {}
 
+// startLog keeps no file here: see chrome_windows.go.
+func startLog(string, ...any) {}
+
 // windowControls reports that the page has no title bar of its own to
 // draw here.
 func windowControls(uintptr) func(string) { return nil }

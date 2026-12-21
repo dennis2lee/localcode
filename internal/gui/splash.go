@@ -6,6 +6,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"html"
+	"regexp"
 	"strings"
 )
 
@@ -46,7 +48,51 @@ var logoSVG string
 // still here and still has its id — a handoff fills it in through
 // lcVersion the moment it knows what is coming up, which is the only
 // moment the number on this screen is worth anything.
-func splashHTML() string {
+func splashHTML() string { return splashDoc("starting", "", false) }
+
+// failedHTML is the splash with the reason a start failed on it, shown by
+// navigating to it rather than by a call into the page that is there.
+//
+// A call into the page is lost when it lands before the page has loaded,
+// and a start that fails at once fails before the first splash has
+// loaded on a slow first run: the window then said "starting" for good,
+// over a start that had already ended. A navigation is not lost.
+//
+// The page says what to do next, with its address one click away, and
+// offers a Close button where the window has no frame of its own. Without
+// one, the window on Windows had no way to be closed but Alt+F4 or the
+// Task Manager.
+func failedHTML(reason, version string) string { return splashDoc(reason, version, true) }
+
+// urlInText finds an address in a failure's text, to make it a link. It
+// stops at an entity, which is where a quote or an ampersand was.
+var urlInText = regexp.MustCompile(`https?://[^\s<>"'&]+`)
+
+// failureMarkup is a failure's text as HTML: escaped, with each address in
+// it a link that opens in the system's browser (see newwindow.go, and the
+// click handler in the page). Punctuation after an address ends a
+// sentence and is not part of it.
+func failureMarkup(reason string) string {
+	return urlInText.ReplaceAllStringFunc(html.EscapeString(reason), func(u string) string {
+		trail := ""
+		for u != "" && strings.ContainsRune(".,;:)", rune(u[len(u)-1])) {
+			trail = u[len(u)-1:] + trail
+			u = u[:len(u)-1]
+		}
+		return `<a href="` + u + `" target="_blank" rel="noopener">` + u + `</a>` + trail
+	})
+}
+
+// splashDoc is the splash: status is its status line (a failure's reason
+// when failed), version the label beside the name, empty until a handoff
+// knows what is coming up.
+func splashDoc(status, version string, failed bool) string {
+	statusHTML := html.EscapeString(status)
+	bodyClass := ""
+	if failed {
+		statusHTML = failureMarkup(status)
+		bodyClass = ` class="failed"`
+	}
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -108,14 +154,37 @@ func splashHTML() string {
      to stderr goes nowhere at all — the window would simply never
      appear, which is exactly the symptom the splash exists to remove. */
   body.failed .track { display: none; }
-  body.failed #status { color: #e0796a; white-space: pre-wrap; height: auto; text-align: left; }
+  /* Selectable, so the reason can be copied into a message to somebody. */
+  body.failed #status { color: #e0796a; white-space: pre-wrap; height: auto; text-align: left; user-select: text; cursor: text; }
+  body.failed #status a { color: #9fb3ea; cursor: pointer; }
+  /* The window's own buttons, for a window whose system frame was taken
+     away (Windows): the Web UI draws them once it loads, and until then
+     this is the only page there is. Without them a window that could not
+     start could not be closed but with Alt+F4 or the Task Manager. */
+  #bar { position: fixed; top: 0; left: 0; right: 0; height: 32px; display: flex; }
+  #bar[hidden], #close[hidden] { display: none; }
+  #bar .drag { flex: 1; }
+  #bar button { width: 46px; height: 32px; border: 0; padding: 0; background: transparent; color: #a09992; display: flex; align-items: center; justify-content: center; }
+  #bar button:hover { background: #2a2d31; color: #f2ede6; }
+  #bar button.close:hover { background: #c42b1c; color: #fff; }
+  #bar svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.2; fill: none; }
+  #close { display: none; font: inherit; font-size: 13px; color: #f2ede6; background: #2a2d31; border: 1px solid #3a3d42; border-radius: 6px; padding: 6px 18px; }
+  #close:hover { background: #34373c; }
+  body.failed #close:not([hidden]) { display: block; }
 </style>
 </head>
-<body>
+<body` + bodyClass + `>
+  <div id="bar" hidden>
+    <div class="drag"></div>
+    <button id="splash-minimize" title="minimise" data-cmd="minimize"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button id="splash-maximize" title="maximise / restore" data-cmd="maximize"><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button>
+    <button id="splash-close" class="close" title="close" data-cmd="close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+  </div>
   <div class="logo">` + logoSVG + `</div>
-  <div class="row"><h1>LocalCode</h1><span class="version" id="version"></span></div>
-  <div id="status">starting</div>
+  <div class="row"><h1>LocalCode</h1><span class="version" id="version">` + html.EscapeString(version) + `</span></div>
+  <div id="status">` + statusHTML + `</div>
   <div class="track"><i></i></div>
+  <button id="close" title="close LocalCode" hidden>Close</button>
 <script>
   // Called from Go, over the webview's Eval channel, as each step
   // begins. Guarded because the first message can race the document:
@@ -135,10 +204,39 @@ func splashHTML() string {
     const el = document.getElementById('version');
     if (el) el.textContent = text;
   };
-  window.lcFailed = (text) => {
-    document.body.classList.add('failed');
-    window.lcStatus(text);
+  // Where the window has no frame of its own, it bound lcWindowCommand
+  // before this page loaded, and this page draws the frame's buttons:
+  // the same test, and the same commands, as the Web UI's own title bar.
+  if (typeof window.lcWindowCommand === 'function') {
+    const bar = document.getElementById('bar');
+    const drag = bar.querySelector('.drag');
+    bar.hidden = false;
+    drag.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      window.lcWindowCommand('drag');
+    });
+    drag.addEventListener('dblclick', () => window.lcWindowCommand('maximize'));
+    for (const b of bar.querySelectorAll('button')) {
+      b.addEventListener('click', () => window.lcWindowCommand(b.dataset.cmd));
+    }
+    const close = document.getElementById('close');
+    close.hidden = false;
+    close.addEventListener('click', () => window.lcWindowCommand('close'));
+  }
+  // A link on a failure opens in the system's browser. WebView2 hands a
+  // target="_blank" request to the window, which passes it on; WKWebView
+  // asks nobody and the click does nothing, so where the window binds
+  // lcOpenExternal the click goes there, as js/links.js does in the Web UI.
+  const openLink = (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || typeof window.lcOpenExternal !== 'function') return;
+    if (e.button !== 0 && e.button !== 1) return;
+    e.preventDefault();
+    window.lcOpenExternal(a.href);
   };
+  document.addEventListener('click', openLink);
+  document.addEventListener('auxclick', openLink);
 </script>
 </body>
 </html>`

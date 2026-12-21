@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	webview "github.com/webview/webview_go"
@@ -72,7 +73,6 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	// The right-click menu's Translate item, on Windows and macOS: see
 	// translatemenu.go and translatemenu_darwin.go.
 	installTranslateMenu(w)
-	w.Navigate(dataURL(splashHTML()))
 	setWindowIcon(uintptr(w.Window()))
 	hideTitleBar(uintptr(w.Window()))
 	// The Edit menu the macOS window needs for Cmd+C and Cmd+V. A no-op
@@ -113,24 +113,110 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 			return clipboardWrite(text)
 		})
 	}
+	// The splash, after every Bind and Init above: it draws the window's
+	// buttons only where lcWindowCommand is bound, and it can only see a
+	// binding made before it loads.
+	w.Navigate(dataURL(splashHTML()))
 
 	// Written by the start goroutine, read after Run returns — the window
 	// closing is what synchronizes them, since Run does not return until
 	// the message loop is finished with the goroutine's last Dispatch.
 	var startErr error
 
+	// What the splash says, kept here as well as sent to it, and sent
+	// again every splashResend until the start is over.
+	//
+	// A call into the page is lost when it lands before the page's own
+	// script has run: WebView2 runs a script sent during a navigation
+	// before the new page's scripts, and one sent before the navigation
+	// starts in the blank page it replaces. The first splash of a new
+	// install was still white 4 seconds after the window opened (Windows
+	// runner), and a start that fails at once sends everything it has to
+	// say in that time: a person on Windows saw "starting" and nothing
+	// after it. Sent again, the page shows the step it is on within
+	// splashResend of loading. A failure is not sent this way: it is a
+	// page of its own (failedHTML), and splashFinal stops the resending
+	// before it is shown, so a step sent late cannot write over it.
+	launched := time.Now()
+	var (
+		splashMu      sync.Mutex
+		splashStatus  string
+		splashVersion string
+		splashFinal   bool
+	)
+	// toWindow is Dispatch for the goroutines below, and does nothing once
+	// the window's loop has ended. The window is destroyed after that, and
+	// a Dispatch to it reaches freed memory; the start, and the resending,
+	// can outlive a window closed in the middle of them.
+	var (
+		windowMu   sync.Mutex
+		windowGone bool
+	)
+	toWindow := func(f func()) {
+		windowMu.Lock()
+		defer windowMu.Unlock()
+		if !windowGone {
+			w.Dispatch(f)
+		}
+	}
+	sendSplash := func() {
+		splashMu.Lock()
+		status, ver, final := splashStatus, splashVersion, splashFinal
+		splashMu.Unlock()
+		if final {
+			return
+		}
+		if ver != "" {
+			w.Eval(jsCall("lcVersion", ver))
+		}
+		if status != "" {
+			w.Eval(jsCall("lcStatus", status))
+		}
+	}
+	startDone := make(chan struct{})
 	go func() {
+		t := time.NewTicker(splashResend)
+		defer t.Stop()
+		for {
+			select {
+			case <-startDone:
+				return
+			case <-t.C:
+				toWindow(sendSplash)
+			}
+		}
+	}()
+	// showFailure shows why the start failed, on a page of its own.
+	showFailure := func(err error) {
+		startLog("start: failed after %d ms: %v", time.Since(launched).Milliseconds(), err)
+		splashMu.Lock()
+		splashFinal = true
+		ver := splashVersion
+		splashMu.Unlock()
+		page := dataURL(failedHTML(err.Error(), ver))
+		toWindow(func() { w.Navigate(page) })
+	}
+
+	go func() {
+		defer close(startDone)
 		progress := func(msg string) {
-			w.Dispatch(func() { w.Eval(jsCall("lcStatus", msg)) })
+			startLog("start: %s (%d ms)", msg, time.Since(launched).Milliseconds())
+			splashMu.Lock()
+			splashStatus = msg
+			splashMu.Unlock()
+			toWindow(sendSplash)
 		}
 		setVersion := func(v string) {
 			if v == "" {
 				return
 			}
-			w.Dispatch(func() { w.Eval(jsCall("lcVersion", "v"+v)) })
+			splashMu.Lock()
+			splashVersion = "v" + v
+			splashMu.Unlock()
+			toWindow(sendSplash)
 		}
 		reload := func() {
-			w.Dispatch(func() { w.Eval("location.reload()") })
+			toWindow(func() { w.Eval("location.reload()") })
 		}
 		// With no address set: the port the window last used, then any
 		// free one.
@@ -164,7 +250,7 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 		lns, origin, remember, lerr := bindWindow(listen)
 		if lerr != nil {
 			startErr = lerr
-			w.Dispatch(func() { w.Eval(jsCall("lcFailed", startErr.Error())) })
+			showFailure(lerr)
 			return
 		}
 		handler, err := start(progress, setVersion, reload)
@@ -174,14 +260,18 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 			// Left on screen rather than exiting: a window that appears
 			// and vanishes is indistinguishable from a crash, and the
 			// message is the only copy of the reason this build produces.
-			w.Dispatch(func() { w.Eval(jsCall("lcFailed", err.Error())) })
+			showFailure(err)
 			return
 		}
 		remember()
+		splashMu.Lock()
+		splashFinal = true
+		splashMu.Unlock()
+		startLog("start: serving after %d ms", time.Since(launched).Milliseconds())
 		for _, ln := range lns {
 			go func() { _ = http.Serve(ln, handler) }()
 		}
-		w.Dispatch(func() {
+		toWindow(func() {
 			if clipboardAvailable {
 				w.Init(clipboardInit(origin, clipToken))
 			}
@@ -221,6 +311,9 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	nudgeScale(w)
 
 	w.Run() // blocks until the window is closed
+	windowMu.Lock()
+	windowGone = true
+	windowMu.Unlock()
 	return startErr
 }
 
@@ -228,6 +321,10 @@ const (
 	winW = 1100
 	winH = 800
 )
+
+// splashResend is how often the splash is told again what it says: the
+// longest a step can go unshown after the splash has loaded.
+const splashResend = 500 * time.Millisecond
 
 // windowPortFile is where the last port is kept: beside the config, not
 // in it, because it is a fact about this machine's last run rather than

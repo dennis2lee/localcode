@@ -41,6 +41,10 @@ import "unsafe"
 // macOS window keeps its real title bar, and with it the traffic lights.
 func windowControls(uintptr) func(string) { return nil }
 
+// startLog keeps no file on macOS, where the window has no log of its own:
+// see chrome_windows.go.
+func startLog(string, ...any) {}
+
 // hideTitleBar blends the title bar into the window on macOS.
 func hideTitleBar(win uintptr) {
 	if win == 0 {

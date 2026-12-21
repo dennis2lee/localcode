@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.204.4
+
+A desktop window that cannot start says why and can be closed, on Windows as well.
+
+**Fixed**
+
+* On Windows the window has no system frame, and the splash drew no buttons of its own, so a window that could not start could be closed only with Alt+F4 or the Task Manager. The splash now has the window's minimise, maximise and close buttons and a drag area, and the error screen a **Close** button.
+* A start that fails shows its reason on a page of its own. The reason was a script call into the splash, and that call does nothing when it runs before the splash's own script has. A person on Windows reported the splash staying on "starting". A GitHub Windows runner did not reproduce it in 44 starts, cold and warm, with and without the processor loaded at twice its cores. There the first splash of a new install was still white 4 seconds after the window opened.
+* The splash is told its current step again every half second until the start ends, so a step sent before the page loaded is shown once it has.
+* The reason on the error screen can be selected and copied, and an address in it, such as the README's First run section when there is no config, opens in the browser.
+* Windows: each step of the start, and how it ended, is written to `%LOCALAPPDATA%\localcode\gui-frame.log`, with the milliseconds since the window opened.
+
 ## v0.204.3
 
 In the macOS app, the frame after a keystroke in a conversation with 3,002 tool calls is about 3 ms, against 28 ms before.
