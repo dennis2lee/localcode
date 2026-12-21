@@ -1,0 +1,275 @@
+//go:build gui
+
+package gui
+
+import (
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeWindow stands in for the webview: post queues a function the way
+// Dispatch does, and run plays the window's thread, running what is queued
+// in order.
+type fakeWindow struct {
+	mu    sync.Mutex
+	queue []func()
+	evals []string
+	pages []string
+}
+
+func (f *fakeWindow) post(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queue = append(f.queue, fn)
+}
+
+func (f *fakeWindow) run() {
+	for {
+		f.mu.Lock()
+		if len(f.queue) == 0 {
+			f.mu.Unlock()
+			return
+		}
+		fn := f.queue[0]
+		f.queue = f.queue[1:]
+		f.mu.Unlock()
+		fn()
+	}
+}
+
+func (f *fakeWindow) queued() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.queue)
+}
+
+func (f *fakeWindow) eval(js string)    { f.evals = append(f.evals, js) }
+func (f *fakeWindow) navigate(u string) { f.pages = append(f.pages, u) }
+
+func newFakeSplash() (*fakeWindow, *windowCalls, *splashState) {
+	f := &fakeWindow{}
+	calls := &windowCalls{post: f.post}
+	return f, calls, &splashState{dispatch: calls.dispatch, eval: f.eval, navigate: f.navigate}
+}
+
+func count(list []string, s string) int {
+	n := 0
+	for _, x := range list {
+		if x == s {
+			n++
+		}
+	}
+	return n
+}
+
+// A step reaches the splash, and reaches it again on every resend: the
+// copy the page missed while it was loading is made good by the next one.
+func TestASplashStepIsSentAndSentAgain(t *testing.T) {
+	f, _, s := newFakeSplash()
+	s.step("reading configuration")
+	f.run()
+	want := jsCall("lcStatus", "reading configuration")
+	if got := count(f.evals, want); got != 1 {
+		t.Fatalf("after the step, %d calls of %s in %q", got, want, f.evals)
+	}
+	s.resend()
+	s.resend()
+	f.run()
+	if got := count(f.evals, want); got != 3 {
+		t.Errorf("after two resends, %d calls of the step, want 3: %q", got, f.evals)
+	}
+	s.step("connecting to MCP server outlook")
+	s.resend()
+	f.run()
+	if got := count(f.evals, jsCall("lcStatus", "connecting to MCP server outlook")); got != 2 {
+		t.Errorf("the newer step was sent %d times, want 2: %q", got, f.evals)
+	}
+}
+
+// The version a handoff announces is sent with every step, and an empty
+// one is not a version.
+func TestAVersionIsSentWithEveryStep(t *testing.T) {
+	f, _, s := newFakeSplash()
+	s.setVersion("")
+	s.step("starting localcode 1.2.3")
+	f.run()
+	if got := count(f.evals, jsCall("lcVersion", "v")); got != 0 {
+		t.Errorf("an empty version was sent: %q", f.evals)
+	}
+	s.setVersion("1.2.3")
+	s.resend()
+	f.run()
+	if got := count(f.evals, jsCall("lcVersion", "v1.2.3")); got != 2 {
+		t.Errorf("the version was sent %d times, want 2 (its own call and the resend): %q", got, f.evals)
+	}
+}
+
+// A failure is a page of its own, carrying the reason and the version a
+// handoff had shown, and nothing is sent into the window after it: not a
+// resend posted before the failure and run after it, and not one after.
+func TestAFailureIsAPageAndEndsTheResending(t *testing.T) {
+	f, _, s := newFakeSplash()
+	s.setVersion("1.2.3")
+	s.step("reading configuration")
+	f.run()
+	f.evals = nil
+
+	s.resend() // queued, not yet run
+	reason := "no config found at any of: C:\\Users\\jim\\.localcode\\config.json"
+	s.fail(reason)
+	s.resend()
+	f.run()
+	if len(f.evals) != 0 {
+		t.Errorf("calls reached the window after the failure: %q", f.evals)
+	}
+	if len(f.pages) != 1 {
+		t.Fatalf("navigations after the failure: %d, want 1", len(f.pages))
+	}
+	const prefix = "data:text/html;charset=utf-8,"
+	page, err := url.PathUnescape(strings.TrimPrefix(f.pages[0], prefix))
+	if err != nil || !strings.HasPrefix(f.pages[0], prefix) {
+		t.Fatalf("the failure is not a data: page: %.60s (%v)", f.pages[0], err)
+	}
+	if page != failedHTML(reason, "v1.2.3") {
+		t.Error("the page is not the failure page for this reason and version")
+	}
+	if strings.Contains(page, "<body>") || !strings.Contains(page, `<body class="failed">`) {
+		t.Error("the page navigated to is not drawn as a failure")
+	}
+}
+
+// A start that succeeded leaves the splash for the Web UI, and nothing is
+// sent to that page.
+func TestASuccessEndsTheResending(t *testing.T) {
+	f, _, s := newFakeSplash()
+	s.step("loading skills and commands")
+	f.run()
+	f.evals = nil
+	s.resend()
+	s.over()
+	s.resend()
+	f.run()
+	if len(f.evals) != 0 {
+		t.Errorf("calls reached the window after the start ended: %q", f.evals)
+	}
+}
+
+// Once the window's loop has ended, nothing is posted, and what was posted
+// before and runs after does nothing.
+func TestNothingReachesAWindowThatHasEnded(t *testing.T) {
+	f, calls, _ := newFakeSplash()
+	ran := 0
+	calls.dispatch(func() { ran++ })
+	calls.end()
+	calls.dispatch(func() { ran++ })
+	if got := f.queued(); got != 1 {
+		t.Errorf("posts after the end: %d queued in all, want only the one from before", got)
+	}
+	f.run()
+	if ran != 0 {
+		t.Errorf("%d functions ran after the window's loop ended", ran)
+	}
+}
+
+// Posts are one at a time: webview_go's Dispatch loses a function when
+// two calls overlap. The fake post fails the test if it is entered while
+// another call is still in it.
+func TestWindowCallsPostOneAtATime(t *testing.T) {
+	var inside, overlaps, posted atomic.Int32
+	calls := &windowCalls{post: func(func()) {
+		if inside.Add(1) > 1 {
+			overlaps.Add(1)
+		}
+		time.Sleep(50 * time.Microsecond)
+		posted.Add(1)
+		inside.Add(-1)
+	}}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 50 {
+				calls.dispatch(func() {})
+			}
+		}()
+	}
+	wg.Wait()
+	if overlaps.Load() != 0 {
+		t.Errorf("%d posts overlapped another", overlaps.Load())
+	}
+	if posted.Load() != 400 {
+		t.Errorf("%d posts, want 400", posted.Load())
+	}
+}
+
+// The resending goes on until the start is over, and stops then.
+func TestKeepTellingResendsUntilStopped(t *testing.T) {
+	var posts atomic.Int32
+	calls := &windowCalls{post: func(func()) { posts.Add(1) }}
+	s := &splashState{dispatch: calls.dispatch, eval: func(string) {}, navigate: func(string) {}}
+	stop := make(chan struct{})
+	ended := make(chan struct{})
+	go func() {
+		s.keepTelling(time.Millisecond, stop)
+		close(ended)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for posts.Load() < 3 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d resends in 10 s, want 3", posts.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(stop)
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the resending did not stop when the start was over")
+	}
+}
+
+// A reason too long for a data: URL is cut on a whole character, says how
+// much is not shown, and its page stays far under Chromium's 2 MiB.
+func TestALongReasonIsCut(t *testing.T) {
+	if got := cutReason("short"); got != "short" {
+		t.Errorf("a short reason changed: %q", got)
+	}
+	long := strings.Repeat("설정", 100_000) // 3 bytes a character
+	got := cutReason(long)
+	if !strings.HasSuffix(got, " more characters not shown)") {
+		t.Errorf("the cut reason does not say so: ...%q", got[len(got)-60:])
+	}
+	shown := got[:strings.LastIndex(got, "\n(")]
+	if len(shown) > maxShownReason || !strings.HasPrefix(long, shown) || !strings.HasPrefix(long[len(shown):], "설") && !strings.HasPrefix(long[len(shown):], "정") {
+		t.Errorf("cut at %d bytes, not on a whole character within %d", len(shown), maxShownReason)
+	}
+	if n := len(dataURL(failedHTML(long, "v1.2.3"))); n > 1<<20 {
+		t.Errorf("the failure page for a 600 KB reason is a %d byte URL", n)
+	}
+}
+
+// Addresses in a reason: an ampersand of the address's own is part of it,
+// the scheme in capitals is still a scheme, a parenthesis the address
+// opened is kept, and a scheme with nothing after it is not a link.
+func TestAddressesInAReason(t *testing.T) {
+	for _, c := range []struct{ in, link string }{
+		{"see https://x.test/?a=1&b=2 now", "https://x.test/?a=1&amp;b=2"},
+		{"see HTTPS://X.test/path.", "HTTPS://X.test/path"},
+		{"(https://en.wikipedia.org/wiki/Foo_(bar))", "https://en.wikipedia.org/wiki/Foo_(bar)"},
+		{"the README (https://github.com/dennis2lee/localcode#first-run).", "https://github.com/dennis2lee/localcode#first-run"},
+	} {
+		got := failureMarkup(c.in)
+		want := `<a href="` + c.link + `" target="_blank" rel="noopener">` + c.link + `</a>`
+		if !strings.Contains(got, want) {
+			t.Errorf("failureMarkup(%q) = %q, want a link %s", c.in, got, c.link)
+		}
+	}
+	if got := failureMarkup("look at https://) and https://"); strings.Contains(got, "<a ") {
+		t.Errorf("a bare scheme became a link: %q", got)
+	}
+}

@@ -23,7 +23,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	webview "github.com/webview/webview_go"
@@ -64,8 +63,14 @@ import (
 // in the window (this binary has no console to print it to) and returned
 // once the user closes it.
 func Launch(title, listen string, start func(progress func(string), setVersion func(string), reload func()) (http.Handler, error)) error {
+	// The start of the window, which the start's lines in gui-frame.log
+	// count from: before WebView2 is made, which on a new install is most
+	// of the wait.
+	launched := time.Now()
 	w := webview.New(false)
 	defer w.Destroy()
+	// Every call into the window from another goroutine: see windowCalls.
+	calls := &windowCalls{post: w.Dispatch}
 	w.SetTitle(title)
 	// A link asking for a window of its own opens in the system's default
 	// browser, not in a popup of this window's runtime. See newwindow.go.
@@ -95,7 +100,7 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	// The remote desktop panel's connections, Windows' own client hosted
 	// in this window, and the page's binding that places one over the
 	// panel. Windows only; nothing elsewhere. See rdp_windows.go.
-	startRDP(w)
+	startRDP(w, calls.dispatch)
 	// The system clipboard for the terminal panels, for the window's own
 	// pages only: see clipboard.go.
 	clipToken := newClipboardToken()
@@ -123,100 +128,26 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	// the message loop is finished with the goroutine's last Dispatch.
 	var startErr error
 
-	// What the splash says, kept here as well as sent to it, and sent
-	// again every splashResend until the start is over.
-	//
-	// A call into the page is lost when it lands before the page's own
-	// script has run: WebView2 runs a script sent during a navigation
-	// before the new page's scripts, and one sent before the navigation
-	// starts in the blank page it replaces. The first splash of a new
-	// install was still white 4 seconds after the window opened (Windows
-	// runner), and a start that fails at once sends everything it has to
-	// say in that time: a person on Windows saw "starting" and nothing
-	// after it. Sent again, the page shows the step it is on within
-	// splashResend of loading. A failure is not sent this way: it is a
-	// page of its own (failedHTML), and splashFinal stops the resending
-	// before it is shown, so a step sent late cannot write over it.
-	launched := time.Now()
-	var (
-		splashMu      sync.Mutex
-		splashStatus  string
-		splashVersion string
-		splashFinal   bool
-	)
-	// toWindow is Dispatch for the goroutines below, and does nothing once
-	// the window's loop has ended. The window is destroyed after that, and
-	// a Dispatch to it reaches freed memory; the start, and the resending,
-	// can outlive a window closed in the middle of them.
-	var (
-		windowMu   sync.Mutex
-		windowGone bool
-	)
-	toWindow := func(f func()) {
-		windowMu.Lock()
-		defer windowMu.Unlock()
-		if !windowGone {
-			w.Dispatch(f)
-		}
-	}
-	sendSplash := func() {
-		splashMu.Lock()
-		status, ver, final := splashStatus, splashVersion, splashFinal
-		splashMu.Unlock()
-		if final {
-			return
-		}
-		if ver != "" {
-			w.Eval(jsCall("lcVersion", ver))
-		}
-		if status != "" {
-			w.Eval(jsCall("lcStatus", status))
-		}
-	}
+	// What the splash says, sent again until the start is over: see
+	// splashState.
+	splash := &splashState{dispatch: calls.dispatch, eval: w.Eval, navigate: w.Navigate}
 	startDone := make(chan struct{})
-	go func() {
-		t := time.NewTicker(splashResend)
-		defer t.Stop()
-		for {
-			select {
-			case <-startDone:
-				return
-			case <-t.C:
-				toWindow(sendSplash)
-			}
-		}
-	}()
+	go splash.keepTelling(splashResend, startDone)
 	// showFailure shows why the start failed, on a page of its own.
 	showFailure := func(err error) {
 		startLog("start: failed after %d ms: %v", time.Since(launched).Milliseconds(), err)
-		splashMu.Lock()
-		splashFinal = true
-		ver := splashVersion
-		splashMu.Unlock()
-		page := dataURL(failedHTML(err.Error(), ver))
-		toWindow(func() { w.Navigate(page) })
+		splash.fail(err.Error())
 	}
 
 	go func() {
 		defer close(startDone)
 		progress := func(msg string) {
 			startLog("start: %s (%d ms)", msg, time.Since(launched).Milliseconds())
-			splashMu.Lock()
-			splashStatus = msg
-			splashMu.Unlock()
-			toWindow(sendSplash)
+			splash.step(msg)
 		}
-		setVersion := func(v string) {
-			if v == "" {
-				return
-			}
-			splashMu.Lock()
-			splashVersion = "v" + v
-			splashMu.Unlock()
-			toWindow(sendSplash)
-		}
+		setVersion := splash.setVersion
 		reload := func() {
-			toWindow(func() { w.Eval("location.reload()") })
+			calls.dispatch(func() { w.Eval("location.reload()") })
 		}
 		// With no address set: the port the window last used, then any
 		// free one.
@@ -264,14 +195,12 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 			return
 		}
 		remember()
-		splashMu.Lock()
-		splashFinal = true
-		splashMu.Unlock()
+		splash.over()
 		startLog("start: serving after %d ms", time.Since(launched).Milliseconds())
 		for _, ln := range lns {
 			go func() { _ = http.Serve(ln, handler) }()
 		}
-		toWindow(func() {
+		calls.dispatch(func() {
 			if clipboardAvailable {
 				w.Init(clipboardInit(origin, clipToken))
 			}
@@ -305,15 +234,13 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	//
 	// macOS is unaffected (WKWebView takes its backing scale from the
 	// screen), and the dispatched resize is harmless there.
-	w.Dispatch(func() {
+	calls.dispatch(func() {
 		w.SetSize(winW, winH, webview.HintNone)
 	})
-	nudgeScale(w)
+	nudgeScale(w, calls.dispatch)
 
 	w.Run() // blocks until the window is closed
-	windowMu.Lock()
-	windowGone = true
-	windowMu.Unlock()
+	calls.end()
 	return startErr
 }
 
@@ -494,14 +421,14 @@ func rememberPort(addr string) {
 //
 // Windows only: WKWebView takes its backing scale from the screen and has
 // never shown this, and there is no reason to make a mac window twitch.
-func nudgeScale(w webview.WebView) {
+func nudgeScale(w webview.WebView, dispatch func(func())) {
 	if runtime.GOOS != "windows" {
 		return
 	}
 	go func() {
 		for _, d := range []time.Duration{300 * time.Millisecond, 1500 * time.Millisecond} {
 			time.Sleep(d)
-			w.Dispatch(func() {
+			dispatch(func() {
 				w.SetSize(winW, winH+1, webview.HintNone)
 				w.SetSize(winW, winH, webview.HintNone)
 			})

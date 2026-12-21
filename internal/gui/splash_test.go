@@ -90,13 +90,17 @@ func TestSplashCarriesTheLogoAndTheProgressHooks(t *testing.T) {
 // that would notice them drifting apart is a person watching a splash
 // that has quietly stopped updating.
 func TestEveryHookGoCallsIsDefinedOnTheSplash(t *testing.T) {
-	called, err := os.ReadFile("gui.go")
-	if err != nil {
-		t.Fatalf("read gui.go: %v", err)
+	var called []byte
+	for _, f := range []string{"gui.go", "splashstate.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		called = append(called, b...)
 	}
 	found := regexp.MustCompile(`jsCall\("(\w+)"`).FindAllStringSubmatch(string(called), -1)
 	if len(found) == 0 {
-		t.Fatal("no jsCall in gui.go; this test no longer reads what it thinks it reads")
+		t.Fatal("no jsCall in gui.go or splashstate.go; this test no longer reads what it thinks it reads")
 	}
 	html := splashHTML()
 	seen := map[string]bool{}
@@ -152,26 +156,31 @@ func TestTheSplashVersionCanBeCorrected(t *testing.T) {
 }
 
 // A start that fails is shown on a page of its own, not by a call into
-// the splash. The call was lost whenever it landed before the splash had
-// loaded, which a start failing at once on a new install does: the
-// window said "starting" for good over a start that had ended.
+// the splash: a call does nothing when it runs before the splash's own
+// script has. splashstate_test.go checks what fail does; this checks that
+// both ways a start can fail in Launch go through it.
 func TestAFailureIsAPageNotACall(t *testing.T) {
 	src, err := os.ReadFile("gui.go")
 	if err != nil {
 		t.Fatalf("read gui.go: %v", err)
 	}
 	code := live(string(src))
-	if strings.Contains(code, `jsCall("lcFailed"`) {
-		t.Error("gui.go still shows a failure by a call into the splash, which is lost before the splash loads")
+	if strings.Contains(code, "lcFailed") {
+		t.Error("gui.go still shows a failure by a call into the splash")
 	}
-	if !strings.Contains(code, "w.Navigate(page)") || !strings.Contains(code, "dataURL(failedHTML(") {
-		t.Error("gui.go does not navigate to the failure page")
+	if got := strings.Count(code, "showFailure(lerr)") + strings.Count(code, "showFailure(err)"); got != 2 {
+		t.Errorf("%d of the two failed starts go through showFailure", got)
+	}
+	if !strings.Contains(code, "splash.fail(err.Error())") {
+		t.Error("showFailure does not show the failure page")
 	}
 }
 
 // The failure page says why, as text that cannot run, with the address in
 // it a link to the browser, and a Close button for a window that has no
-// frame to close it by.
+// frame to close it by. What the page's script does with the buttons and
+// links is test/webui/splash.test.js; this is the markup and the style it
+// works on.
 func TestTheFailurePageSaysWhyAndCanBeClosed(t *testing.T) {
 	reason := `no config found at any of: C:\Users\jim\.localcode\config.json. Write it with one provider (https://github.com/dennis2lee/localcode#first-run). <script>x</script> & "q"`
 	page := failedHTML(reason, "v1.2.3")
@@ -191,38 +200,48 @@ func TestTheFailurePageSaysWhyAndCanBeClosed(t *testing.T) {
 	if !strings.Contains(page, `id="version">v1.2.3</span>`) {
 		t.Error("the failure page lost the version a handoff had shown")
 	}
-	if !strings.Contains(page, `<button id="close"`) || !strings.Contains(live(page), "close.addEventListener('click', () => window.lcWindowCommand('close'))") {
-		t.Error("the failure page has no Close button working the window's close")
+	if !strings.Contains(page, `<button id="close" title="close LocalCode" hidden>Close</button>`) {
+		t.Error("the failure page has no Close button, hidden until the script shows it")
 	}
-	// It starts hidden, for the windows that have their own close, and is
-	// shown where lcWindowCommand is bound.
-	if !strings.Contains(live(page), "close.hidden = false;") {
-		t.Error("the Close button is never shown")
-	}
-	if !strings.Contains(live(page), "window.lcOpenExternal(a.href)") {
-		t.Error("a link on the failure page does nothing in the macOS window, which opens links only through lcOpenExternal")
+	// The style the script's hidden flags rely on: hidden means not drawn
+	// (the macOS window, which binds no lcWindowCommand, would otherwise
+	// show buttons that do nothing), and the Close button is drawn only on
+	// a failure.
+	css := live(page)
+	for _, rule := range []string{
+		"#bar[hidden], #close[hidden] { display: none; }",
+		"#close { display: none;",
+		"body.failed #close:not([hidden]) { display: block; }",
+		"body.failed #status { color: #e0796a; white-space: pre-wrap; height: auto; text-align: left; user-select: text; cursor: text;",
+		"overflow-wrap: anywhere; text-overflow: clip; overflow-y: auto; max-height: 50vh; }",
+	} {
+		if !strings.Contains(css, rule) {
+			t.Errorf("the page's style has no %q", rule)
+		}
 	}
 	if strings.Contains(splashHTML(), `<body class="failed">`) {
 		t.Error("the first splash is drawn as a failure")
 	}
+	if !strings.Contains(page, "<script>\n"+splashJS+"</script>") {
+		t.Error("the page does not carry splash.js whole")
+	}
 }
 
-// The splash draws the window's buttons where the window has none, by the
-// same test as the Web UI: whether lcWindowCommand is bound. And it is
-// loaded after the binding, since a page sees only bindings made before
-// it loads.
+// The splash has the window's buttons to draw where the window has none,
+// and it is loaded after the binding that says so, since a page sees only
+// bindings made before it loads.
 func TestTheSplashDrawsTheWindowButtonsWhereThereIsNoFrame(t *testing.T) {
-	page := live(splashHTML())
-	if !strings.Contains(page, "if (typeof window.lcWindowCommand === 'function') {") {
-		t.Error("the splash does not test for lcWindowCommand")
-	}
-	for _, id := range []string{"splash-minimize", "splash-maximize", "splash-close"} {
-		if !strings.Contains(page, `id="`+id+`"`) {
-			t.Errorf("the splash has no %s button", id)
+	page := splashHTML()
+	for _, el := range []string{
+		`<div id="bar" hidden>`,
+		`<div class="drag"></div>`,
+		`<button id="splash-minimize" title="minimise" data-cmd="minimize">`,
+		`<button id="splash-maximize" title="maximise / restore" data-cmd="maximize">`,
+		`<button id="splash-close" class="close" title="close" data-cmd="close">`,
+	} {
+		if !strings.Contains(page, el) {
+			t.Errorf("the splash has no %s", el)
 		}
-	}
-	if !strings.Contains(page, "window.lcWindowCommand('drag')") {
-		t.Error("the splash cannot be dragged")
 	}
 	src, err := os.ReadFile("gui.go")
 	if err != nil {
@@ -236,35 +255,40 @@ func TestTheSplashDrawsTheWindowButtonsWhereThereIsNoFrame(t *testing.T) {
 	}
 }
 
-// What the splash says is sent again until the start is over, so a step
-// sent before the splash loaded is shown once it has.
-func TestTheSplashIsToldAgainUntilTheStartIsOver(t *testing.T) {
+// Launch's side of the resending and of the window's end, which
+// splashstate_test.go cannot see: the resending runs for as long as the
+// start, the start's success ends it before the Web UI is loaded, every
+// call into the window goes through windowCalls, and the calls end when
+// the window's loop does.
+func TestLaunchWiresTheSplashAndTheWindowCalls(t *testing.T) {
 	src, err := os.ReadFile("gui.go")
 	if err != nil {
 		t.Fatalf("read gui.go: %v", err)
 	}
 	code := live(string(src))
 	for _, want := range []string{
-		"time.NewTicker(splashResend)",
+		"calls := &windowCalls{post: w.Dispatch}",
+		"go splash.keepTelling(splashResend, startDone)",
 		"defer close(startDone)",
-		"splashFinal = true",
+		"startRDP(w, calls.dispatch)",
+		"nudgeScale(w, calls.dispatch)",
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("gui.go has no %q", want)
 		}
 	}
-	// What the ticker does on each tick, not only that a ticker exists:
-	// progress sends the same call, so the call alone proves nothing.
-	if !regexp.MustCompile(`case <-t\.C:\s*toWindow\(sendSplash\)`).MatchString(code) {
-		t.Error("the ticker does not send the splash its step again")
+	if n := strings.Count(code, "w.Dispatch"); n != 1 {
+		t.Errorf("gui.go names w.Dispatch %d times; once, as windowCalls' post, is the only safe use", n)
 	}
-	// The resending outlives a window closed during the start, so what it
-	// sends stops at the end of the window's loop, before the window is
-	// destroyed.
+	over := strings.Index(code, "splash.over()")
+	app := strings.Index(code, "w.Navigate(origin)")
+	if over < 0 || app < 0 || over > app {
+		t.Error("the resending is not ended before the window leaves the splash for the Web UI")
+	}
 	run := strings.Index(code, "w.Run()")
-	gone := strings.Index(code, "windowGone = true")
-	if run < 0 || gone < run {
-		t.Error("nothing stops the window calls once the window's loop has ended")
+	end := strings.Index(code, "calls.end()")
+	if run < 0 || end < run {
+		t.Error("nothing ends the window calls once the window's loop has ended")
 	}
 	if splashResend <= 0 || splashResend > time.Second {
 		t.Errorf("splashResend is %s", splashResend)

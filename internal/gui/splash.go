@@ -9,6 +9,7 @@ import (
 	"html"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // logoSVG is the application icon, the same artwork the installer puts on
@@ -50,34 +51,75 @@ var logoSVG string
 // moment the number on this screen is worth anything.
 func splashHTML() string { return splashDoc("starting", "", false) }
 
+// splashJS is the splash's script. In a file of its own so that
+// test/webui/splash.test.js can run it; inlined into the page.
+//
+//go:embed splash.js
+var splashJS string
+
 // failedHTML is the splash with the reason a start failed on it, shown by
 // navigating to it rather than by a call into the page that is there.
 //
-// A call into the page is lost when it lands before the page has loaded,
-// and a start that fails at once fails before the first splash has
-// loaded on a slow first run: the window then said "starting" for good,
-// over a start that had already ended. A navigation is not lost.
+// A call into the page does nothing when it runs before the page's own
+// script has, and nothing on the Go side can tell that it did. A
+// navigation is not lost that way.
 //
 // The page says what to do next, with its address one click away, and
 // offers a Close button where the window has no frame of its own. Without
-// one, the window on Windows had no way to be closed but Alt+F4 or the
-// Task Manager.
-func failedHTML(reason, version string) string { return splashDoc(reason, version, true) }
+// one, the window on Windows had no button to close it: only Alt+F4, the
+// taskbar's Close or the Task Manager, none of them on the screen.
+func failedHTML(reason, version string) string {
+	return splashDoc(cutReason(reason), version, true)
+}
 
-// urlInText finds an address in a failure's text, to make it a link. It
-// stops at an entity, which is where a quote or an ampersand was.
-var urlInText = regexp.MustCompile(`https?://[^\s<>"'&]+`)
+// maxShownReason is the most of a reason the failure page shows, in bytes.
+// The page is a data: URL, and Chromium refuses one over 2 MiB: a reason
+// big enough to pass that would leave the window on the step before the
+// failure, which is what showing it on a page of its own is for. The
+// whole reason is in gui-frame.log on Windows.
+const maxShownReason = 16 << 10
+
+// cutReason is reason, or its first maxShownReason bytes, ended on a whole
+// character, with a line that says how much is not shown.
+func cutReason(reason string) string {
+	if len(reason) <= maxShownReason {
+		return reason
+	}
+	cut := maxShownReason
+	for cut > 0 && !utf8.RuneStart(reason[cut]) {
+		cut--
+	}
+	rest := utf8.RuneCountInString(reason[cut:])
+	return reason[:cut] + fmt.Sprintf("\n(%d more characters not shown)", rest)
+}
+
+// urlInText finds an address in a failure's text, already escaped, to make
+// it a link: http or https in any case, up to a space, a quote or an
+// entity other than &amp;, which is an ampersand of the address's own.
+var urlInText = regexp.MustCompile(`(?i)https?://(?:[^\s<>"'&]|&amp;)+`)
 
 // failureMarkup is a failure's text as HTML: escaped, with each address in
 // it a link that opens in the system's browser (see newwindow.go, and the
 // click handler in the page). Punctuation after an address ends a
-// sentence and is not part of it.
+// sentence and is not part of it, and so does a closing parenthesis that
+// the address did not open. An address with nothing after the scheme
+// stays text.
 func failureMarkup(reason string) string {
 	return urlInText.ReplaceAllStringFunc(html.EscapeString(reason), func(u string) string {
 		trail := ""
-		for u != "" && strings.ContainsRune(".,;:)", rune(u[len(u)-1])) {
+		for u != "" {
+			last := u[len(u)-1]
+			if !strings.ContainsRune(".,;:)", rune(last)) {
+				break
+			}
+			if last == ')' && strings.Count(u, "(") >= strings.Count(u, ")") {
+				break
+			}
 			trail = u[len(u)-1:] + trail
 			u = u[:len(u)-1]
+		}
+		if i := strings.Index(u, "://"); i < 0 || i+3 == len(u) {
+			return u + trail
 		}
 		return `<a href="` + u + `" target="_blank" rel="noopener">` + u + `</a>` + trail
 	})
@@ -112,7 +154,8 @@ func splashDoc(status, version string, failed bool) string {
     gap: 18px;
     /* The splash is replaced by a navigation, not dismissed by the
        user, so nothing here is interactive and nothing should look
-       like it is. */
+       like it is, except a failure's reason and the window's own
+       buttons below. */
     user-select: none;
     cursor: default;
   }
@@ -154,8 +197,11 @@ func splashDoc(status, version string, failed bool) string {
      to stderr goes nowhere at all — the window would simply never
      appear, which is exactly the symptom the splash exists to remove. */
   body.failed .track { display: none; }
-  /* Selectable, so the reason can be copied into a message to somebody. */
-  body.failed #status { color: #e0796a; white-space: pre-wrap; height: auto; text-align: left; user-select: text; cursor: text; }
+  /* Selectable, so the reason can be copied into a message to somebody.
+     Wrapped anywhere and scrolled rather than cut: the part of a reason
+     that says what to do is at its end, after a path that may be longer
+     than the line, and the Close button below it has to stay on screen. */
+  body.failed #status { color: #e0796a; white-space: pre-wrap; height: auto; text-align: left; user-select: text; cursor: text; overflow-wrap: anywhere; text-overflow: clip; overflow-y: auto; max-height: 50vh; }
   body.failed #status a { color: #9fb3ea; cursor: pointer; }
   /* The window's own buttons, for a window whose system frame was taken
      away (Windows): the Web UI draws them once it loads, and until then
@@ -186,58 +232,7 @@ func splashDoc(status, version string, failed bool) string {
   <div class="track"><i></i></div>
   <button id="close" title="close LocalCode" hidden>Close</button>
 <script>
-  // Called from Go, over the webview's Eval channel, as each step
-  // begins. Guarded because the first message can race the document:
-  // Eval on a page that has not finished parsing would otherwise throw
-  // into a console nobody is reading.
-  window.lcStatus = (text) => {
-    const el = document.getElementById('status');
-    if (el) el.textContent = text;
-  };
-  // The version label starts empty and is filled only here. It used to
-  // start as this shell's own, which after an update is the copy the
-  // shortcut points at rather than the one about to run: the window said
-  // v0.108.1 while its status line said "starting localcode 0.109.0".
-  // Written as soon as the binary that is starting has been read, and
-  // not before, because until then nothing here knows what will serve.
-  window.lcVersion = (text) => {
-    const el = document.getElementById('version');
-    if (el) el.textContent = text;
-  };
-  // Where the window has no frame of its own, it bound lcWindowCommand
-  // before this page loaded, and this page draws the frame's buttons:
-  // the same test, and the same commands, as the Web UI's own title bar.
-  if (typeof window.lcWindowCommand === 'function') {
-    const bar = document.getElementById('bar');
-    const drag = bar.querySelector('.drag');
-    bar.hidden = false;
-    drag.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      window.lcWindowCommand('drag');
-    });
-    drag.addEventListener('dblclick', () => window.lcWindowCommand('maximize'));
-    for (const b of bar.querySelectorAll('button')) {
-      b.addEventListener('click', () => window.lcWindowCommand(b.dataset.cmd));
-    }
-    const close = document.getElementById('close');
-    close.hidden = false;
-    close.addEventListener('click', () => window.lcWindowCommand('close'));
-  }
-  // A link on a failure opens in the system's browser. WebView2 hands a
-  // target="_blank" request to the window, which passes it on; WKWebView
-  // asks nobody and the click does nothing, so where the window binds
-  // lcOpenExternal the click goes there, as js/links.js does in the Web UI.
-  const openLink = (e) => {
-    const a = e.target.closest && e.target.closest('a[href]');
-    if (!a || typeof window.lcOpenExternal !== 'function') return;
-    if (e.button !== 0 && e.button !== 1) return;
-    e.preventDefault();
-    window.lcOpenExternal(a.href);
-  };
-  document.addEventListener('click', openLink);
-  document.addEventListener('auxclick', openLink);
-</script>
+` + splashJS + `</script>
 </body>
 </html>`
 }

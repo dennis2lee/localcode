@@ -28,8 +28,8 @@ var (
 // startRDP makes the host for w and the page's binding to it. Best effort:
 // a window that cannot host the control has no remote desktop panel, and
 // frameLog says why. On the window's thread, before its loop runs.
-func startRDP(w webview.WebView) {
-	host, err := rdp.NewNative(uintptr(w.Window()), w.Dispatch, frameLog)
+func startRDP(w webview.WebView, dispatch func(func())) {
+	host, err := rdp.NewNative(uintptr(w.Window()), dispatch, frameLog)
 	if err != nil {
 		frameLog("remote desktop: %v", err)
 		return

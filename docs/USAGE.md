@@ -286,7 +286,7 @@ The Web UI in a native window, with its own daemon, on a private loopback port u
 
 | Window | Behaviour |
 |---|---|
-| Start | Splash screen at once with the current startup step and MCP server name. A start that fails keeps an error screen up with the reason, which can be selected and copied; an address in it opens in the browser. Windows: the splash has the window's own buttons and a drag area, and the error screen a **Close** button. |
+| Start | Splash screen at once with the current startup step and MCP server name. A start that fails keeps an error screen up with the reason, which can be selected and copied and scrolls when long; an address in it opens in the browser. Windows: the splash has the window's own buttons and a drag area, and the error screen a **Close** button. |
 | Size | 1100x800 the first time. The last port is remembered in `~/.localcode/window-port`, unless `window_listen` or `--listen` sets the address. |
 | Other devices | `"window_listen": "0.0.0.0:4096"` in `~/.localcode/config.json`, then open the window again. A browser on another device opens `http://<this computer's address>:4096` and shows the same conversations as the window. See [Serving other devices from the window](#serving-other-devices-from-the-window). |
 | Title bar | macOS: transparent native title bar, native drag and window controls. Windows: frameless, a 28px drag area, six-pixel resize edges, double-click to maximize, the page's own window buttons; Alt+F4 and the taskbar's Close work. |
@@ -307,7 +307,7 @@ The Web UI in a native window, with its own daemon, on a private loopback port u
 * An address is dropped when it is empty, longer than 8192 bytes, not `http` or `https`, without a host, or contains a space, a control character, a double quote, `<` or `>`.
 * A `%` that does not start an escape (`/50%off`) is handed over as `%25`.
 * macOS: the page sends a click on a web link (left or middle button) to the window, which applies the same rules. WKWebView does nothing with such a click by itself.
-* Windows writes `%LOCALAPPDATA%\localcode\gui-frame.log` on every launch, replacing the last one: frame removal, window style changes, drag and resize messages, whether the new-window hook was installed, links dropped or not opened (the rule and the scheme, never the rest of the address), and each startup step with the milliseconds since the window opened, ending in `serving` or in the reason the start failed.
+* Windows writes `%LOCALAPPDATA%\localcode\gui-frame.log` on every launch, replacing the last one: frame removal, window style changes, drag and resize messages, whether the new-window hook was installed, links dropped or not opened (the rule and the scheme, never the rest of the address), and each startup step with the milliseconds since the window started opening. The start's lines end in `serving` or in the reason the start failed.
 * When the new-window hook cannot be installed, links open in an Edge-engine popup and `gui-frame.log` says why.
 * For frame, drag, resize or button problems on Windows, use the standard title bar:
 
