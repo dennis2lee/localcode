@@ -274,8 +274,10 @@ func goStrings(t *testing.T, name string, src []byte) map[string]bool {
 // edit. Block comments go whole, across lines, and then every line that
 // starts a line comment. Here rather than beside the splash tests because
 // this file is built in every lane and those are built only with the gui
-// tag.
+// tag. A Windows checkout has CRLF line ends, which go first, so a search
+// for "\n}\n" finds there what it finds anywhere else.
 func live(html string) string {
+	html = strings.ReplaceAll(html, "\r\n", "\n")
 	html = blockComment.ReplaceAllString(html, "")
 	var kept []string
 	for _, line := range strings.Split(html, "\n") {
