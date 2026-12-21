@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"localcode/internal/starthelp"
 )
 
 // windowCalls is the one way into the window from outside its own thread.
@@ -84,6 +86,8 @@ type splashState struct {
 	status  string
 	version string
 	final   bool
+	// folder is the folder the failure on screen offers to open.
+	folder string
 }
 
 // step is the start's progress: what it is doing now.
@@ -125,14 +129,37 @@ func (s *splashState) send() {
 }
 
 // fail shows why the start failed, on a page of its own, with the version
-// a handoff had shown.
-func (s *splashState) fail(reason string) {
+// a handoff had shown, and what to do about it when help is not nil.
+func (s *splashState) fail(reason string, help *starthelp.Help) {
 	s.mu.Lock()
 	s.final = true
 	version := s.version
+	s.folder = ""
+	if help != nil {
+		s.folder = help.Folder
+	}
 	s.mu.Unlock()
-	page := dataURL(failedHTML(reason, version))
+	page := dataURL(failedHTML(reason, version, help))
 	s.dispatch(func() { s.navigate(page) })
+}
+
+// again is the splash back for another start, after a failure.
+func (s *splashState) again() {
+	s.mu.Lock()
+	s.final = false
+	s.status = ""
+	s.folder = ""
+	version := s.version
+	s.mu.Unlock()
+	page := dataURL(splashDoc("starting", version, false, nil))
+	s.dispatch(func() { s.navigate(page) })
+}
+
+// folderToOpen is the folder the failure on screen offers to open.
+func (s *splashState) folderToOpen() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.folder
 }
 
 // over is a start that has succeeded: the window is about to leave the

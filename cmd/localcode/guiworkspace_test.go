@@ -114,7 +114,7 @@ func TestTheWindowMovesBeforeAnythingReadsTheDirectory(t *testing.T) {
 	t.Chdir(start)
 	t.Cleanup(func() { guiStartedIn = "" })
 
-	configPath := enterGUIWorkspace("my.json")
+	configPath := enterGUIWorkspace("my.json", start)
 	if want := filepath.Join(start, "my.json"); configPath != want {
 		t.Errorf("config path %q, want %q", configPath, want)
 	}
@@ -124,6 +124,32 @@ func TestTheWindowMovesBeforeAnythingReadsTheDirectory(t *testing.T) {
 	}
 	if guiStartedIn != start {
 		t.Errorf("started in %q, want %q", guiStartedIn, start)
+	}
+
+	// Again, as Try again does once the file is fixed: from the workspace
+	// the first start moved to, the relative --config is still the file
+	// it named, and the window goes where the config says now.
+	other := filepath.Join(home, "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ config, dir, startedIn string }{
+		{`{"default_workspace": "~/other"}`, other, start},
+		{`{}`, start, ""},
+		{`{"default_workspace": "~/missing"}`, start, ""},
+		{`{"default_workspace": "~/proj"}`, proj, start},
+	} {
+		writeConfig(t, filepath.Join(start, "my.json"), c.config)
+		if got := enterGUIWorkspace("my.json", start); got != filepath.Join(start, "my.json") {
+			t.Errorf("%s: config path %q", c.config, got)
+		}
+		cwd, _ := os.Getwd()
+		if resolved, _ := filepath.EvalSymlinks(cwd); resolved != mustEval(t, c.dir) {
+			t.Errorf("%s: working directory %q, want %q", c.config, cwd, c.dir)
+		}
+		if guiStartedIn != c.startedIn {
+			t.Errorf("%s: started in %q, want %q", c.config, guiStartedIn, c.startedIn)
+		}
 	}
 
 	body := string(src)

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.205.0
+
+A start that fails on its config file says what to fix, step by step, in the desktop window and in the terminal.
+
+**Added**
+
+* The desktop window's error screen names what is wrong in one line, lists the steps to fix it, and shows the reason below them as details. Steps are given for no config file, a config file saved as `config.json.txt`, an `{env:NAME}` variable that is not set, and mistakes in the file, each with its line.
+* **Open the folder** on the error screen opens the folder the config file is in, in Finder or Explorer, and makes the folder when it is not there.
+* **Try again** on the error screen reads the config again and starts in the same window, once the file is fixed. It is offered when the config did not load or `window_listen` was refused, which is before anything has started.
+* For an `{env:NAME}` that is not set, the steps say how to set it where localcode reads it: `setx` or "Edit environment variables for your account" on Windows, `launchctl setenv` on macOS for an app opened from the Dock or Finder, and `export` or `set` in a terminal.
+* The terminal prints the same steps, numbered, below the `error:` line.
+
 ## v0.204.4
 
 A desktop window that cannot start says why and can be closed, on Windows as well.

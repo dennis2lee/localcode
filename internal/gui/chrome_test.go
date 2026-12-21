@@ -479,9 +479,22 @@ func TestTheFunctionsThePageCallsAreTheOnesGoBinds(t *testing.T) {
 		t.Fatal("no Bind in this package; this test no longer reads what it thinks it reads")
 	}
 	js := string(pageScripts(t))
+	// The splash calls some of them too, from a failure's buttons. Its own
+	// hooks (lcStatus, lcVersion) are not calls, and splash_test.go
+	// checks them.
+	src, err := os.ReadFile("splash.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	splash := live(string(src))
 	for name, file := range bound {
-		if !strings.Contains(js, "window."+name+"(") {
+		if !strings.Contains(js, "window."+name+"(") && !strings.Contains(splash, "window."+name+"(") {
 			t.Errorf("%s binds %s and no page script calls window.%s(...)", file, name, name)
+		}
+	}
+	for _, m := range regexp.MustCompile(`window\.(lc[A-Z]\w*)\(`).FindAllStringSubmatch(splash, -1) {
+		if _, ok := bound[m[1]]; !ok {
+			t.Errorf("the splash calls window.%s and this package does not bind it", m[1])
 		}
 	}
 	// Every lc-prefixed window function the page reaches for. The

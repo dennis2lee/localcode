@@ -106,7 +106,13 @@ func WindowListenIn(path string) (string, error) {
 func expandIn(path string, data, clean []byte, key, value string) (string, error) {
 	out, err := expandString(value, key, osLookup)
 	if err != nil {
-		return "", valueError(path, data, clean, key, err.Error())
+		placed := valueError(path, data, clean, key, err.Error())
+		var pi *pathIssue
+		var ce *configError
+		if errors.As(err, &pi) && errors.As(placed, &ce) {
+			ce.problems[0].envVar, ce.problems[0].key = pi.envVar, fieldName(key)
+		}
+		return "", placed
 	}
 	return out, nil
 }

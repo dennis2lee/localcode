@@ -99,11 +99,7 @@ func loadMergedDetail(sources []source, home string) (*Config, []string, []strin
 		}
 		// The next step first: this is the first thing a new install
 		// says, and it used to say only where it had looked.
-		return nil, nil, nil, fmt.Errorf("no config found at any of: %s. "+
-			"Write %s with one provider, one profile and \"default_profile\": "+
-			"the README's First run section has one for each kind of model (%s). "+
-			"A file written for opencode or Claude Code is read only when a config.json lists it under \"include\"",
-			strings.Join(names, ", "), names[0], FirstRunURL)
+		return nil, nil, nil, &noConfigError{looked: names}
 	}
 	if err := cfg.Validate(); err != nil {
 		if located := locateIssues(err, docs, ""); located != nil {

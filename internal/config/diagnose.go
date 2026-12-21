@@ -30,6 +30,9 @@ type problem struct {
 	file      string
 	line, col int // 1-based; 0 when the place is not known
 	msg       string
+	// envVar is, for an {env:NAME} with nothing to read, NAME, and key the
+	// setting that asked for it. See Explain.
+	envVar, key string
 }
 
 func (p problem) String() string {
@@ -81,6 +84,8 @@ func (e *configError) Error() string {
 // knows which file or line that is.
 type pathIssue struct {
 	path, msg string
+	// envVar is the variable an unset {env:NAME} named.
+	envVar string
 }
 
 func (p *pathIssue) Error() string { return p.msg }
@@ -1179,7 +1184,9 @@ func (d *docIndex) locate(kind string, err error) error {
 		return &configError{kind: kind, problems: sortedProblems(ps)}
 	case errors.As(err, &pi):
 		// A placeholder is in the value, so the value is the place.
-		return &configError{kind: kind, problems: []problem{d.placeValue(pi.path, pi.msg)}}
+		p := d.placeValue(pi.path, pi.msg)
+		p.envVar, p.key = pi.envVar, fieldName(pi.path)
+		return &configError{kind: kind, problems: []problem{p}}
 	}
 	return fmt.Errorf("%s %s: %w", kind, d.file, err)
 }

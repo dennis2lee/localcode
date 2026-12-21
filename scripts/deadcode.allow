@@ -67,6 +67,12 @@ internal/rdp/server.go:readJSON
 internal/rdp/server.go:writeError
 internal/rdp/server.go:writeJSON
 
+# --- the desktop window's start help ---------------------------------
+# internal/gui/gui.go, a gui build, reads the help a failed start carries
+# to draw its error screen. This gate builds without the gui tag, so
+# nothing reaches it here. starthelp_test.go and the gui lane test it.
+internal/starthelp/starthelp.go:Of
+
 # --- the MSI install helper ------------------------------------------
 # The helper that runs the installer after localcode exits lives in
 # internal/update/msi_helper_windows.go, so everything it alone calls is

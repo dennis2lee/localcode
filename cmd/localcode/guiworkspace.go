@@ -25,9 +25,13 @@ var guiStartedIn string
 //
 // A target that cannot be entered is logged, and the window starts where
 // it was started.
-func enterGUIWorkspace(configPath string) string {
-	start, err := os.Getwd()
-	if err != nil {
+//
+// start is the directory the window was started in. It runs before every
+// start of the window, Try again's included, so it goes to the target the
+// config names now, from wherever an earlier start left it: back to start
+// when the config names none.
+func enterGUIWorkspace(configPath, start string) string {
+	if start == "" {
 		return configPath
 	}
 	if configPath != "" && !filepath.IsAbs(configPath) {
@@ -38,14 +42,18 @@ func enterGUIWorkspace(configPath string) string {
 	if note != "" {
 		log.Print(note)
 	}
-	if target == "" || target == start {
-		return configPath
+	guiStartedIn = ""
+	if target == "" {
+		target = start
 	}
 	if err := os.Chdir(target); err != nil {
 		log.Printf("default_workspace: cannot start in %s: %v; starting in %s", target, err, start)
-		return configPath
+		target = start
+		_ = os.Chdir(start)
 	}
-	guiStartedIn = start
+	if target != start {
+		guiStartedIn = start
+	}
 	return configPath
 }
 

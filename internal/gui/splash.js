@@ -50,6 +50,21 @@
     close.addEventListener('click', () => window.lcWindowCommand('close'));
   }
 
+  // What a failure's help offers, drawn by Go only where it applies:
+  // opening the folder the config file is in, and starting again in this
+  // window once the file is fixed. Shown only where the window bound
+  // what they call.
+  const open = document.getElementById('open');
+  if (open && typeof window.lcOpenFolder === 'function') {
+    open.hidden = false;
+    open.addEventListener('click', () => window.lcOpenFolder());
+  }
+  const again = document.getElementById('again');
+  if (again && typeof window.lcStartAgain === 'function') {
+    again.hidden = false;
+    again.addEventListener('click', () => window.lcStartAgain());
+  }
+
   // A link on a failure opens in the system's browser. WebView2 hands a
   // target="_blank" request to the window, which passes it on; WKWebView
   // asks nobody and the click does nothing, so where the window binds

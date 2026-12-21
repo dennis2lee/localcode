@@ -211,7 +211,7 @@ func expandString(s, path string, lookup func(string) (string, bool)) (string, e
 		if bad == nil {
 			// The variable's name, never its value: this error goes to a
 			// terminal, into a log, and into an issue report.
-			bad = &pathIssue{path: path, msg: fmt.Sprintf("%s is not set in the environment, and %s asks for it as {env:%s} "+
+			bad = &pathIssue{path: path, envVar: name, msg: fmt.Sprintf("%s is not set in the environment, and %s asks for it as {env:%s} "+
 				"(use {env:%s:-fallback} if it is meant to be optional)", name, fieldName(path), name, name)}
 		}
 		return ref

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"localcode/internal/starthelp"
 )
 
 // The status messages carry file paths and error text from arbitrary
@@ -168,11 +170,18 @@ func TestAFailureIsAPageNotACall(t *testing.T) {
 	if strings.Contains(code, "lcFailed") {
 		t.Error("gui.go still shows a failure by a call into the splash")
 	}
-	if got := strings.Count(code, "showFailure(lerr)") + strings.Count(code, "showFailure(err)"); got != 2 {
-		t.Errorf("%d of the two failed starts go through showFailure", got)
+	// Every failed attempt returns its error to startLoop, which hands it
+	// to failed, which shows the page, with help or without.
+	if !strings.Contains(code, "startLoop(attempt, failed, again, retry, ended)") {
+		t.Error("Launch's start does not go through startLoop")
 	}
-	if !strings.Contains(code, "splash.fail(err.Error())") {
-		t.Error("showFailure does not show the failure page")
+	for _, call := range []string{"splash.fail(err.Error(), nil)", "splash.fail(err.Error(), &help)"} {
+		if !strings.Contains(code, call) {
+			t.Errorf("failed does not show the failure page: no %s", call)
+		}
+	}
+	if strings.Contains(code, "splash.fail(") && strings.Count(code, "splash.fail(") != 2 {
+		t.Errorf("splash.fail is called %d times; only failed shows a failure", strings.Count(code, "splash.fail("))
 	}
 }
 
@@ -183,7 +192,7 @@ func TestAFailureIsAPageNotACall(t *testing.T) {
 // works on.
 func TestTheFailurePageSaysWhyAndCanBeClosed(t *testing.T) {
 	reason := `no config found at any of: C:\Users\jim\.localcode\config.json. Write it with one provider (https://github.com/dennis2lee/localcode#first-run). <script>x</script> & "q"`
-	page := failedHTML(reason, "v1.2.3")
+	page := failedHTML(reason, "v1.2.3", nil)
 	if !strings.Contains(page, `<body class="failed">`) {
 		t.Error("the failure page is not drawn as a failure")
 	}
@@ -210,8 +219,8 @@ func TestTheFailurePageSaysWhyAndCanBeClosed(t *testing.T) {
 	css := live(page)
 	for _, rule := range []string{
 		"#bar[hidden], #close[hidden] { display: none; }",
-		"#close { display: none;",
-		"body.failed #close:not([hidden]) { display: block; }",
+		".actions button { display: none;",
+		"body.failed .actions button:not([hidden]) { display: block; }",
 		"body.failed #status { color: #e0796a; white-space: pre-wrap; height: auto; text-align: left; user-select: text; cursor: text;",
 		"overflow-wrap: anywhere; text-overflow: clip; overflow-y: auto; max-height: 50vh; }",
 	} {
@@ -224,6 +233,66 @@ func TestTheFailurePageSaysWhyAndCanBeClosed(t *testing.T) {
 	}
 	if !strings.Contains(page, "<script>\n"+splashJS+"</script>") {
 		t.Error("the page does not carry splash.js whole")
+	}
+}
+
+// With help, the failure page says what is wrong first, then the steps,
+// then the reason as details, as text that cannot run, with the addresses
+// in it links; and it draws the two buttons only where the help offers
+// them. Without help it is the page it was.
+func TestTheFailurePageSaysWhatToDo(t *testing.T) {
+	help := &starthelp.Help{
+		Title:  `config.json has <b>2</b> mistakes`,
+		Steps:  []string{`Line 2 of C:\Users\jim\.localcode\config.json: profile "m" <script>x</script>`, "See " + starthelp.ExampleURL + ".", "Save the file and press Try again."},
+		Folder: `C:\Users\jim\.localcode`,
+		Retry:  true,
+	}
+	page := failedHTML("invalid config: 2 problems", "v1.2.3", help)
+	for _, want := range []string{
+		`<body class="failed helped">`,
+		`<h2 id="title">config.json has &lt;b&gt;2&lt;/b&gt; mistakes</h2>`,
+		`<li>Line 2 of C:\Users\jim\.localcode\config.json: profile &#34;m&#34; &lt;script&gt;x&lt;/script&gt;</li>`,
+		`<li>See <a href="` + starthelp.ExampleURL + `" target="_blank" rel="noopener">` + starthelp.ExampleURL + `</a>.</li>`,
+		`<div id="details">Details</div></div><div id="status">invalid config: 2 problems</div>`,
+		`<button id="open" title="open the folder the config file is in" hidden>Open the folder</button>`,
+		`<button id="again" title="read the config again and start" hidden>Try again</button>`,
+		`<button id="close" title="close LocalCode" hidden>Close</button>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %s", want)
+		}
+	}
+	if strings.Contains(page, "<script>x</script>") || strings.Contains(page, "<b>2</b>") {
+		t.Error("help reached the page as markup")
+	}
+	// Open the folder, Try again, Close: in that order.
+	if o, a, c := strings.Index(page, `id="open"`), strings.Index(page, `id="again"`), strings.Index(page, `id="close"`); !(o < a && a < c) {
+		t.Errorf("buttons out of order: open %d, again %d, close %d", o, a, c)
+	}
+
+	noFolder := *help
+	noFolder.Folder, noFolder.Retry = "", false
+	page = failedHTML("x", "", &noFolder)
+	if strings.Contains(page, `id="open"`) || strings.Contains(page, `id="again"`) || !strings.Contains(page, `id="close"`) {
+		t.Error("buttons drawn that the help does not offer")
+	}
+	page = failedHTML("x", "", nil)
+	for _, unwanted := range []string{`class="failed helped"`, `id="help"`, `id="open"`, `id="again"`} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("a failure without help has %s", unwanted)
+		}
+	}
+	// The page's style: the two buttons are drawn as Close is, shown by
+	// the script only where the window bound what they call.
+	css := live(failedHTML("x", "", help))
+	for _, rule := range []string{
+		".actions button { display: none;",
+		"body.failed .actions button:not([hidden]) { display: block; }",
+		"body.helped { justify-content: flex-start; overflow-y: auto;",
+	} {
+		if !strings.Contains(css, rule) {
+			t.Errorf("the page's style has no %q", rule)
+		}
 	}
 }
 
@@ -305,13 +374,24 @@ func TestLaunchWiresTheSplashAndTheWindowCalls(t *testing.T) {
 	if firstGo < 0 || !strings.HasPrefix(launch[firstGo:], "\n\tgo splash.keepTelling(") {
 		t.Error("the first goroutine Launch starts is no longer the splash's resending; check that every Bind still runs before it")
 	}
-	for _, binder := range []string{`w.Bind("lcWindowCommand"`, `w.Bind("lcClipboardWrite"`, "routeNewWindows(w)", "installTranslateMenu(w)", "startRDP(w, calls.dispatch)"} {
+	for _, binder := range []string{`w.Bind("lcWindowCommand"`, `w.Bind("lcClipboardWrite"`, `w.Bind("lcStartAgain"`, `w.Bind("lcOpenFolder"`, "routeNewWindows(w)", "installTranslateMenu(w)", "startRDP(w, calls.dispatch)"} {
 		if at := strings.Index(launch, binder); at < 0 || at > firstGo {
 			t.Errorf("%s does not run before Launch's first goroutine", binder)
 		}
 	}
 	if body := launch[:strings.Index(launch, "\n}\n")]; strings.LastIndex(body, "w.Bind(") > firstGo {
 		t.Error("a Bind in Launch runs after its first goroutine")
+	}
+	// Each attempt reads what the config says about where to start before
+	// it binds the address, and binds it before the daemon is built.
+	attempt := launch[strings.Index(launch, "attempt := func() error {"):]
+	if p, b, s := strings.Index(attempt, "listen, err := prepare()"), strings.Index(attempt, "bindWindow(listen)"), strings.Index(attempt, "start(progress, setVersion, reload)"); p < 0 || !(p < b && b < s) {
+		t.Errorf("an attempt does not prepare, bind and start in that order: %d %d %d", p, b, s)
+	}
+	// A start that succeeds after Try again leaves no error from the
+	// attempt before it for Launch to return when the window closes.
+	if ok, served := strings.Index(attempt, "setStartErr(nil)"), strings.Index(attempt, "remember()"); ok < 0 || served < ok {
+		t.Error("a successful attempt does not clear the error of the one before it")
 	}
 	// The start's milliseconds count from before WebView2 is made.
 	if at, made := strings.Index(code, "launched := time.Now()"), strings.Index(code, "w := webview.New(false)"); at < 0 || made < at {

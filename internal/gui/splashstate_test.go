@@ -3,13 +3,19 @@
 package gui
 
 import (
+	"context"
+	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"localcode/internal/starthelp"
 )
 
 // fakeWindow stands in for the webview: post queues a function the way
@@ -121,7 +127,7 @@ func TestAFailureIsAPageAndEndsTheResending(t *testing.T) {
 
 	s.resend() // queued, not yet run
 	reason := "no config found at any of: C:\\Users\\jim\\.localcode\\config.json"
-	s.fail(reason)
+	s.fail(reason, nil)
 	s.resend()
 	f.run()
 	if len(f.evals) != 0 {
@@ -135,7 +141,7 @@ func TestAFailureIsAPageAndEndsTheResending(t *testing.T) {
 	if err != nil || !strings.HasPrefix(f.pages[0], prefix) {
 		t.Fatalf("the failure is not a data: page: %.60s (%v)", f.pages[0], err)
 	}
-	if page != failedHTML(reason, "v1.2.3") {
+	if page != failedHTML(reason, "v1.2.3", nil) {
 		t.Error("the page is not the failure page for this reason and version")
 	}
 	if strings.Contains(page, "<body>") || !strings.Contains(page, `<body class="failed">`) {
@@ -279,7 +285,7 @@ func TestALongReasonIsCut(t *testing.T) {
 	if len(shown) > maxShownReason || !strings.HasPrefix(long, shown) || !strings.HasPrefix(long[len(shown):], "설") && !strings.HasPrefix(long[len(shown):], "정") {
 		t.Errorf("cut at %d bytes, not on a whole character within %d", len(shown), maxShownReason)
 	}
-	if n := len(dataURL(failedHTML(long, "v1.2.3"))); n > 1<<20 {
+	if n := len(dataURL(failedHTML(long, "v1.2.3", nil))); n > 1<<20 {
 		t.Errorf("the failure page for a 600 KB reason is a %d byte URL", n)
 	}
 	// A cut that would fall inside an address leaves the address out, so
@@ -371,5 +377,157 @@ func TestAddressesInAReason(t *testing.T) {
 	// What the page shows is the reason, and nothing added to it.
 	if got := failureMarkup("see https://x.test/?a=1& now"); !strings.HasSuffix(got, "</a> now") {
 		t.Errorf("text was added after an address ending in an ampersand: %q", got)
+	}
+}
+
+// A failure with help draws it, and keeps the folder it offers to open for
+// the window's binding to read; one without help offers none.
+func TestAFailureWithHelpOffersItsFolder(t *testing.T) {
+	f, _, s := newFakeSplash()
+	s.setVersion("1.2.3")
+	help := &starthelp.Help{Title: "config.json has a mistake", Steps: []string{"Line 2"}, Folder: "/home/jim/.localcode", Retry: true}
+	s.fail("invalid config", help)
+	f.run()
+	if len(f.pages) != 1 || f.pages[0] != dataURL(failedHTML("invalid config", "v1.2.3", help)) {
+		t.Fatalf("pages %d: not the failure page with its help", len(f.pages))
+	}
+	if got := s.folderToOpen(); got != help.Folder {
+		t.Errorf("folder %q, want %q", got, help.Folder)
+	}
+	s.fail("listen tcp: address already in use", nil)
+	if got := s.folderToOpen(); got != "" {
+		t.Errorf("a failure without help still offers %q", got)
+	}
+}
+
+// Try again puts the splash back, with the version a handoff had shown,
+// and the start's steps reach it again; the failure's folder is gone.
+func TestAgainIsTheSplashAgain(t *testing.T) {
+	f, _, s := newFakeSplash()
+	s.setVersion("1.2.3")
+	s.step("reading configuration")
+	s.fail("invalid config", &starthelp.Help{Title: "t", Folder: "/x", Retry: true})
+	f.run()
+	f.evals, f.pages = nil, nil
+
+	s.again()
+	f.run()
+	if len(f.pages) != 1 || f.pages[0] != dataURL(splashDoc("starting", "v1.2.3", false, nil)) {
+		t.Fatalf("again navigated to %d pages, not the splash", len(f.pages))
+	}
+	if s.folderToOpen() != "" {
+		t.Error("the splash still offers the failure's folder")
+	}
+	// The step from before the failure is not said again.
+	s.resend()
+	f.run()
+	if count(f.evals, jsCall("lcStatus", "reading configuration")) != 0 {
+		t.Errorf("the last attempt's step reached the new one: %q", f.evals)
+	}
+	s.step("opening model providers")
+	f.run()
+	if count(f.evals, jsCall("lcStatus", "opening model providers")) != 1 || count(f.evals, jsCall("lcVersion", "v1.2.3")) == 0 {
+		t.Errorf("the start's steps do not reach the splash again: %q", f.evals)
+	}
+}
+
+// startLoop: an attempt that succeeds ends it; a failure ends it unless it
+// is one to wait on, and then Try again starts another attempt, or the
+// window's end stops the wait. A press left over from before a failure
+// does not start an attempt nobody asked for.
+func TestStartLoopWaitsForTryAgain(t *testing.T) {
+	errBad := errors.New("bad config")
+	run := func(results []error, wait bool, press func(retry chan struct{}, ended chan struct{}, failures *atomic.Int32)) (attempts, failures, agains int32) {
+		var n, nf, na atomic.Int32
+		retry, ended := make(chan struct{}, 1), make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			startLoop(func() error {
+				i := n.Add(1) - 1
+				if int(i) < len(results) {
+					return results[i]
+				}
+				return nil
+			}, func(error) bool { nf.Add(1); return wait }, func() { na.Add(1) }, retry, ended)
+		}()
+		press(retry, ended, &nf)
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("startLoop did not return")
+		}
+		return n.Load(), nf.Load(), na.Load()
+	}
+	waitFor := func(cond func() bool) {
+		deadline := time.Now().Add(10 * time.Second)
+		for !cond() {
+			if time.Now().After(deadline) {
+				t.Fatal("condition not reached")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	nothing := func(chan struct{}, chan struct{}, *atomic.Int32) {}
+
+	if a, f, g := run(nil, true, nothing); a != 1 || f != 0 || g != 0 {
+		t.Errorf("success: %d attempts, %d failures, %d agains", a, f, g)
+	}
+	if a, f, g := run([]error{errBad}, false, nothing); a != 1 || f != 1 || g != 0 {
+		t.Errorf("a failure not to wait on: %d attempts, %d failures, %d agains", a, f, g)
+	}
+	// Two failures, a press on each failure's page, then a success.
+	a, f, g := run([]error{errBad, errBad}, true, func(retry, _ chan struct{}, failures *atomic.Int32) {
+		for shown := int32(1); shown <= 2; shown++ {
+			waitFor(func() bool { return failures.Load() == shown })
+			retry <- struct{}{}
+		}
+	})
+	if a != 3 || f != 2 || g != 2 {
+		t.Errorf("Try again twice: %d attempts, %d failures, %d agains", a, f, g)
+	}
+	// The window closes while the failure waits.
+	if a, f, g := run([]error{errBad}, true, func(_, ended chan struct{}, _ *atomic.Int32) { close(ended) }); a != 1 || f != 1 || g != 0 {
+		t.Errorf("closed while waiting: %d attempts, %d failures, %d agains", a, f, g)
+	}
+	// A press made while the attempt ran is dropped before the failure is
+	// shown: the window then waits for one made on the failure's page.
+	retry, ended := make(chan struct{}, 1), make(chan struct{})
+	var attempts atomic.Int32
+	var leftOver []int
+	startLoop(func() error {
+		attempts.Add(1)
+		retry <- struct{}{}
+		return errBad
+	}, func(error) bool {
+		leftOver = append(leftOver, len(retry))
+		close(ended)
+		return true
+	}, func() { t.Error("a press from before the failure started another attempt") }, retry, ended)
+	if attempts.Load() != 1 || len(leftOver) != 1 || leftOver[0] != 0 {
+		t.Errorf("stale press: %d attempts, presses left when the failure was shown %v", attempts.Load(), leftOver)
+	}
+}
+
+// Open the folder makes the folder a config file is to be written in, and
+// opens it; one that cannot be made is not opened.
+func TestOpenFolderMakesTheFolderFirst(t *testing.T) {
+	var opened []string
+	old := revealFolder
+	revealFolder = func(_ context.Context, dir string) error { opened = append(opened, dir); return nil }
+	t.Cleanup(func() { revealFolder = old })
+
+	dir := filepath.Join(t.TempDir(), "home", ".localcode")
+	openFolder(dir)
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		t.Errorf("the folder was not made: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openFolder(filepath.Join(file, "below"))
+	if len(opened) != 1 || opened[0] != dir {
+		t.Errorf("opened %q, want only %q", opened, dir)
 	}
 }

@@ -82,7 +82,7 @@ func buildDaemon(ctx context.Context, configPath string, progress func(string)) 
 	progress("reading configuration")
 	cfg, err := loadConfig(configPath, e)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, configLoadError{err}
 	}
 
 	// Before any client is built, because it works by replacing the

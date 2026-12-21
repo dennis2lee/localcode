@@ -13,6 +13,7 @@
 package gui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -23,9 +24,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	webview "github.com/webview/webview_go"
+
+	"localcode/internal/dialog"
+	"localcode/internal/starthelp"
 )
 
 // Launch opens the window first and does the slow work behind it.
@@ -62,7 +67,12 @@ import (
 // Blocks until the window is closed. If start fails, the error is shown
 // in the window (this binary has no console to print it to) and returned
 // once the user closes it.
-func Launch(title, listen string, start func(progress func(string), setVersion func(string), reload func()) (http.Handler, error)) error {
+//
+// prepare runs before each start and gives the address to serve on (""
+// for the window's own choice): it is where the caller reads what the
+// config says about where to start, so that a start after Try again reads
+// it again as a new start would.
+func Launch(title string, prepare func() (string, error), start func(progress func(string), setVersion func(string), reload func()) (http.Handler, error)) error {
 	// The start of the window, which the start's lines in gui-frame.log
 	// count from: before WebView2 is made, which on a new install is most
 	// of the wait.
@@ -76,6 +86,9 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	defer w.Destroy()
 	// Every call into the window from another goroutine: see windowCalls.
 	calls := &windowCalls{post: w.Dispatch}
+	// What the splash says, sent again until the start is over: see
+	// splashState.
+	splash := &splashState{dispatch: calls.dispatch, eval: w.Eval, navigate: w.Navigate}
 	w.SetTitle(title)
 	// A link asking for a window of its own opens in the system's default
 	// browser, not in a popup of this window's runtime. See newwindow.go.
@@ -123,25 +136,58 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 			return clipboardWrite(text)
 		})
 	}
+	// What a failure's help offers (starthelp): starting again in this
+	// window, and opening the folder the config file is in. Both return at
+	// once: a bound function runs on the window's thread, and opening a
+	// folder waits on Explorer or Finder.
+	retry := make(chan struct{}, 1)
+	w.Bind("lcStartAgain", func() {
+		select {
+		case retry <- struct{}{}:
+		default:
+		}
+	})
+	w.Bind("lcOpenFolder", func() {
+		if dir := splash.folderToOpen(); dir != "" {
+			go openFolder(dir)
+		}
+	})
 	// The splash, after every Bind and Init above: it draws the window's
 	// buttons only where lcWindowCommand is bound, and it can only see a
 	// binding made before it loads.
 	w.Navigate(dataURL(splashHTML()))
 
-	// Written by the start goroutine, read after Run returns — the window
-	// closing is what synchronizes them, since Run does not return until
-	// the message loop is finished with the goroutine's last Dispatch.
+	// The last start's error, read after Run returns. Under a lock: with
+	// Try again, a start can still be running when the window is closed.
+	var startMu sync.Mutex
 	var startErr error
+	setStartErr := func(err error) {
+		startMu.Lock()
+		startErr = err
+		startMu.Unlock()
+	}
+	// Closed once the window has: a failure waiting for Try again stops
+	// waiting.
+	ended := make(chan struct{})
 
-	// What the splash says, sent again until the start is over: see
-	// splashState.
-	splash := &splashState{dispatch: calls.dispatch, eval: w.Eval, navigate: w.Navigate}
 	startDone := make(chan struct{})
 	go splash.keepTelling(splashResend, startDone)
-	// showFailure shows why the start failed, on a page of its own.
-	showFailure := func(err error) {
+	// failed shows why the start failed, on a page of its own, and says
+	// whether to wait for Try again.
+	failed := func(err error) bool {
+		setStartErr(err)
 		startLog("start: failed after %d ms: %v", time.Since(launched).Milliseconds(), err)
-		splash.fail(err.Error())
+		help, ok := starthelp.Of(err)
+		if !ok {
+			splash.fail(err.Error(), nil)
+			return false
+		}
+		splash.fail(err.Error(), &help)
+		return help.Retry
+	}
+	again := func() {
+		startLog("start: again after %d ms", time.Since(launched).Milliseconds())
+		splash.again()
 	}
 
 	go func() {
@@ -183,34 +229,39 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 		// daemon started first would run behind the error screen, beside
 		// the one on the port and over the same ~/.localcode, with any
 		// successor a startup update had spawned for it.
-		lns, origin, remember, lerr := bindWindow(listen)
-		if lerr != nil {
-			startErr = lerr
-			showFailure(lerr)
-			return
-		}
-		handler, err := start(progress, setVersion, reload)
-		if err != nil {
-			closeListeners(lns)
-			startErr = err
-			// Left on screen rather than exiting: a window that appears
-			// and vanishes is indistinguishable from a crash, and the
-			// message is the only copy of the reason this build produces.
-			showFailure(err)
-			return
-		}
-		remember()
-		splash.over()
-		startLog("start: serving after %d ms", time.Since(launched).Milliseconds())
-		for _, ln := range lns {
-			go func() { _ = http.Serve(ln, handler) }()
-		}
-		calls.dispatch(func() {
-			if clipboardAvailable {
-				w.Init(clipboardInit(origin, clipToken))
+		attempt := func() error {
+			listen, err := prepare()
+			if err != nil {
+				return err
 			}
-			w.Navigate(origin)
-		})
+			lns, origin, remember, err := bindWindow(listen)
+			if err != nil {
+				return err
+			}
+			handler, err := start(progress, setVersion, reload)
+			if err != nil {
+				closeListeners(lns)
+				return err
+			}
+			setStartErr(nil)
+			remember()
+			splash.over()
+			startLog("start: serving after %d ms", time.Since(launched).Milliseconds())
+			for _, ln := range lns {
+				go func() { _ = http.Serve(ln, handler) }()
+			}
+			calls.dispatch(func() {
+				if clipboardAvailable {
+					w.Init(clipboardInit(origin, clipToken))
+				}
+				w.Navigate(origin)
+			})
+			return nil
+		}
+		// A failure is left on screen rather than exiting: a window that
+		// appears and vanishes is indistinguishable from a crash, and the
+		// message is the only copy of the reason this build produces.
+		startLoop(attempt, failed, again, retry, ended)
 	}()
 
 	// The window size is applied from inside the message loop, not before
@@ -246,8 +297,56 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 
 	w.Run() // blocks until the window is closed
 	calls.end()
+	close(ended)
+	startMu.Lock()
+	defer startMu.Unlock()
 	return startErr
 }
+
+// startLoop runs attempt until it succeeds, or fails where failed says not
+// to wait, or the window ends while it waits. After a failure it waits for
+// Try again (retry), and runs again before the next attempt. A press left
+// over from before the failure is dropped first, so it cannot start an
+// attempt nobody asked for.
+func startLoop(attempt func() error, failed func(error) bool, again func(), retry <-chan struct{}, ended <-chan struct{}) {
+	for {
+		err := attempt()
+		if err == nil {
+			return
+		}
+		select {
+		case <-retry:
+		default:
+		}
+		if !failed(err) {
+			return
+		}
+		select {
+		case <-retry:
+			again()
+		case <-ended:
+			return
+		}
+	}
+}
+
+// openFolder opens dir in Explorer or Finder, making it first: the folder
+// a config file is to be written in may not be there yet.
+func openFolder(dir string) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		startLog("open folder: %v", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := revealFolder(ctx, dir); err != nil {
+		startLog("open folder: %v", err)
+	}
+}
+
+// revealFolder is dialog.RevealDirectory, behind a variable so a test can
+// see what openFolder hands it without a window opening.
+var revealFolder = dialog.RevealDirectory
 
 const (
 	winW = 1100

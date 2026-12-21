@@ -73,7 +73,7 @@ function fire(el, type, init) {
 
 // page builds the splash's elements, runs the script with the given
 // bindings, and returns the elements and what the bindings were sent.
-function page({ failed = false, bound = true, external = true } = {}) {
+function page({ failed = false, bound = true, external = true, help = false, actions = true } = {}) {
   const drag = new El('div', { className: 'drag' });
   const bar = new El('div', { hidden: true }).append(
     drag,
@@ -87,6 +87,10 @@ function page({ failed = false, bound = true, external = true } = {}) {
   link.append(inLink);
   status.append(link);
   const byId = { bar, close, status, version };
+  // A failure's help draws Open the folder and Try again, hidden.
+  const open = new El('button', { hidden: true });
+  const again = new El('button', { hidden: true });
+  if (help) Object.assign(byId, { open, again });
   const docListeners = {};
   const document = {
     body: { classList: { contains: (c) => c === 'failed' && failed } },
@@ -97,6 +101,11 @@ function page({ failed = false, bound = true, external = true } = {}) {
   const opened = [];
   const window = {};
   if (bound) window.lcWindowCommand = (cmd) => { sent.push(cmd); };
+  // Bound on every system: the window's frame has nothing to do with them.
+  if (actions) {
+    window.lcOpenFolder = (...args) => { sent.push(['open folder', ...args]); };
+    window.lcStartAgain = (...args) => { sent.push(['start again', ...args]); };
+  }
   if (external) window.lcOpenExternal = (href) => { opened.push(href); };
   vm.runInNewContext(script, { window, document });
   const docFire = (type, target, init) => {
@@ -104,7 +113,7 @@ function page({ failed = false, bound = true, external = true } = {}) {
     for (const fn of docListeners[type] || []) fn(e);
     return e;
   };
-  return { window, bar, drag, close, status, version, link, inLink, sent, opened, docFire };
+  return { window, bar, drag, close, status, version, link, inLink, open, again, sent, opened, docFire };
 }
 
 test('the page declares the three window buttons, each sending a command the Web UI sends too', () => {
@@ -136,6 +145,32 @@ test('the Close button is shown and closes the window', () => {
   assert.equal(p.close.hidden, false, 'the Close button stays hidden');
   fire(p.close, 'click');
   assert.deepEqual(p.sent, ['close']);
+});
+
+test('a failure with help shows Open the folder and Try again, each calling the window', () => {
+  for (const bound of [true, false]) {
+    const p = page({ failed: true, help: true, bound });
+    assert.equal(p.open.hidden, false, 'Open the folder stays hidden');
+    assert.equal(p.again.hidden, false, 'Try again stays hidden');
+    fire(p.open, 'click');
+    fire(p.again, 'click');
+    assert.deepEqual(p.sent.filter(Array.isArray), [['open folder'], ['start again']]);
+  }
+});
+
+test('the two buttons stay hidden where the window binds nothing for them', () => {
+  const p = page({ failed: true, help: true, actions: false });
+  assert.equal(p.open.hidden, true);
+  assert.equal(p.again.hidden, true);
+  assert.deepEqual(p.open.listeners, {});
+  assert.deepEqual(p.again.listeners, {});
+});
+
+test('a page without help has neither button, and the script runs as before', () => {
+  const p = page({ failed: true });
+  assert.equal(p.close.hidden, false);
+  assert.deepEqual(p.open.listeners, {});
+  assert.deepEqual(p.again.listeners, {});
 });
 
 test('a window with its own frame gets no bar and no Close button', () => {

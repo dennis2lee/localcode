@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"localcode/internal/starthelp"
 )
 
 // logoSVG is the application icon, the same artwork the installer puts on
@@ -49,7 +51,7 @@ var logoSVG string
 // still here and still has its id — a handoff fills it in through
 // lcVersion the moment it knows what is coming up, which is the only
 // moment the number on this screen is worth anything.
-func splashHTML() string { return splashDoc("starting", "", false) }
+func splashHTML() string { return splashDoc("starting", "", false, nil) }
 
 // splashJS is the splash's script. In a file of its own so that
 // test/webui/splash.test.js can run it; inlined into the page.
@@ -64,12 +66,17 @@ var splashJS string
 // script has, and nothing on the Go side can tell that it did. A
 // navigation is not lost that way.
 //
-// The page says what to do next, with its address one click away, and
-// offers a Close button where the window has no frame of its own. Without
-// one, the window on Windows had no button to close it: only Alt+F4, the
-// taskbar's Close or the Task Manager, none of them on the screen.
-func failedHTML(reason, version string) string {
-	return splashDoc(cutReason(reason), version, true)
+// The page offers a Close button where the window has no frame of its
+// own. Without one, the window on Windows had no button to close it: only
+// Alt+F4, the taskbar's Close or the Task Manager, none of them on the
+// screen.
+//
+// With help (starthelp), what is wrong comes first in a line of its own,
+// then the steps to fix it, then the reason as details, and the page
+// offers to open the folder the config is in and to start again, where
+// help says so.
+func failedHTML(reason, version string, help *starthelp.Help) string {
+	return splashDoc(cutReason(reason), version, true, help)
 }
 
 // maxShownReason is the most of a reason the failure page shows, in bytes.
@@ -176,13 +183,32 @@ func linkAndTrail(u string) (string, string) {
 
 // splashDoc is the splash: status is its status line (a failure's reason
 // when failed), version the label beside the name, empty until a handoff
-// knows what is coming up.
-func splashDoc(status, version string, failed bool) string {
+// knows what is coming up, and help what to do about a failure, if known.
+func splashDoc(status, version string, failed bool, help *starthelp.Help) string {
 	statusHTML := html.EscapeString(status)
 	bodyClass := ""
+	helpHTML, actions := "", ""
 	if failed {
 		statusHTML = failureMarkup(status)
 		bodyClass = ` class="failed"`
+		if help != nil {
+			bodyClass = ` class="failed helped"`
+			var b strings.Builder
+			b.WriteString(`<div id="help"><h2 id="title">` + html.EscapeString(help.Title) + `</h2><ol id="steps">`)
+			for _, s := range help.Steps {
+				b.WriteString("<li>" + failureMarkup(s) + "</li>")
+			}
+			b.WriteString(`</ol><div id="details">Details</div></div>`)
+			helpHTML = b.String()
+			// Drawn only where help offers them; shown by the page's
+			// script only where the window bound what they call.
+			if help.Folder != "" {
+				actions += `<button id="open" title="open the folder the config file is in" hidden>Open the folder</button>`
+			}
+			if help.Retry {
+				actions += `<button id="again" title="read the config again and start" hidden>Try again</button>`
+			}
+		}
 	}
 	return `<!doctype html>
 <html lang="en">
@@ -264,9 +290,23 @@ func splashDoc(status, version string, failed bool) string {
   #bar button:hover { background: #2a2d31; color: #f2ede6; }
   #bar button.close:hover { background: #c42b1c; color: #fff; }
   #bar svg { width: 10px; height: 10px; stroke: currentColor; stroke-width: 1.2; fill: none; }
-  #close { display: none; font: inherit; font-size: 13px; color: #f2ede6; background: #2a2d31; border: 1px solid #3a3d42; border-radius: 6px; padding: 6px 18px; }
-  #close:hover { background: #34373c; }
-  body.failed #close:not([hidden]) { display: block; }
+  .actions { display: flex; gap: 10px; }
+  .actions button { display: none; font: inherit; font-size: 13px; color: #f2ede6; background: #2a2d31; border: 1px solid #3a3d42; border-radius: 6px; padding: 6px 18px; }
+  .actions button:hover { background: #34373c; }
+  body.failed .actions button:not([hidden]) { display: block; }
+  .actions #again { background: #3b4f8c; border-color: #4a60a3; }
+  .actions #again:hover { background: #4a60a3; }
+  /* What to do, before the reason: a title, the steps, and the reason
+     below them as details. Top-aligned and scrolled as a whole, since
+     the steps and the details together can be taller than the window. */
+  body.helped { justify-content: flex-start; overflow-y: auto; padding: 48px 24px 24px; box-sizing: border-box; gap: 14px; }
+  body.helped .logo { width: 56px; height: 56px; }
+  #help { max-width: 640px; width: 100%; user-select: text; cursor: text; }
+  #help h2 { font-size: 17px; font-weight: 600; margin: 0 0 10px; color: #e0796a; }
+  #help ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+  #help a { color: #9fb3ea; cursor: pointer; }
+  #details { margin-top: 16px; font-size: 12px; color: #a09992; }
+  body.helped #status { color: #a09992; max-width: 640px; width: 100%; max-height: 30vh; }
 </style>
 </head>
 <body` + bodyClass + `>
@@ -278,9 +318,9 @@ func splashDoc(status, version string, failed bool) string {
   </div>
   <div class="logo">` + logoSVG + `</div>
   <div class="row"><h1>LocalCode</h1><span class="version" id="version">` + html.EscapeString(version) + `</span></div>
-  <div id="status">` + statusHTML + `</div>
+  ` + helpHTML + `<div id="status">` + statusHTML + `</div>
   <div class="track"><i></i></div>
-  <button id="close" title="close LocalCode" hidden>Close</button>
+  <div class="actions">` + actions + `<button id="close" title="close LocalCode" hidden>Close</button></div>
 <script>
 ` + splashJS + `</script>
 </body>

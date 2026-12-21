@@ -286,7 +286,7 @@ The Web UI in a native window, with its own daemon, on a private loopback port u
 
 | Window | Behaviour |
 |---|---|
-| Start | Splash screen at once with the current startup step and MCP server name. A start that fails keeps an error screen up with the reason, which can be selected and copied and scrolls when long; an address in it opens in the browser. Windows: the splash has the window's own buttons and a drag area, and the error screen a **Close** button. |
+| Start | Splash screen at once with the current startup step and MCP server name. A start that fails keeps an error screen up with the reason, which can be selected and copied and scrolls when long; an address in it opens in the browser. A config that does not load gets steps to fix it above the reason, and **Open the folder** and **Try again**: see [Steps to fix a config that does not load](#steps-to-fix-a-config-that-does-not-load). Windows: the splash has the window's own buttons and a drag area, and the error screen a **Close** button. |
 | Size | 1100x800 the first time. The last port is remembered in `~/.localcode/window-port`, unless `window_listen` or `--listen` sets the address. |
 | Other devices | `"window_listen": "0.0.0.0:4096"` in `~/.localcode/config.json`, then open the window again. A browser on another device opens `http://<this computer's address>:4096` and shows the same conversations as the window. See [Serving other devices from the window](#serving-other-devices-from-the-window). |
 | Title bar | macOS: transparent native title bar, native drag and window controls. Windows: frameless, a 28px drag area, six-pixel resize edges, double-click to maximize, the page's own window buttons; Alt+F4 and the taskbar's Close work. |
@@ -423,7 +423,7 @@ Several providers, agents and an MCP server together:
 | `config.example.json` | Complete key reference plus a working setup: three providers, three `smart-*` profiles, Smart Agent, and six specialist definitions for when orchestration is on |
 
 **Limits**
-* No config file at all stops startup, with a message naming the paths looked at and the README's First run section.
+* No config file at all stops startup, with a message naming the paths looked at and the README's First run section, and the steps to write the file. See [Steps to fix a config that does not load](#steps-to-fix-a-config-that-does-not-load).
 * Invalid configuration stops startup with the file, the line and the reason, for example a profile whose provider is not defined. See [When the file has a mistake](#when-the-file-has-a-mistake).
 * A key localcode does not read is ignored, with a note naming its line. A misspelled key is therefore not an error.
 
@@ -462,6 +462,41 @@ config: /Users/me/.localcode/config.json:9:3: "defualt_profile" is not a key loc
 * Notes go to the terminal that started localcode. The desktop window does not show them.
 * Past 20 in one file, the rest are counted in one note.
 * Not noted: keys that start with `//`, `$schema`, the names you choose (provider, profile, agent and MCP server names), a key that differs from a known one only in case (it is read), and keys in a file listed under `"include"`, which was written for another program.
+
+#### Steps to fix a config that does not load
+
+A config that does not load stops startup with the error, what is wrong in one line, and the steps to fix it. The terminal prints the steps numbered below the `error:` line. The desktop window shows them above the error.
+
+```text
+error: invalid config /Users/me/.localcode/config.json:2:21: profile "main" references unknown provider "locl"
+
+config.json has a mistake. To fix it:
+  1. Line 2 of /Users/me/.localcode/config.json: profile "main" references unknown provider "locl"
+  2. Every key, with a note on each, is in config.example.json: https://github.com/dennis2lee/localcode/blob/main/config.example.json
+  3. Save the file and run localcode again.
+```
+
+| Problem | Steps |
+|---|---|
+| No config file | Create the first file the error names, and copy into it a block from the README's First run section. Windows: in Notepad, set "Save as type" to "All files". |
+| `config.json.txt` where `config.json` was looked for | Rename it to `config.json`. Windows: Explorer shows the `.txt` with View > Show > File name extensions. |
+| `{env:NAME}` not set | The key that asks for it and its line, and how to set `NAME` where localcode reads it (table below). `{env:NAME:-}` makes it optional. |
+| Mistakes in the file | Each with its file and line, up to 5. The rest are in the error. Then the key reference, `config.example.json`. |
+
+How to set a variable, by where localcode was started:
+
+| Started from | Steps |
+|---|---|
+| Windows, the window | `setx NAME "value"` in a Command Prompt, or "Edit environment variables for your account" in the Start menu. A `set` in a Command Prompt reaches only the programs started from that window. Then close the window and open it again. |
+| macOS, the window | `launchctl setenv NAME "value"` in Terminal, for an app opened from the Dock or Finder, until logout. An `export` in `~/.zshrc` reaches only programs started from a terminal, such as `open -a LocalCode`. Then close the window and open it again. |
+| Windows, a terminal | `set NAME=value` in a Command Prompt, or `$env:NAME = "value"` in PowerShell. `setx` keeps it for windows opened later. |
+| macOS or Linux, a terminal | `export NAME="value"`, and the same line in `~/.zshrc` or `~/.bashrc` to keep it. |
+
+The window's error screen has two more buttons beside **Close**:
+
+* **Open the folder** opens the folder the config file is in, in Finder or Explorer. It makes the folder when it is not there.
+* **Try again** reads the config again and starts in the same window. It is offered when the config did not load or `window_listen` was refused: nothing has started then. A variable set after the window started is not seen. Close the window and open it again for that.
+* Neither is shown for other failures, such as an address that is taken.
 
 #### How config is merged and when it applies
 

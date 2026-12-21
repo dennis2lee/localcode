@@ -17,6 +17,7 @@ import (
 
 	"localcode/internal/client"
 	"localcode/internal/gui"
+	"localcode/internal/starthelp"
 	"localcode/internal/tui"
 	"localcode/internal/update"
 )
@@ -149,14 +150,28 @@ func handoffFailed(coming, own string, progress, setVersion func(string)) {
 }
 
 func runGUI(configPath string, flagListen *string) error {
-	configPath = enterGUIWorkspace(configPath)
 	home, _ := os.UserHomeDir()
-	listen, listenErr := windowListen(configPath, home, flagListen)
-	exposed := windowServesBeyond(listen)
-	// Before the daemon is built, which is where the remote desktop host
-	// is read (rdpHost), and before any successor is started, which is
-	// where it is told the address (listenSuccessorEnv).
-	windowListenAddr, windowExposed = listen, exposed
+	startDir, _ := os.Getwd()
+	given := configPath
+	var listen string
+	var exposed bool
+	// What the config says about where the window starts and serves,
+	// read before every start: a start after Try again, once the file is
+	// fixed, reads it again as a new start would.
+	prepare := func() (string, error) {
+		configPath = enterGUIWorkspace(given, startDir)
+		var err error
+		listen, err = windowListen(configPath, home, flagListen)
+		exposed = windowServesBeyond(listen)
+		// Before the daemon is built, which is where the remote desktop
+		// host is read (rdpHost), and before any successor is started,
+		// which is where it is told the address (listenSuccessorEnv).
+		windowListenAddr, windowExposed = listen, exposed
+		if err != nil {
+			return "", starthelp.Explain(err, guiSurface(true))
+		}
+		return listen, nil
+	}
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {
@@ -173,12 +188,7 @@ func runGUI(configPath string, flagListen *string) error {
 	// the taskbar label, where it is the product's name rather than the
 	// command you type. The binary, the package and the CLI stay
 	// lower-case.
-	return gui.Launch("LocalCode", listen, func(progress func(string), setVersion func(string), reload func()) (http.Handler, error) {
-		// On the window, which is where a bad window_listen can be read:
-		// this program has no console.
-		if listenErr != nil {
-			return nil, listenErr
-		}
+	return gui.Launch("LocalCode", prepare, func(progress func(string), setVersion func(string), reload func()) (http.Handler, error) {
 		// No stagedHandoffBinary here, unlike the other two modes, and
 		// not an oversight: the window's handoff keeps this process's own
 		// daemon and serves the two native-dialog routes from it, so it
@@ -186,7 +196,7 @@ func runGUI(configPath string, flagListen *string) error {
 		// successorProxy below.
 		d, done, err := buildDaemon(context.Background(), configPath, progress)
 		if err != nil {
-			return nil, err
+			return nil, windowStartError(err)
 		}
 		cleanup = done
 		var cleanupOnce sync.Once
