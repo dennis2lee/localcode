@@ -222,6 +222,32 @@ const (
 	eInvalidArg  = 0x80070057 // E_INVALIDARG
 )
 
+// madeNothing reports whether w is webview_go's wrapper around no webview,
+// which is what webview.New returns when webview_create failed.
+//
+// On Windows that is a window closed while WebView2 was still being made:
+// the engine waits for it in a message loop, a WM_QUIT ends the wait, and
+// webview_create returns NULL for a window that is gone (webview.h, embed
+// and webview_create). webview_go wraps the NULL all the same, so every
+// call on it is a call through a null pointer. A new install on a slow
+// machine spends seconds there behind a blank window, and closing it
+// ended the process with an access violation.
+//
+// Only the shape webviewHandle reads counts: a shape this does not know is
+// assumed to hold a webview, so a library that changed cannot make every
+// start end at once.
+func madeNothing(w any) bool {
+	v := reflect.ValueOf(w)
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return false
+	}
+	s := v.Elem()
+	if s.Kind() != reflect.Struct || s.NumField() != 1 || s.Field(0).Kind() != reflect.UnsafePointer {
+		return false
+	}
+	return s.Field(0).UnsafePointer() == nil
+}
+
 // webviewHandle reads the C handle out of a webview.WebView.
 //
 // webview_go keeps it in an unexported field and offers no way to ask for

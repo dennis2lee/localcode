@@ -16,7 +16,12 @@ import (
 // post one index twice. One function then never runs and the second
 // delivery calls a nil one. The start, the splash's resending, nudgeScale
 // and the remote desktop host all call from goroutines of their own, so
-// every call takes one lock first.
+// every call takes one lock first. Bind reads the same index the same way
+// and does not take this lock. That holds because every Bind runs on the
+// window's thread before anything can post: those in Launch,
+// routeNewWindows and installTranslateMenu before Launch starts its first
+// goroutine, and startRDP's before it publishes the token its server
+// needs to be asked anything.
 //
 // And nothing is posted once the window's loop has ended. The window is
 // destroyed after that, and a post then reads freed memory. A function

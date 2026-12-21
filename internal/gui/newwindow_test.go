@@ -325,6 +325,45 @@ func TestWebviewHandleReadsOnlyTheExpectedShape(t *testing.T) {
 	}
 }
 
+// A webview that was never made is told from one that was, and only in the
+// shape webviewHandle reads: anything else is taken to be a webview, so
+// that a library that changed shape cannot end every start at once.
+func TestMadeNothingIsOnlyANullHandle(t *testing.T) {
+	x := 7
+	if !madeNothing(&fakeHandleOwner{}) {
+		t.Error("a null handle was taken for a webview")
+	}
+	type twoFields struct {
+		w unsafe.Pointer
+		n int
+	}
+	type wrongKind struct{ w int }
+	for name, v := range map[string]any{
+		"a handle":        &fakeHandleOwner{w: unsafe.Pointer(&x)},
+		"nil":             nil,
+		"nil pointer":     (*fakeHandleOwner)(nil),
+		"not a pointer":   fakeHandleOwner{},
+		"two fields":      &twoFields{},
+		"field not a ptr": &wrongKind{},
+		"pointer to int":  &x,
+	} {
+		if madeNothing(v) {
+			t.Errorf("madeNothing(%s) = true", name)
+		}
+	}
+	src, err := os.ReadFile("gui.go")
+	if err != nil {
+		t.Fatalf("read gui.go: %v", err)
+	}
+	code := live(string(src))
+	made := strings.Index(code, "w := webview.New(false)")
+	check := strings.Index(code, "if madeNothing(w) {")
+	destroy := strings.Index(code, "defer w.Destroy()")
+	if made < 0 || check < made || destroy < check {
+		t.Error("Launch does not stop on a webview that was never made before it first uses it")
+	}
+}
+
 // webviewModuleDir is where the pinned webview_go is on this machine.
 func webviewModuleDir(t *testing.T) string {
 	t.Helper()

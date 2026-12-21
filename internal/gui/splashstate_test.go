@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // fakeWindow stands in for the webview: post queues a function the way
@@ -175,6 +176,36 @@ func TestNothingReachesAWindowThatHasEnded(t *testing.T) {
 	}
 }
 
+// end does not return while a post is still inside webview_go's Dispatch:
+// the window is destroyed right after it, and the post would reach a
+// webview that is gone.
+func TestEndWaitsForAPostInFlight(t *testing.T) {
+	inside := make(chan struct{})
+	release := make(chan struct{})
+	calls := &windowCalls{post: func(func()) {
+		close(inside)
+		<-release
+	}}
+	go calls.dispatch(func() {})
+	<-inside
+	ended := make(chan struct{})
+	go func() {
+		calls.end()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		t.Fatal("end returned while a post was still inside Dispatch")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("end did not return once the post was done")
+	}
+}
+
 // Posts are one at a time: webview_go's Dispatch loses a function when
 // two calls overlap. The fake post fails the test if it is entered while
 // another call is still in it.
@@ -251,6 +282,23 @@ func TestALongReasonIsCut(t *testing.T) {
 	if n := len(dataURL(failedHTML(long, "v1.2.3"))); n > 1<<20 {
 		t.Errorf("the failure page for a 600 KB reason is a %d byte URL", n)
 	}
+	// A cut that would fall inside an address goes back to the space
+	// before it, so the page does not link the address's first half.
+	addr := "https://github.com/dennis2lee/localcode#first-run"
+	r := strings.Repeat("a", maxShownReason-11) + " " + addr + " more"
+	if got := failureMarkup(cutReason(r)); strings.Contains(got, "<a ") {
+		t.Errorf("an address cut in two became a link: ...%q", got[len(got)-120:])
+	}
+	exact := strings.Repeat("a", maxShownReason)
+	if got := cutReason(exact); got != exact {
+		t.Errorf("a reason of exactly %d bytes was cut", maxShownReason)
+	}
+	// Bytes that never start a character: the cut steps back at most the
+	// length of one character, not through the whole reason.
+	bad := "ok " + strings.Repeat("\x80", maxShownReason)
+	if got := cutReason(bad); strings.Index(got, "\n(") < maxShownReason-(utf8.UTFMax-1) {
+		t.Errorf("an invalid reason was cut back to %d bytes", strings.Index(got, "\n("))
+	}
 }
 
 // Addresses in a reason: an ampersand of the address's own is part of it,
@@ -259,6 +307,10 @@ func TestALongReasonIsCut(t *testing.T) {
 func TestAddressesInAReason(t *testing.T) {
 	for _, c := range []struct{ in, link string }{
 		{"see https://x.test/?a=1&b=2 now", "https://x.test/?a=1&amp;b=2"},
+		{"see https://x.test/?a=1& now", "https://x.test/?a=1&amp;"},
+		{"at https://x.test/a, https://x.test/b; https://x.test/c: done", "https://x.test/a"},
+		{"at https://x.test/a, https://x.test/b; https://x.test/c: done", "https://x.test/b"},
+		{"at https://x.test/a, https://x.test/b; https://x.test/c: done", "https://x.test/c"},
 		{"see HTTPS://X.test/path.", "HTTPS://X.test/path"},
 		{"(https://en.wikipedia.org/wiki/Foo_(bar))", "https://en.wikipedia.org/wiki/Foo_(bar)"},
 		{"the README (https://github.com/dennis2lee/localcode#first-run).", "https://github.com/dennis2lee/localcode#first-run"},
@@ -271,5 +323,9 @@ func TestAddressesInAReason(t *testing.T) {
 	}
 	if got := failureMarkup("look at https://) and https://"); strings.Contains(got, "<a ") {
 		t.Errorf("a bare scheme became a link: %q", got)
+	}
+	// What the page shows is the reason, and nothing added to it.
+	if got := failureMarkup("see https://x.test/?a=1& now"); !strings.HasSuffix(got, "</a> now") {
+		t.Errorf("text was added after an address ending in an ampersand: %q", got)
 	}
 }

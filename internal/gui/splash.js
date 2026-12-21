@@ -9,7 +9,7 @@
   const failed = () => document.body.classList.contains('failed');
 
   // Called from Go as each step begins, and again every half second until
-  // the start is over (gui.go, splashState). Guarded because the first
+  // the start is over (splashState in splashstate.go). Guarded because the first
   // message can race the document: Eval on a page that has not finished
   // parsing would otherwise throw into a console nobody is reading.
   window.lcStatus = (text) => {

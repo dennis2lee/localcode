@@ -79,15 +79,23 @@ func failedHTML(reason, version string) string {
 // whole reason is in gui-frame.log on Windows.
 const maxShownReason = 16 << 10
 
+// maxCutWord is how far back the cut looks for a space.
+const maxCutWord = 1 << 10
+
 // cutReason is reason, or its first maxShownReason bytes, ended on a whole
-// character, with a line that says how much is not shown.
+// character, with a line that says how much is not shown. A cut inside a
+// word goes back to the space before it, if that is near: an address cut
+// short would be a link to some other address.
 func cutReason(reason string) string {
 	if len(reason) <= maxShownReason {
 		return reason
 	}
 	cut := maxShownReason
-	for cut > 0 && !utf8.RuneStart(reason[cut]) {
+	for back := 0; back < utf8.UTFMax-1 && !utf8.RuneStart(reason[cut]); back++ {
 		cut--
+	}
+	if i := strings.LastIndexAny(reason[:cut], " \t\n"); i >= 0 && cut-i <= maxCutWord && !strings.ContainsAny(reason[cut:cut+1], " \t\n") {
+		cut = i + 1
 	}
 	rest := utf8.RuneCountInString(reason[cut:])
 	return reason[:cut] + fmt.Sprintf("\n(%d more characters not shown)", rest)
@@ -102,7 +110,8 @@ var urlInText = regexp.MustCompile(`(?i)https?://(?:[^\s<>"'&]|&amp;)+`)
 // it a link that opens in the system's browser (see newwindow.go, and the
 // click handler in the page). Punctuation after an address ends a
 // sentence and is not part of it, and so does a closing parenthesis that
-// the address did not open. An address with nothing after the scheme
+// the address did not open; the semicolon of an ampersand the address ends
+// with is part of that ampersand. An address with nothing after the scheme
 // stays text.
 func failureMarkup(reason string) string {
 	return urlInText.ReplaceAllStringFunc(html.EscapeString(reason), func(u string) string {
@@ -113,6 +122,9 @@ func failureMarkup(reason string) string {
 				break
 			}
 			if last == ')' && strings.Count(u, "(") >= strings.Count(u, ")") {
+				break
+			}
+			if last == ';' && strings.HasSuffix(u, "&amp;") {
 				break
 			}
 			trail = u[len(u)-1:] + trail
@@ -206,7 +218,8 @@ func splashDoc(status, version string, failed bool) string {
   /* The window's own buttons, for a window whose system frame was taken
      away (Windows): the Web UI draws them once it loads, and until then
      this is the only page there is. Without them a window that could not
-     start could not be closed but with Alt+F4 or the Task Manager. */
+     start had no button to close it: only Alt+F4, the taskbar's Close or
+     the Task Manager. */
   #bar { position: fixed; top: 0; left: 0; right: 0; height: 32px; display: flex; }
   #bar[hidden], #close[hidden] { display: none; }
   #bar .drag { flex: 1; }

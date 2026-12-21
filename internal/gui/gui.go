@@ -68,6 +68,12 @@ func Launch(title, listen string, start func(progress func(string), setVersion f
 	// of the wait.
 	launched := time.Now()
 	w := webview.New(false)
+	if madeNothing(w) {
+		// Closed before WebView2 was ready: there is no window to run,
+		// and nothing has started yet.
+		startLog("window: closed before it was ready, after %d ms", time.Since(launched).Milliseconds())
+		return nil
+	}
 	defer w.Destroy()
 	// Every call into the window from another goroutine: see windowCalls.
 	calls := &windowCalls{post: w.Dispatch}

@@ -268,6 +268,10 @@ func TestLaunchWiresTheSplashAndTheWindowCalls(t *testing.T) {
 	code := live(string(src))
 	for _, want := range []string{
 		"calls := &windowCalls{post: w.Dispatch}",
+		"splash := &splashState{dispatch: calls.dispatch, eval: w.Eval, navigate: w.Navigate}",
+		"splash.step(msg)",
+		"setVersion := splash.setVersion",
+		"handler, err := start(progress, setVersion, reload)",
 		"go splash.keepTelling(splashResend, startDone)",
 		"defer close(startDone)",
 		"startRDP(w, calls.dispatch)",
@@ -292,6 +296,32 @@ func TestLaunchWiresTheSplashAndTheWindowCalls(t *testing.T) {
 	}
 	if splashResend <= 0 || splashResend > time.Second {
 		t.Errorf("splashResend is %s", splashResend)
+	}
+	// webview_go's Bind reads its slot index after unlocking, as Dispatch
+	// does, and takes no lock of windowCalls': every Bind has to have run
+	// before Launch starts a goroutine.
+	launch := code[strings.Index(code, "func Launch("):]
+	firstGo := strings.Index(launch, "\n\tgo ")
+	if firstGo < 0 || !strings.HasPrefix(launch[firstGo:], "\n\tgo splash.keepTelling(") {
+		t.Error("the first goroutine Launch starts is no longer the splash's resending; check that every Bind still runs before it")
+	}
+	for _, binder := range []string{`w.Bind("lcWindowCommand"`, `w.Bind("lcClipboardWrite"`, "routeNewWindows(w)", "installTranslateMenu(w)", "startRDP(w, calls.dispatch)"} {
+		if at := strings.Index(launch, binder); at < 0 || at > firstGo {
+			t.Errorf("%s does not run before Launch's first goroutine", binder)
+		}
+	}
+	// The start's milliseconds count from before WebView2 is made.
+	if at, made := strings.Index(code, "launched := time.Now()"), strings.Index(code, "w := webview.New(false)"); at < 0 || made < at {
+		t.Error("launched is not taken before the webview is made")
+	}
+	// The remote desktop host posts through the same calls.
+	rdpSrc, err := os.ReadFile("rdp_windows.go")
+	if err != nil {
+		t.Fatalf("read rdp_windows.go: %v", err)
+	}
+	rdpCode := live(string(rdpSrc))
+	if !strings.Contains(rdpCode, "rdp.NewNative(uintptr(w.Window()), dispatch, frameLog)") || strings.Contains(rdpCode, "w.Dispatch") {
+		t.Error("the remote desktop host does not post through windowCalls")
 	}
 }
 
