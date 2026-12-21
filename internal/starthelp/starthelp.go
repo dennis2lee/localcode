@@ -109,7 +109,7 @@ func again(s Surface) string {
 	case s.Window:
 		return "Save the file, then close LocalCode and open it again."
 	}
-	return "Save the file and run localcode again."
+	return "Save the file and run the command again."
 }
 
 // thenAgain is the last step after a change that is not a save.
@@ -120,7 +120,7 @@ func thenAgain(s Surface) string {
 	case s.Window:
 		return "Then close LocalCode and open it again."
 	}
-	return "Then run localcode again."
+	return "Then run the command again."
 }
 
 func noConfig(looked []string, s Surface) Help {
@@ -181,11 +181,11 @@ func unsetVariable(t config.Trouble, s Surface) Help {
 	case s.GOOS == "windows":
 		h.Steps = append(h.Steps,
 			fmt.Sprintf(`To set it in this window, run set %s=value in a Command Prompt, or $env:%s = "value" in PowerShell. setx %s "value" keeps it for windows opened later.`, name, name, name),
-			"Then run localcode again.")
+			"Then run the command again.")
 	default:
 		h.Steps = append(h.Steps,
 			fmt.Sprintf(`To set it, run export %s="value" in your shell. The same line in your shell's profile (~/.zshrc or ~/.bashrc) keeps it.`, name),
-			"Then run localcode again.")
+			"Then run the command again.")
 	}
 	h.Steps = append(h.Steps, fmt.Sprintf("If nothing needs it, write {env:%s:-} in place of {env:%s}: an unset variable is then empty. %s", name, name, again(s)))
 	return h
@@ -215,11 +215,18 @@ func mistakes(t config.Trouble, s Surface) Help {
 	}
 	for i, p := range t.Places {
 		if i == maxSteps {
-			where := "in the error above"
+			// The error lists so many and counts the rest: say how many
+			// of these it lists when that is not all of them.
+			rest, listed := n-maxSteps, t.Listed-maxSteps
+			where, lists := "in the error above", "the error above lists"
 			if s.Window {
-				where = "in the details below"
+				where, lists = "in the details below", "the details below list"
 			}
-			h.Steps = append(h.Steps, fmt.Sprintf("And %d more, %s.", n-maxSteps, where))
+			if listed >= rest {
+				h.Steps = append(h.Steps, fmt.Sprintf("And %d more, %s.", rest, where))
+			} else {
+				h.Steps = append(h.Steps, fmt.Sprintf("And %d more: %s %d of them.", rest, lists, listed))
+			}
 			break
 		}
 		switch {

@@ -29,7 +29,7 @@ func TestATerminalStartSaysWhatToFix(t *testing.T) {
 	want := "\nconfig.json has a mistake. To fix it:\n" +
 		"  1. " + h.Steps[0] + "\n" +
 		"  2. Every key, with a note on each, is in config.example.json: " + starthelp.ExampleURL + "\n" +
-		"  3. Save the file and run localcode again.\n"
+		"  3. Save the file and run the command again.\n"
 	if got != want {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
@@ -53,13 +53,21 @@ func TestATerminalStartSaysWhatToFix(t *testing.T) {
 	}
 	// A successor's output is quoted from its end by the process that
 	// started it: the error, and no steps after it.
-	t.Setenv(envTakeover, "1")
+	servingAsSuccessor = true
+	t.Cleanup(func() { servingAsSuccessor = false })
 	b.Reset()
 	reportFailure(&b, err, "linux")
 	if b.String() != "error: "+err.Error()+"\n" {
 		t.Errorf("a handoff successor printed:\n%s", b.String())
 	}
-	t.Setenv(envTakeover, "")
+	servingAsSuccessor = false
+	// What a successor starts inherits LOCALCODE_TAKEOVER, and is not one.
+	t.Setenv(envTakeover, "1")
+	b.Reset()
+	reportFailure(&b, err, "linux")
+	if b.String() != "error: "+err.Error()+"\n"+want {
+		t.Errorf("with %s set, not a successor, printed:\n%s", envTakeover, b.String())
+	}
 	b.Reset()
 	reportFailure(&b, errors.New("bind: address already in use"), "linux")
 	if b.String() != "error: bind: address already in use\n" {
@@ -75,6 +83,16 @@ func TestATerminalStartSaysWhatToFix(t *testing.T) {
 	main = main[:strings.Index(main, "\n}\n")]
 	if n := strings.Count(main, "reportFailure(os.Stderr, err, runtime.GOOS)"); n != 2 {
 		t.Errorf("main reports %d of its two failures through reportFailure", n)
+	}
+	// Both ways into a successor (run and runEmbedded) go through
+	// runSuccessor, which says so before anything can fail.
+	modes, rerr := os.ReadFile("modes.go")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	code := strings.ReplaceAll(string(modes), "\r\n", "\n")
+	if !strings.Contains(code, "func runSuccessor(configPath string, in inherited) error {\n\tservingAsSuccessor = true\n") {
+		t.Error("runSuccessor does not mark the process a successor first")
 	}
 }
 

@@ -96,9 +96,9 @@ func TestTheLastStepIsHowToStartAgain(t *testing.T) {
 		{winWindow, "Save the file and press Try again.", true},
 		{macWindow, "Save the file and press Try again.", true},
 		{winNoRetry, "Save the file, then close LocalCode and open it again.", false},
-		{winTerminal, "Save the file and run localcode again.", false},
+		{winTerminal, "Save the file and run the command again.", false},
 		// Retry is the window's to offer: a terminal never has the button.
-		{Surface{GOOS: "linux", Retry: true}, "Save the file and run localcode again.", false},
+		{Surface{GOOS: "linux", Retry: true}, "Save the file and run the command again.", false},
 	} {
 		h := mustHelp(t, err, c.s)
 		if last(h) != c.last || h.Retry != c.retry {
@@ -122,7 +122,7 @@ func TestNoConfigSaysWhatToWrite(t *testing.T) {
 	h = mustHelp(t, err, macTerminal)
 	lacks(t, h, "Open the folder", "Notepad")
 	contains(t, h, "Create the file "+file+".")
-	if last(h) != "Save the file and run localcode again." {
+	if last(h) != "Save the file and run the command again." {
 		t.Errorf("last step %q", last(h))
 	}
 }
@@ -147,7 +147,7 @@ func TestAConfigSavedAsTxtIsToBeRenamed(t *testing.T) {
 	contains(t, h, "File name extensions")
 	h = mustHelp(t, err, macTerminal)
 	lacks(t, h, "File name extensions", "Save the file")
-	if last(h) != "Then run localcode again." {
+	if last(h) != "Then run the command again." {
 		t.Errorf("last step %q", last(h))
 	}
 	// A folder named config.json.txt is not the file.
@@ -178,8 +178,8 @@ func TestAnUnsetVariableSaysHowToSetIt(t *testing.T) {
 		{winNoRetry, []string{`setx ` + name + ` "value"`}, []string{"Try again"}},
 		{macWindow, []string{`launchctl setenv ` + name + ` "value"`, "~/.zshrc", "open -a LocalCode", "close LocalCode and open it again"}, []string{"setx", "$env:"}},
 		{linuxWindow, []string{"close LocalCode and open it again"}, []string{"setx", "launchctl"}},
-		{winTerminal, []string{"set " + name + "=value", `$env:` + name + ` = "value"`, `setx ` + name + ` "value"`, "Then run localcode again."}, []string{"launchctl", "Try again", "LocalCode and open"}},
-		{macTerminal, []string{`export ` + name + `="value"`, "~/.zshrc", "Then run localcode again."}, []string{"setx", "launchctl", "Try again"}},
+		{winTerminal, []string{"set " + name + "=value", `$env:` + name + ` = "value"`, `setx ` + name + ` "value"`, "Then run the command again."}, []string{"launchctl", "Try again", "LocalCode and open"}},
+		{macTerminal, []string{`export ` + name + `="value"`, "~/.zshrc", "Then run the command again."}, []string{"setx", "launchctl", "Try again"}},
 	} {
 		h := mustHelp(t, err, c.s)
 		if h.Title != "The environment variable "+name+" is not set" || h.Folder != filepath.Dir(file) {
@@ -232,6 +232,47 @@ func TestMistakesAreListedWithTheirLines(t *testing.T) {
 	if h = mustHelp(t, err, winWindow); h.Steps[maxSteps] != "And 3 more, in the details below." {
 		t.Errorf("window: step %q", h.Steps[maxSteps])
 	}
+
+	// Past 20 the error lists 20 and counts the rest: the step says how
+	// many of its own it lists.
+	b.Reset()
+	b.WriteString("{\"providers\": {\"a\": {\"type\": \"openai-compat\", \"base_url\": \"http://x\"}},\n \"profiles\": {")
+	for i := range 25 {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		fmt.Fprintf(&b, "\"p%02d\": {\"provider\": \"nope\", \"model\": \"x\"}", i)
+	}
+	b.WriteString("}}\n")
+	err, _ = loadErr(t, b.String())
+	if !strings.Contains(err.Error(), "and 5 more") {
+		t.Fatalf("the error no longer counts past 20: %v", err)
+	}
+	h = mustHelp(t, err, macTerminal)
+	if h.Title != "config.json has 25 mistakes" || h.Steps[maxSteps] != "And 20 more: the error above lists 15 of them." {
+		t.Errorf("title %q, step %q", h.Title, h.Steps[maxSteps])
+	}
+	if h = mustHelp(t, err, winWindow); h.Steps[maxSteps] != "And 20 more: the details below list 15 of them." {
+		t.Errorf("window: step %q", h.Steps[maxSteps])
+	}
+	// Values of the wrong type are kept every one, past 20, and the error
+	// still lists 20 of them.
+	b.Reset()
+	b.WriteString("{\"profiles\": {")
+	for i := range 15 {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		fmt.Fprintf(&b, "\"p%02d\": {\"provider\": 3, \"model\": 4}", i)
+	}
+	b.WriteString("}}\n")
+	err, _ = loadErr(t, b.String())
+	if !strings.Contains(err.Error(), "and 10 more") {
+		t.Fatalf("the error does not list 20 of 30: %v", err)
+	}
+	if h = mustHelp(t, err, macTerminal); h.Title != "config.json has 30 mistakes" || h.Steps[maxSteps] != "And 25 more: the error above lists 15 of them." {
+		t.Errorf("title %q, step %q", h.Title, h.Steps[maxSteps])
+	}
 }
 
 // What starthelp cannot help with is left to the error alone.
@@ -265,7 +306,7 @@ func TestErrorCarriesItsHelp(t *testing.T) {
 	}
 	// Help is for what the error says, not for what wraps it: a terminal's
 	// For reads through the window's wrapper.
-	if h := mustHelp(t, err, macTerminal); h.Retry || last(h) != "Save the file and run localcode again." {
+	if h := mustHelp(t, err, macTerminal); h.Retry || last(h) != "Save the file and run the command again." {
 		t.Errorf("for the terminal: %+v", h)
 	}
 }

@@ -513,6 +513,7 @@ func runEmbedded(configPath, listen, agentName string, listenExplicit bool) erro
 // that was handed a listener by the one with the TUI. It serves until
 // asked to stop, or until the terminal it was started under goes away.
 func runSuccessor(configPath string, in inherited) error {
+	servingAsSuccessor = true
 	d, cleanup, err := buildDaemon(context.Background(), configPath, nil)
 	if err != nil {
 		in.ln.Close()

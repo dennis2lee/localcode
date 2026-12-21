@@ -473,7 +473,7 @@ error: invalid config /Users/me/.localcode/config.json:2:21: profile "main" refe
 config.json has a mistake. To fix it:
   1. Line 2 of /Users/me/.localcode/config.json: profile "main" references unknown provider "locl"
   2. Every key, with a note on each, is in config.example.json: https://github.com/dennis2lee/localcode/blob/main/config.example.json
-  3. Save the file and run localcode again.
+  3. Save the file and run the command again.
 ```
 
 | Problem | Steps |

@@ -513,8 +513,10 @@ func TestStartLoopWaitsForTryAgain(t *testing.T) {
 		retry, ended := make(chan struct{}, 1), make(chan struct{})
 		n := 0
 		startLoop(func() error { n++; return errBad }, func(error) bool {
-			retry <- struct{}{}
-			close(ended)
+			if n == 1 {
+				retry <- struct{}{}
+				close(ended)
+			}
 			return true
 		}, func() {}, retry, ended)
 		if n != 1 {

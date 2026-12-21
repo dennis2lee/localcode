@@ -73,7 +73,7 @@ func TestExplainMistakes(t *testing.T) {
 	if !ok {
 		t.Fatalf("not explained: %v", err)
 	}
-	if len(tr.Places) != 2 || tr.Variable != "" || tr.Looked != nil {
+	if len(tr.Places) != 2 || tr.Listed != 2 || tr.Variable != "" || tr.Looked != nil {
 		t.Fatalf("got %+v", tr)
 	}
 	for i, line := range []int{2, 3} {

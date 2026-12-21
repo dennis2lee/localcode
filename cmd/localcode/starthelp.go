@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"runtime"
 
 	"localcode/internal/starthelp"
@@ -40,10 +39,16 @@ func windowStartError(err error) error {
 // the error would push the error out of what it quotes.
 func reportFailure(w io.Writer, err error, goos string) {
 	fmt.Fprintln(w, "error:", err)
-	if os.Getenv(envTakeover) == "" {
+	if !servingAsSuccessor {
 		printStartHelp(w, err, goos)
 	}
 }
+
+// servingAsSuccessor is set once this process has taken over a handoff's
+// listener (runSuccessor). LOCALCODE_TAKEOVER does not say so: everything
+// a successor starts inherits it, a `localcode run` in its bash tool
+// among them.
+var servingAsSuccessor bool
 
 // printStartHelp writes, after a failed start's "error:" line, what to do
 // about it, when starthelp knows: the title, then the steps, numbered.

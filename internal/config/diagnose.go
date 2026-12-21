@@ -67,18 +67,19 @@ func (e *configError) Error() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: %d problems", e.kind, n)
-	for i, p := range e.problems {
-		if i == maxListed {
-			break
-		}
+	listed := e.listed()
+	for _, p := range e.problems[:listed] {
 		b.WriteString("\n  ")
 		b.WriteString(p.String())
 	}
-	if listed := min(len(e.problems), maxListed); n > listed {
+	if n > listed {
 		fmt.Fprintf(&b, "\n  and %d more", n-listed)
 	}
 	return b.String()
 }
+
+// listed is how many of its problems Error lists.
+func (e *configError) listed() int { return min(len(e.problems), maxListed) }
 
 // pathIssue is a problem with the value at one key path, before anything
 // knows which file or line that is.

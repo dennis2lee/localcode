@@ -34,6 +34,8 @@ type Trouble struct {
 	// how many past those were counted and not kept.
 	Places []Place
 	More   int
+	// Listed is how many of Places the error's own text lists.
+	Listed int
 }
 
 // Place is one problem and where it is. Line and Col are 0 when the place
@@ -57,6 +59,7 @@ func Explain(err error) (t Trouble, ok bool) {
 		return Trouble{}, false
 	}
 	t.More = ce.more
+	t.Listed = ce.listed()
 	for _, p := range ce.problems {
 		t.Places = append(t.Places, Place{File: p.file, Line: p.line, Col: p.col, Msg: p.msg})
 	}
