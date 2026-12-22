@@ -3195,8 +3195,7 @@ Archiving never stops running work. It is refused while work is going on: see [W
 |---|---|
 | A turn, including one waiting on a permission prompt | 409. Answer or cancel it first. |
 | A background task | 409, naming the tasks. Wait for them or cancel them. |
-| A turn started in the session of one of its background tasks or scheduled runs | 409, naming that session |
-| A scheduled run, one that a background task booked included | 409, naming the entries |
+| A scheduled run | 409, naming the entries |
 
 <details>
 <summary>Details: startup, bookings after a restart, order, races, delete all</summary>
@@ -6389,7 +6388,7 @@ Examples booked at 14:00 on Tuesday 2026-09-01:
 | A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
 | A run falls due while localcode is closed or an update hands over | That run is `missed`, not run late. The repeat waits for its next run, and the row says `missed: ...` until then. It is not counted as a run or a failure. A stop date before the next run ends the series |
 | A run falls due while the conversation is archived | That run is `missed`, and the repeat ends there. Retrieving the conversation does not start it again. Book it again |
-| More runs than `--keep` | The oldest run transcripts are deleted, with those of any background tasks they started. A run is left while its background task is going or a turn runs in it, and is deleted after a later run. The row still records each run's outcome |
+| More runs than `--keep` | The oldest run transcripts are deleted, with those of any background tasks they started. A run is left while its background task is going or a turn runs in it, and is deleted after a later run, if there is one. The row still records each run's outcome |
 | Daylight saving | Day and week steps keep the clock time. A booking in the hour a spring-forward skips moves to the hour the clock gives it and stays there |
 
 <details>

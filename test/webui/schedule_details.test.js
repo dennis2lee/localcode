@@ -226,3 +226,25 @@ test('the window renders its values as text, not markup', async () => {
   assert.equal(app.el('schedule-details-title').textContent, `scheduled — ${XSS}`);
   assert.ok(!modal(app).innerHTML.includes('<img src=x'), modal(app).innerHTML);
 });
+
+// A run deleted while it was going leaves none to open: the daemon says so
+// with an empty run_session. A status that says nothing of the run, as a
+// re-arming does, keeps the link.
+test('a deleted run takes its link with it', async () => {
+  const app = await load();
+  book(app);
+  const offered = () => {
+    row(app).fire('dblclick');
+    const shown = !app.el('schedule-details-open').hidden;
+    app.el('schedule-details-close').click();
+    return shown;
+  };
+  assert.equal(offered(), false, 'a booking that has not run links to a run');
+
+  app.applyEvent({ type: 'schedule.status', data: { id: 's1', status: 'running', run_session: 's1-run1' } });
+  app.applyEvent({ type: 'schedule.status', data: { id: 's1', status: 'pending', runs: 1 } });
+  assert.equal(offered(), true, 'a re-arming took the link away');
+
+  app.applyEvent({ type: 'schedule.status', data: { id: 's1', status: 'pending', run_session: '', error: 'the run was deleted while it was going' } });
+  assert.equal(offered(), false, 'the row links to a run that is gone');
+});

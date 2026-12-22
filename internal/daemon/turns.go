@@ -115,6 +115,42 @@ func (t *turnTracker) beginExclusive(id string, cancel context.CancelFunc) bool 
 	return true
 }
 
+// holdUnder is beginExclusive for every session of ids but id, which the
+// caller holds already: all of them, or none and one that has a turn
+// going. The caller calls letGo either way.
+//
+// Nothing is announced. These are the sessions under a conversation, which
+// no client lists, and a conversation can have hundreds.
+func (t *turnTracker) holdUnder(id string, ids []string) (letGo func(), busy string) {
+	var held []string
+	letGo = func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		for _, h := range held {
+			delete(t.cancels, h)
+			delete(t.noInject, h)
+			delete(t.pending, h)
+		}
+	}
+	for _, sid := range ids {
+		if sid == id {
+			continue
+		}
+		t.mu.Lock()
+		t.awaitEnd(sid)
+		_, running := t.cancels[sid]
+		if !running {
+			t.cancels[sid], t.noInject[sid] = func() {}, true
+		}
+		t.mu.Unlock()
+		if running {
+			return letGo, sid
+		}
+		held = append(held, sid)
+	}
+	return letGo, ""
+}
+
 // changed announces that a session started or stopped being busy.
 //
 // Called outside the lock: the notifier fans out to every connected

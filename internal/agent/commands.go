@@ -48,10 +48,20 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID, agentName, text strin
 		}
 	}
 
+	// In use before it is looked up: a session deleted after this has its
+	// state dropped when the turn ends, and one deleted before takes no
+	// message. The turn ran to its end in a session that was gone, and what
+	// it held stayed.
+	defer l.use(sessionID)()
+	sess, err := l.Store.Get(sessionID)
+	if err != nil {
+		return err
+	}
+
 	// A run session is a plan being executed, not a conversation with a
 	// model: there is no agent for a message to reach, and the name it
 	// carries could be one a config also uses.
-	if sess, err := l.Store.Get(sessionID); err == nil && sess.Agent == runSessionAgent {
+	if sess.Agent == runSessionAgent {
 		l.Store.Append(sessionID, events.TypeUserMessage, map[string]any{"text": text, "local": true})
 		l.Store.Append(sessionID, events.TypeError, map[string]any{
 			"error": "this is an orchestration run, not a conversation, so it takes no messages. Its report is the last thing in it once it finishes.",
@@ -59,6 +69,9 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID, agentName, text strin
 		return nil
 	}
 	l.recall(sessionID)
+	if _, err := l.Store.Get(sessionID); err != nil {
+		return err // deleted while its history was read
+	}
 
 	// The admission boundary for a top-level message, and therefore where
 	// the Smart Agent setting is pinned. Not in sendWithModelText, which
@@ -184,7 +197,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID, agentName, text strin
 		}
 	}
 
-	err := l.sendWithModelText(ctx, sessionID, agentName, text, modelText, "", "", origin)
+	err = l.sendWithModelText(ctx, sessionID, agentName, text, modelText, "", "", origin)
 
 	// A debate the model asked for during that turn starts now, not
 	// during it: it drives turns in this same session, and the tool call

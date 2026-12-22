@@ -624,17 +624,21 @@ func (s *Scheduler) fire(sessionID, id string) {
 	// Under the parent's workspace and, through the parent, its
 	// permission switches: the work was booked in a project and by
 	// somebody who had already decided what may happen without asking.
-	if _, err := s.loop.Store.CreateSessionIn(runID, sessionID, agentName, s.loop.SessionDir(sessionID), false); err != nil {
-		s.finish(sessionID, id, "", ScheduleFailed, fmt.Sprintf("could not create the session to run in: %v", err))
-		return
-	}
-	if runBarrier != nil {
-		runBarrier()
-	}
+	//
+	// On the books before it has a session, so a delete that finds the
+	// session finds what stops the run in it.
+	//
 	// Unattended: nobody is watching this turn, so a permission request
 	// it raises must not wait forever. See WithUnattended.
 	ctx, run := s.beginRun(WithUnattended(s.rootCtx), runID)
 	defer s.endRun(runID, run)
+	if runBarrier != nil {
+		runBarrier()
+	}
+	if _, err := s.loop.Store.CreateSessionIn(runID, sessionID, agentName, s.loop.SessionDir(sessionID), false); err != nil {
+		s.finish(sessionID, id, "", ScheduleFailed, fmt.Sprintf("could not create the session to run in: %v", err))
+		return
+	}
 	admitted()
 	s.status(sessionID, id, ScheduleRunning, runID, "")
 	// Working until the run ends, counted for the conversation that booked
@@ -666,17 +670,7 @@ func (s *Scheduler) fire(sessionID, id string) {
 	}
 	err := s.loop.SendMessage(ctx, runID, agentName, prompt)
 	if run.stopped.Load() {
-		// Its session is being deleted. Not a failure of the booking: three
-		// in a row would end a series that nothing is wrong with. And no
-		// link to a transcript that is going.
-		s.mu.Lock()
-		if e, ok := s.entries[k]; ok {
-			e.RunSession = ""
-		}
-		s.mu.Unlock()
-		const note = "the run was deleted while it was going"
-		s.status(sessionID, id, ScheduleFailed, "", note)
-		s.resume(sessionID, id, time.Now(), note)
+		s.runDeleted(sessionID, id, time.Now())
 		return
 	}
 	if err != nil {
@@ -686,12 +680,45 @@ func (s *Scheduler) fire(sessionID, id string) {
 	s.finish(sessionID, id, runID, ScheduleDone, "")
 }
 
+// runDeleted is what happens to a booking when the run going for it is
+// deleted. Not a failure: three in a row would end a series that nothing
+// is wrong with, here or counted again from the log at a restart. A repeat
+// goes on to its next run, with its counts as they were, so that run takes
+// the same number and session id: the deleted one is gone by then. And no
+// link to a transcript that is gone: the empty run_session takes it back.
+func (s *Scheduler) runDeleted(sessionID, id string, now time.Time) {
+	s.mu.Lock()
+	e, ok := s.entries[key(sessionID, id)]
+	if !ok {
+		s.mu.Unlock()
+		return
+	}
+	e.RunSession, e.Seen, e.Error = "", false, "the run was deleted while it was going"
+	data := map[string]any{"id": id, "run_session": "", "error": e.Error}
+	var next time.Time
+	if e.Repeat.On() {
+		next = e.Repeat.Next(e.At, now)
+	}
+	if next.IsZero() || (!e.StopAt.IsZero() && next.After(e.StopAt)) {
+		next, e.Status = time.Time{}, ScheduleFailed
+	} else {
+		e.At, e.Status = next, SchedulePending
+		data["at"], data["runs"] = next.Format(time.RFC3339), e.Runs
+	}
+	data["status"] = e.Status
+	s.mu.Unlock()
+	s.loop.Store.Append(sessionID, events.TypeScheduleStatus, data)
+	if !next.IsZero() {
+		s.arm(sessionID, id, next)
+	}
+}
+
 // admitRetry is how long a run refused because its conversation is being
 // deleted or archived waits before it asks again.
 const admitRetry = time.Second
 
-// runBarrier is test-only. It is called when a run has a session and is
-// not on the books yet.
+// runBarrier is test-only. It is called when a run is on the books and has
+// no session yet.
 var runBarrier func()
 
 // beginRun puts the run in runID on the books, and returns the context
@@ -1009,7 +1036,7 @@ func (s *Scheduler) pruneRun(runID string) bool {
 	if s.loop.Tasks != nil && len(s.loop.Tasks.RunningIn(ids)) > 0 {
 		return false
 	}
-	if s.loop.TurnIn != nil && s.loop.TurnIn(ids) {
+	if s.loop.anyInUse(ids) {
 		return false
 	}
 	s.mu.Lock()
@@ -1166,7 +1193,13 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 					// turn its light grey.
 					e.Seen = false
 					e.Status = str(ev.Data["status"])
-					if rs := str(ev.Data["run_session"]); rs != "" {
+					if rs, said := ev.Data["run_session"].(string); said && rs == "" {
+						// The run was deleted (runDeleted).
+						if n := len(e.History); n > 0 && e.History[n-1] == e.RunSession {
+							e.History = e.History[:n-1]
+						}
+						e.RunSession = ""
+					} else if rs != "" {
 						e.RunSession = rs
 						// One entry per run, oldest first, which is what
 						// prune walks. Duplicates are skipped because a
@@ -1268,6 +1301,7 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 				delete(s.timers, key(sessionID, id))
 			}
 			s.entries[key(sessionID, id)] = e
+			status, at := e.Status, e.At // a run it is armed for writes to e
 			s.mu.Unlock()
 			// A failed run of the series, counted as one, and the series
 			// goes on: nothing armed the next occurrence, so an hourly
@@ -1277,15 +1311,15 @@ func (s *Scheduler) restore(sessions []string, now time.Time, replace, resume bo
 				s.finish(sessionID, id, "", ScheduleFailed, e.Error)
 				continue
 			}
-			if e.Status != SchedulePending {
+			if status != SchedulePending {
 				continue
 			}
-			if e.At.After(now) {
-				s.arm(sessionID, id, e.At)
+			if at.After(now) {
+				s.arm(sessionID, id, at)
 			} else {
-				s.status(sessionID, id, ScheduleMissed, "", missed(e.At))
+				s.status(sessionID, id, ScheduleMissed, "", missed(at))
 				if resume {
-					s.resume(sessionID, id, now, "missed: "+missed(e.At))
+					s.resume(sessionID, id, now, "missed: "+missed(at))
 				}
 			}
 		}

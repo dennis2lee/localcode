@@ -261,7 +261,6 @@ func New(loop *agent.Loop, broker *agent.PermissionBroker, tasks *agent.TaskMana
 	// build a daemon whose loop silently ignores what someone typed.
 	loop.PendingInput = d.turns.takeOne
 	loop.UserWaiting = d.turns.hasPending
-	loop.TurnIn = func(ids []string) bool { return len(d.turns.anyBusy(ids)) > 0 }
 
 	// The broker needs the switches for the "allow anywhere outside this
 	// project" answer, which turns one on rather than remembering

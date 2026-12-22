@@ -395,7 +395,8 @@ export function applyScheduleEvent(type, d) {
         // on is not carried into the next one.
         asking: d.status === 'running' ? cur.asking : false,
         status: d.status,
-        run_session: d.run_session || cur.run_session,
+        // Empty is said: the run was deleted, and there is none to open.
+        run_session: typeof d.run_session === 'string' ? d.run_session : cur.run_session,
         error: d.error || '',
         // A repeat re-arms itself, so its next moment and its tally
         // arrive on the status event that does it.

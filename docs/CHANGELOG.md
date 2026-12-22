@@ -11,7 +11,7 @@ A localcode left running for days holds less memory, and deleting a conversation
 * Opening the usage window, `/usage all`, `today`, `week` or `month`, and the model's `session_read` leave the logs of archived conversations on disk. One look brought every one into memory until localcode stopped: 72 MB for 50 conversations of 3,000 events.
 * A repeating booking's deleted run transcripts leave memory with their sessions. One model history stayed for every run past the number kept, and deleting the conversation did not free them.
 * A prompt that a background task booked is marked `missed` when its conversation is archived, as the conversation's own are. It ran.
-* Archiving a conversation frees the model histories of its background tasks and scheduled runs too.
+* Archiving a conversation frees the model histories of its background tasks and scheduled runs too, when nothing is going in them any more.
 * A message sent through the API to a background task's session goes on from what the task had said, wherever its conversation is. The task had forgotten it when localcode had restarted with the conversation archived.
 * An in-place update no longer waits for a background task that ended and whose answer was never collected. One held the update's handover for up to 30 minutes, with its conversation refused in the meantime.
 * Two events of one session can no longer get the same number when its log is put away while it is being read and written.
@@ -19,8 +19,7 @@ A localcode left running for days holds less memory, and deleting a conversation
 
 **Changed**
 
-* Archiving is refused with a 409 while a turn runs in the session of one of the conversation's background tasks or scheduled runs, or while a run that a background task booked is going.
-* A repeating booking's old run is not deleted while its background task is going or a turn runs in it. It is deleted after a later run.
+* A repeating booking's old run is not deleted while its background task is going or a turn runs in it. It is deleted after a later run, if there is one.
 * Deleting a conversation is refused with a 409 while a turn somebody started runs in the session of one of its background tasks or scheduled runs. The turn went on for a conversation that was gone.
 * A run whose own session is deleted while it is going does not count as a failure of its booking.
 

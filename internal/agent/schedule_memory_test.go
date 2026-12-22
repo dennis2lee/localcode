@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"slices"
 	"testing"
 	"time"
 
@@ -75,14 +74,14 @@ func TestPruningLeavesARunWhoseTaskIsGoing(t *testing.T) {
 // And so is one a person has a turn going in.
 func TestPruningLeavesARunSomebodyIsTypingIn(t *testing.T) {
 	sched, _, sid, id := repeatingSetup(t, hourly(1))
-	first, busy := runSessionID(sid, id, 1), true
-	sched.loop.TurnIn = func(ids []string) bool { return busy && slices.Contains(ids, first) }
+	first := runSessionID(sid, id, 1)
 	sched.fire(sid, id)
+	ended := sched.loop.use(first)
 	sched.fire(sid, id)
 	if _, err := sched.loop.Store.Get(first); err != nil {
 		t.Fatal("the run was pruned under a turn")
 	}
-	busy = false
+	ended()
 	sched.fire(sid, id)
 	if _, err := sched.loop.Store.Get(first); err == nil {
 		t.Error("the run is still there once the turn ended")
@@ -125,14 +124,18 @@ func TestTheRowLinksToARunThatIsThere(t *testing.T) {
 	sched, _, sid, id := repeatingSetup(t, hourly(0))
 	l := sched.loop
 	first := runSessionID(sid, id, 1)
-	busy := true
-	l.TurnIn = func(ids []string) bool { return busy && slices.Contains(ids, first) }
+	var ended func()
+	runBarrier = func() {
+		runBarrier = nil
+		ended = l.use(first) // somebody opens the run at once
+	}
+	t.Cleanup(func() { runBarrier = nil })
 	sched.fire(sid, id)
 	sched.fire(sid, id)
 	if e, _ := sched.Get(sid, id); e.RunSession != first || len(e.History) != 1 {
 		t.Errorf("linked to %q with %v kept", e.RunSession, e.History)
 	}
-	busy = false
+	ended()
 	sched.fire(sid, id)
 	if e, _ := sched.Get(sid, id); e.RunSession != "" || len(e.History) != 0 {
 		t.Errorf("linked to %q with %v kept", e.RunSession, e.History)
@@ -273,12 +276,26 @@ func TestDeletingARunIsNoFailureOfItsBooking(t *testing.T) {
 		if e.Status != want || e.Error != "the run was deleted while it was going" || e.RunSession != "" || e.Fails != 0 || len(e.History) != 0 {
 			t.Errorf("repeats=%v: %+v", repeats, e)
 		}
+		l.Schedules.mu.Lock()
+		if armed := l.Schedules.timers[key("s1", id)] != nil; armed != repeats {
+			t.Errorf("repeats=%v: next run armed %v", repeats, armed)
+		}
+		l.Schedules.mu.Unlock()
+		// The same from the log, at the next start.
+		l.Schedules.Disarm()
+		again := NewScheduler(context.Background(), l)
+		again.Restore([]string{"s1"}, time.Now())
+		r, _ := again.Get("s1", id)
+		again.Disarm()
+		if r.Status != want || r.Error != e.Error || r.RunSession != "" || len(r.History) != 0 || (repeats && (r.Fails != 0 || !r.At.Equal(e.At.Truncate(time.Second)))) {
+			t.Errorf("repeats=%v, after a restart: %+v, was %+v", repeats, r, e)
+		}
 	}
 }
 
-// A delete that begins while a run has a session and is not on the books
-// yet waits until it is, and stops it. It read the tree, found the run,
-// and had nothing to stop it by.
+// A delete that begins while a run is starting waits until it has a
+// session, and stops it. It read the tree before, did not find the run,
+// and left it going in a session under nothing.
 func TestADeleteWaitsForARunThatIsStarting(t *testing.T) {
 	sched, p, sid, id := repeatingSetup(t, hourly(5))
 	l := sched.loop
@@ -342,4 +359,55 @@ func TestARunDoesNotStartInAConversationBeingPutAway(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Error("the run did not end")
+}
+
+// A message to a session that was deleted starts nothing. The turn went to
+// the model, and what it said stayed for a session nobody has.
+func TestADeletedSessionTakesNoMessage(t *testing.T) {
+	sched, p, sid, _ := repeatingSetup(t, hourly(1))
+	l := sched.loop
+	if err := l.Store.DeleteTree(sid); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SendMessage(t.Context(), sid, "general-purpose", "hello"); err == nil {
+		t.Error("a deleted session took a message")
+	}
+	if p.count() != 0 || heldIn(l) != 0 || l.anyInUse([]string{sid}) {
+		t.Errorf("%d model calls, %d histories", p.count(), heldIn(l))
+	}
+}
+
+// What is dropped while a turn is going goes when the turn ends, and the
+// turn keeps it until then: whoever started it, and whatever dropped it.
+func TestATurnKeepsItsHistory(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		drop func(l *Loop, id string)
+	}{
+		{"archive", (*Loop).ReleaseSessionMemory},
+		{"delete", (*Loop).ClearSessionState},
+		{"archive, then delete", func(l *Loop, id string) { l.ReleaseSessionMemory(id); l.ClearSessionState(id) }},
+	} {
+		sched, _, sid, _ := repeatingSetup(t, hourly(1))
+		l := sched.loop
+		if err := l.SendMessage(t.Context(), sid, "general-purpose", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		outer := l.use(sid)
+		inner := l.use(sid) // a command that sends a message
+		c.drop(l, sid)
+		inner()
+		if heldIn(l) != 1 || !l.anyInUse([]string{"other", sid}) {
+			t.Errorf("%s: the history went under a turn", c.name)
+		}
+		outer()
+		if heldIn(l) != 0 || l.anyInUse([]string{sid}) {
+			t.Errorf("%s: the history stayed after the turn", c.name)
+		}
+		c.drop(l, sid)
+		l.use(sid)()
+		if heldIn(l) != 0 {
+			t.Errorf("%s: a session nobody uses holds a history", c.name)
+		}
+	}
 }

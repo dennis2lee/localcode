@@ -76,8 +76,7 @@ func TestDeletingStopsAScheduledRun(t *testing.T) {
 }
 
 // Deleting only the run that is going answers that it is deleted, and
-// tells every client, whatever the booking keeps. One that keeps none
-// deletes itself when it stops, and the delete then said it was not there.
+// tells every client, whatever the booking keeps.
 func TestDeletingAGoingRunSaysSo(t *testing.T) {
 	for _, keep := range []int{0, 3} {
 		model, calls, release := heldModelServer(t)
@@ -133,11 +132,36 @@ func TestDeletingIsRefusedWhileATaskHasATurn(t *testing.T) {
 	if n := len(d.Loop.Store.AllSessions()); n != 2 {
 		t.Errorf("%d sessions left by a refused delete", n)
 	}
-	// The scheduler asks the same, before it prunes a run.
-	if !d.Loop.TurnIn([]string{"s1", "task-1"}) || d.Loop.TurnIn([]string{"s1"}) {
-		t.Error("the loop is not told which sessions have a turn")
-	}
 	d.turns.end("task-1")
+	deleteSession(t, d.srv.URL, "s1")
+	if n := len(d.turns.running()); n != 0 {
+		t.Errorf("%d turn slots still held after the delete", n)
+	}
+}
+
+// A message sent to a task while its conversation is being deleted is
+// refused. It started a turn that nothing stopped and nothing cleared.
+func TestATaskTakesNoMessageWhileItIsBeingDeleted(t *testing.T) {
+	d := treeOf(t)
+	if _, err := d.Tasks.Spawn("s1", "general-purpose", "HOLD"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return strings.Contains(d.lastAsked(), "HOLD") })
+	letGo, busy := d.turns.holdUnder("s1", []string{"s1", "task-1"})
+	if busy != "" {
+		t.Fatal(busy)
+	}
+	resp := post(t, d.srv, "/api/sessions/task-1/messages", `{"text":"more"}`)
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("a message to a held session: %d", resp.StatusCode)
+	}
+	if _, busy := d.turns.holdUnder("s1", []string{"other", "task-1"}); busy != "task-1" {
+		t.Errorf("held twice, busy %q", busy)
+	}
+	letGo()
+	if n := len(d.turns.anyBusy([]string{"s1", "task-1"})); n != 0 {
+		t.Error("the slot was not let go")
+	}
 	deleteSession(t, d.srv.URL, "s1")
 }
 
@@ -337,40 +361,35 @@ func TestRetrievingLeavesATasksTurnAlone(t *testing.T) {
 	}
 }
 
-// Archiving is refused while something in the tree uses what archiving
-// lets go of: a turn in a task's own session, and a run a task booked.
-func TestArchivingIsRefusedWhileATaskIsInUse(t *testing.T) {
+// Archiving a conversation with a run still going in it, one whose booking
+// was cancelled, leaves the run what it was asked, and frees it when the
+// run ends. The next request to the model had the prompt no more.
+func TestArchivingLeavesARunWhatItWasAsked(t *testing.T) {
 	d := treeOf(t)
-	srv := d.srv
-	refused := func(what, want string) {
-		t.Helper()
-		resp := post(t, srv, "/api/sessions/s1/archive", "")
-		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), want) {
-			t.Errorf("%s: %d %s", what, resp.StatusCode, body)
-		}
-	}
-	if !d.turns.begin("task-1", func() {}) {
-		t.Fatal("begin")
-	}
-	refused("a turn in a task", "task-1")
-	d.turns.end("task-1")
-
 	sched := agent.NewScheduler(context.Background(), d.Loop)
 	defer sched.Disarm()
-	if _, err := sched.Add("task-1", "general-purpose", "HOLD", time.Now().Add(20*time.Millisecond), agent.RepeatOptions{}); err != nil {
+	e, err := sched.Add("s1", "general-purpose", "HOLD this", time.Now().Add(20*time.Millisecond), agent.RepeatOptions{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return strings.Contains(d.lastAsked(), "HOLD") })
-	refused("a run a task booked", `"schedules"`)
-	close(d.held)
-	waitFor(t, func() bool { return len(sched.RunningIn("task-1")) == 0 && d.Tasks.RunningFor("s1") == 0 })
-	if !slices.Contains(d.inMemory("task-1"), "messages") {
-		t.Error("a refused archive let the task's history go")
+	run := "s1-" + e.ID + "-run1"
+	if !sched.Cancel("s1", e.ID) {
+		t.Fatal("cancel")
 	}
-
-	if resp := post(t, srv, "/api/sessions/s1/archive", ""); resp.StatusCode != http.StatusOK {
-		t.Errorf("with nothing going: %d", resp.StatusCode)
+	if resp := post(t, d.srv, "/api/sessions/s1/archive", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("archive: %d", resp.StatusCode)
+	}
+	if _, err := d.Loop.Store.Get(run); err != nil {
+		t.Fatal(err)
+	}
+	close(d.held)
+	waitFor(t, func() bool { return d.Tasks.RunningFor("s1") == 0 })
+	if held := d.inMemory(run); len(held) != 0 {
+		t.Errorf("%v still held once the run ended", held)
+	}
+	if n := strings.Count(d.lastAsked(), "HOLD this"); n != 1 {
+		t.Errorf("the run's last request has its prompt %d times: %s", n, d.lastAsked())
 	}
 }
 

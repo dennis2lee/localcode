@@ -401,21 +401,8 @@ func (d *Daemon) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// A turn somebody started in the session of a task or of a scheduled
-	// run: what the session holds in memory is released below, and the
-	// turn is using it.
-	if busy := d.busyUnder(id, ids); busy != "" {
-		writeError(w, http.StatusConflict, fmt.Errorf(
-			"%s, a background task or scheduled run of session %s, has a turn in progress; answer or cancel it first", busy, id))
-		return
-	}
 	if d.Loop.Schedules != nil {
-		// A background task can book work of its own.
-		var running []string
-		for _, sid := range ids {
-			running = append(running, d.Loop.Schedules.RunningIn(sid)...)
-		}
-		if len(running) > 0 {
+		if running := d.Loop.Schedules.RunningIn(id); len(running) > 0 {
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"error": fmt.Sprintf("session %s has %d scheduled run(s) in progress; "+
 					"wait for them to finish", id, len(running)),
@@ -469,17 +456,6 @@ func (d *Daemon) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 	// handleRetrieveSession.
 	d.announceArchived(id, true)
 	writeJSON(w, http.StatusOK, sess)
-}
-
-// busyUnder is a session of ids other than id with a turn going that
-// somebody started in it, or "". ids is id's claimed tree.
-func (d *Daemon) busyUnder(id string, ids []string) string {
-	for _, busy := range d.turns.anyBusy(ids) {
-		if busy != id {
-			return busy
-		}
-	}
-	return ""
 }
 
 func (d *Daemon) handleRetrieveSession(w http.ResponseWriter, r *http.Request) {
@@ -629,13 +605,15 @@ func (d *Daemon) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	// the sessions being deleted would reopen admission into a tree that
 	// is half deleted.
 	//
-	// Refused, before anything is stopped, while a turn somebody started
-	// runs in a session under this one, as archiving and deleting a
-	// booking are: nothing here stops that turn, and it went on in a
-	// conversation that was gone.
+	// The turn slot of every session under this one is held too, and the
+	// delete refused before anything is stopped when a turn somebody
+	// started runs in one, as deleting a booking is: nothing here stops
+	// that turn, and it went on in a conversation that was gone.
 	ids, release := d.Loop.ClaimSessionTree(id)
 	defer release()
-	if busy := d.busyUnder(id, ids); busy != "" {
+	letGo, busy := d.turns.holdUnder(id, ids)
+	defer letGo()
+	if busy != "" {
 		writeError(w, http.StatusConflict, fmt.Errorf("%s, a background task or scheduled run of session %s, has a turn in progress", busy, id))
 		return
 	}

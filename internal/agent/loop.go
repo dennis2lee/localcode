@@ -375,11 +375,6 @@ type Loop struct {
 	// no.
 	UserWaiting func(sessionID string) bool
 
-	// TurnIn, if set, reports whether the daemon has a turn going in any
-	// of the sessions: one a person started by opening a scheduled run's
-	// transcript and typing in it. Pruning a repeat's runs leaves it be.
-	TurnIn func(sessionIDs []string) bool
-
 	// Tasks runs sub-agents in their own sessions. Set by NewTaskManager,
 	// so a Loop built without one (a bare Loop in a test) simply has no
 	// delegation rather than a nil dereference.
@@ -449,7 +444,9 @@ type Loop struct {
 	// used to live directly on Loop.
 	mu       sync.Mutex
 	messages map[string][]provider.Message // sessionID -> history
-	usage    map[string]sessionUsage       // sessionID -> latest known usage
+	// inUse is the sessions a SendMessage is going in. See use.
+	inUse map[string]*sessionUse
+	usage map[string]sessionUsage // sessionID -> latest known usage
 	// asked is the one-question-per-turn budget for ask_user, keyed by
 	// session and cleared when the turn ends. See claimAsk.
 	asked           map[string]bool
@@ -539,6 +536,7 @@ func New(store *session.Store, reg *tools.Registry, providers map[string]provide
 			repeatLimit:        cfg.RepeatLimit(),
 		},
 		messages:        map[string][]provider.Message{},
+		inUse:           map[string]*sessionUse{},
 		usage:           map[string]sessionUsage{},
 		cumulativeUsage: map[string]map[string]modelTotals{},
 		turnRate:        map[string]turnRate{},
@@ -548,13 +546,82 @@ func New(store *session.Store, reg *tools.Registry, providers map[string]provide
 	}
 }
 
+// sessionUse is the turns going in one session, and what dropping its
+// state was asked for meanwhile.
+type sessionUse struct {
+	turns int
+	then  func(sessionID string)
+}
+
+// use marks sessionID as having a turn going, until the returned function
+// is called.
+//
+// What the loop holds for a session is dropped when its conversation is
+// archived or deleted, and a turn can be going in it then: a task's
+// session a person typed in, a run whose booking was cancelled. Dropped
+// under it, the rest of the turn went to the model without what it had
+// been asked. So the turn keeps it, and it goes when the turn ends.
+func (l *Loop) use(sessionID string) func() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	u := l.inUse[sessionID]
+	if u == nil {
+		if l.inUse == nil {
+			l.inUse = map[string]*sessionUse{}
+		}
+		u = &sessionUse{}
+		l.inUse[sessionID] = u
+	}
+	u.turns++
+	return func() {
+		l.mu.Lock()
+		u.turns--
+		var then func(string)
+		if u.turns == 0 {
+			delete(l.inUse, sessionID)
+			then = u.then
+		}
+		l.mu.Unlock()
+		if then != nil {
+			then(sessionID)
+		}
+	}
+}
+
+// waitForTurn reports whether sessionID has a turn going, and has then
+// called when it ends. Called with mu held, and what then drops is dropped
+// under the same lock, so a turn that starts finds all of it or none.
+func (l *Loop) waitForTurn(sessionID string, then func(string)) bool {
+	u := l.inUse[sessionID]
+	if u != nil {
+		u.then = then
+	}
+	return u != nil
+}
+
+// anyInUse reports whether a turn is going in any of the sessions.
+func (l *Loop) anyInUse(sessionIDs []string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, id := range sessionIDs {
+		if l.inUse[id] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // ClearSessionState drops all in-memory state Loop keeps for sessionID
 // (conversation history, usage snapshot, cumulative per-model totals) —
 // called when a session is deleted, so its memory isn't retained forever.
+// With a turn going in it, when that ends.
 func (l *Loop) ClearSessionState(sessionID string) {
-	l.dropSessionMemory(sessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.waitForTurn(sessionID, l.ClearSessionState) {
+		return
+	}
+	l.dropSessionMemory(sessionID)
 	delete(l.messages, sessionID)
 	delete(l.usage, sessionID)
 	delete(l.cumulativeUsage, sessionID)
@@ -997,11 +1064,16 @@ func (l *Loop) ClaimSessionTree(sessionID string) ([]string, func()) {
 // Archiving is reversible, so it must not be the thing that loses them.
 //
 // Everything dropped here comes back from the event log if the
-// conversation is ever retrieved. See RehydrateSession.
+// conversation is ever retrieved. See RehydrateSession, and recall for the
+// sessions under it. With a turn going in the session, it is dropped when
+// that ends.
 func (l *Loop) ReleaseSessionMemory(sessionID string) {
-	l.dropSessionMemory(sessionID)
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.waitForTurn(sessionID, l.ReleaseSessionMemory) {
+		return
+	}
+	l.dropSessionMemory(sessionID)
 	delete(l.messages, sessionID)
 	delete(l.usage, sessionID)
 	delete(l.cumulativeUsage, sessionID)
