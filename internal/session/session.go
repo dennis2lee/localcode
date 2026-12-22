@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -320,6 +321,7 @@ func (s *Store) loadDeferred(sessionID string) error {
 		return nil
 	}
 	path := st.logPath
+	mark := st.nextSeq
 	s.mu.Unlock()
 
 	log, nextSeq, err := readLog(path)
@@ -333,8 +335,14 @@ func (s *Store) loadDeferred(sessionID string) error {
 	// read by somebody else while the file was being read. Installing
 	// over a load that already happened would put back a copy of the log
 	// from before whatever was appended in between.
-	if st, ok := s.sessions[sessionID]; ok && !st.loaded {
-		st.log, st.nextSeq = log, nextSeq
+	//
+	// So would installing over a load, an append and an archive that all
+	// came in between: unloaded again, and past what was read here. The
+	// session keeps its last number while its log is away, so a number that
+	// moved says the read is short, and the caller reads again
+	// (lockLoaded). Installed, it handed that number out a second time.
+	if st, ok := s.sessions[sessionID]; ok && !st.loaded && st.nextSeq == mark {
+		st.log, st.nextSeq = log, max(nextSeq, mark)
 		st.loaded = true
 		fillLastActive(st)
 	}
@@ -1540,14 +1548,9 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 	// hands out seq 1 to a session whose file already ends at 6,000.
 	// A log that cannot be read refuses the append rather than
 	// corrupting the file with a sequence number it cannot know.
-	if err := s.loadDeferred(sessionID); err != nil {
+	st, err := s.lockLoaded(sessionID)
+	if err != nil {
 		return events.Event{}, err
-	}
-	s.mu.Lock()
-	st, ok := s.sessions[sessionID]
-	if !ok {
-		s.mu.Unlock()
-		return events.Event{}, fmt.Errorf("session %s not found", sessionID)
 	}
 
 	ev := events.Event{
@@ -1709,6 +1712,28 @@ func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
 	return out, nil
 }
 
+// EventsOnce is Events(sessionID, 0) for a reader passing over logs nobody
+// has open. A log that is not in memory, an archived conversation's, is
+// read from its file and left there. Events keeps what it reads, so adding
+// up the usage of every conversation once brought the whole shelf into
+// memory for as long as the daemon ran.
+func (s *Store) EventsOnce(sessionID string) ([]events.Event, error) {
+	s.mu.Lock()
+	st, ok := s.sessions[sessionID]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("session %s not found", sessionID)
+	}
+	if st.loaded || st.logPath == "" {
+		defer s.mu.Unlock()
+		return slices.Clone(st.log), nil
+	}
+	path := st.logPath
+	s.mu.Unlock()
+	log, _, err := readLog(path)
+	return log, err
+}
+
 // EventsBack calls visit with sessionID's events, newest first, until
 // visit returns false or the log runs out. It answers a question about
 // the end of a log, such as what happened since the last message, without
@@ -1733,15 +1758,11 @@ func (s *Store) EventsBack(sessionID string, visit func(events.Event) bool) erro
 // seq, within this process: see the note on another daemon appending to
 // the same log in internal/daemon/sse.go.
 func (s *Store) LastSeq(sessionID string) (uint64, error) {
-	if err := s.loadDeferred(sessionID); err != nil {
+	st, err := s.lockLoaded(sessionID)
+	if err != nil {
 		return 0, err
 	}
-	s.mu.Lock()
 	defer s.mu.Unlock()
-	st, ok := s.sessions[sessionID]
-	if !ok {
-		return 0, fmt.Errorf("session %s not found", sessionID)
-	}
 	return st.nextSeq, nil
 }
 

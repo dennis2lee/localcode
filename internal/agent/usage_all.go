@@ -81,7 +81,7 @@ func (l *Loop) usageAcross(w usageWindow) (totals map[string]modelTotals, sessio
 func (l *Loop) usageOfSessions(ids []string, since time.Time) (totals map[string]modelTotals, sessions int, unread int) {
 	totals = map[string]modelTotals{}
 	for _, id := range ids {
-		evs, err := l.Store.Events(id, 0)
+		evs, err := l.Store.EventsOnce(id)
 		if err != nil {
 			// A log that cannot be read is counted and named rather than
 			// skipped in silence: a total quietly missing a conversation

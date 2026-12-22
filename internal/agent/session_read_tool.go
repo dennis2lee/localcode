@@ -137,7 +137,7 @@ func (t *SessionReadTool) Execute(ctx context.Context, input json.RawMessage) to
 	// Events, not the loop's in-memory history: an archived conversation is
 	// skipped by RehydrateAll, so its history in this process is empty
 	// while its log is complete.
-	evs, err := t.loop.Store.Events(match.ID, 0)
+	evs, err := t.loop.Store.EventsOnce(match.ID)
 	if err != nil {
 		return tools.Result{Content: fmt.Sprintf("read %s: %v", match.ID, err), IsError: true}
 	}

@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.205.1
+
+A localcode left running for days holds less memory, and deleting a conversation stops the scheduled run going in it.
+
+**Fixed**
+
+* Deleting a conversation stops the scheduled run going in it and waits for it, as it does for a background task. The delete answered at once, and the run went on asking the model and using its tools. **delete all sessions** and **delete** on the booking's row do the same. A run whose moment comes while its conversation is being deleted or archived waits for that to end.
+* An SSH or PowerShell terminal no longer keeps the lines that scroll off a full-screen program (`less`, `vim`, `tmux`). Up to 10,000 of them stayed after the program ended, and nothing read them: 90 MB for a terminal 120 columns wide. A terminal also takes 1.2 MB of heap when it opens, against 5.3 MB.
+* Opening the usage window, `/usage all`, `today`, `week` or `month`, and the model's `session_read` leave the logs of archived conversations on disk. One look brought every one into memory until localcode stopped: 72 MB for 50 conversations of 3,000 events.
+* A repeating booking's deleted run transcripts leave memory with their sessions. One model history stayed for every run past the number kept, and deleting the conversation did not free them.
+* Archiving a conversation frees the model histories of its background tasks and scheduled runs too, and retrieving it brings them back. After a restart, a retrieved conversation's tasks had none.
+* An in-place update no longer waits for a background task that ended and whose answer was never collected. One held the update's handover for up to 30 minutes, with its conversation refused in the meantime.
+* Two events of one session can no longer get the same number when its log is put away while it is being read and written.
+* A browser tab remembers the last 20 JavaScript dialogs its page showed, 500 characters of each, and counts the rest. A page that opened them in a loop added to the list for as long as it was open, and the model's next action was given all of it.
+
+**Changed**
+
+* Archiving is refused with a 409 while a turn runs in the session of one of the conversation's background tasks, or while a run that a background task booked is going.
+* A repeating booking's old run whose background task is still going is deleted once the task has ended, not under it.
+
 ## v0.205.0
 
 A start that fails on its config file says what to fix, step by step, in the desktop window and in the terminal.

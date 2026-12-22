@@ -203,9 +203,22 @@ type Scheduler struct {
 	counters map[string]int
 	entries  map[string]*Scheduled
 	timers   map[string]*time.Timer
+	// runs is the runs going now, by the session each runs in, for a
+	// delete to stop. Kept here and not in the TaskManager's books: what
+	// is in those holds a conversation during an update's handover, turns
+	// an archive's answer into one about background tasks, and refuses a
+	// rewind. See stopRuns.
+	runs map[string]*scheduledRun
 	// disarmed says Disarm has run, and nothing is armed after it. See
 	// Disarm.
 	disarmed bool
+}
+
+// scheduledRun is one run going: cancel ends its turn, and done is closed
+// once the run has written its last line and armed what comes after it.
+type scheduledRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // key namespaces an id by the conversation it belongs to, since "s1"
@@ -219,6 +232,7 @@ func NewScheduler(rootCtx context.Context, loop *Loop) *Scheduler {
 		counters: map[string]int{},
 		entries:  map[string]*Scheduled{},
 		timers:   map[string]*time.Timer{},
+		runs:     map[string]*scheduledRun{},
 	}
 	loop.Schedules = s
 	return s
@@ -308,6 +322,7 @@ func (s *Scheduler) book(sessionID, agentName, prompt string, at time.Time, rep 
 		Keep: rep.Keep, author: by,
 	}
 	s.entries[key(sessionID, id)] = entry
+	booked := *entry // the run it is armed for below writes to entry
 	s.mu.Unlock()
 
 	// Recorded on the conversation's own log, which is what makes the
@@ -341,7 +356,7 @@ func (s *Scheduler) book(sessionID, agentName, prompt string, at time.Time, rep 
 		return Scheduled{}, fmt.Errorf("schedule: %w", err)
 	}
 	s.arm(sessionID, id, at)
-	return *entry, nil
+	return booked, nil
 }
 
 // arm sets the timer. Separate from Add because a restart re-arms
@@ -561,6 +576,25 @@ func (s *Scheduler) fire(sessionID, id string) {
 	delete(s.timers, k)
 	s.mu.Unlock()
 
+	// Admitted into the conversation until the run has a session and is on
+	// the books, as a task is: a delete that read the conversation's tree
+	// in between did not find the run, and left it going in a session of
+	// its own under a conversation that was gone. Refused while the
+	// conversation is being deleted, or archived. An archive can still
+	// answer no, so the booking waits rather than being lost; a delete
+	// takes the booking with it.
+	if !s.loop.lifecycle.admit(sessionID) {
+		s.mu.Lock()
+		if e, ok := s.entries[k]; ok {
+			e.Status = SchedulePending
+		}
+		s.mu.Unlock()
+		s.arm(sessionID, id, time.Now().Add(admitRetry))
+		return
+	}
+	admitted := sync.OnceFunc(func() { s.loop.lifecycle.admitted(sessionID) })
+	defer admitted()
+
 	// The parent may have been deleted, or put away, between booking and
 	// firing.
 	parent, err := s.loop.Store.Get(sessionID)
@@ -593,6 +627,11 @@ func (s *Scheduler) fire(sessionID, id string) {
 		s.finish(sessionID, id, "", ScheduleFailed, fmt.Sprintf("could not create the session to run in: %v", err))
 		return
 	}
+	// Unattended: nobody is watching this turn, so a permission request
+	// it raises must not wait forever. See WithUnattended.
+	ctx, ended := s.beginRun(WithUnattended(s.rootCtx), runID)
+	defer ended()
+	admitted()
 	s.status(sessionID, id, ScheduleRunning, runID, "")
 	// Working until the run ends, counted for the conversation that booked
 	// it, as a task it spawned would be: that is what a session list marks
@@ -614,9 +653,6 @@ func (s *Scheduler) fire(sessionID, id string) {
 		"run_total": stopAfter,
 	})
 
-	// Unattended: nobody is watching this turn, so a permission request
-	// it raises must not wait forever. See WithUnattended.
-	ctx := WithUnattended(s.rootCtx)
 	// A prompt the model composed is text, whatever its first character
 	// is. Task and TaskBackground say the same of a sub-agent's task with
 	// withDelegatedTask, for the same reason: SendMessage assumes that
@@ -630,6 +666,56 @@ func (s *Scheduler) fire(sessionID, id string) {
 		return
 	}
 	s.finish(sessionID, id, runID, ScheduleDone, "")
+}
+
+// admitRetry is how long a run refused because its conversation is being
+// deleted or archived waits before it asks again.
+const admitRetry = time.Second
+
+// beginRun puts the run in runID on the books, and returns the context
+// its turn runs under and what takes it off them again.
+func (s *Scheduler) beginRun(ctx context.Context, runID string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	run := &scheduledRun{cancel: cancel, done: make(chan struct{})}
+	s.mu.Lock()
+	s.runs[runID] = run
+	s.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.runs, runID)
+		s.mu.Unlock()
+		close(run.done)
+	}
+}
+
+// stopRuns ends the runs going in any of ids, and returns what waits for
+// them to unwind. ids is a claimed tree, as TaskManager.StopSession's is,
+// so no run can join it.
+//
+// Deleting a conversation used to leave a run it had booked going: the
+// model went on working, and changing files, for a conversation that no
+// longer existed.
+func (s *Scheduler) stopRuns(ids []string) (wait func()) {
+	if s == nil {
+		return func() {}
+	}
+	var going []*scheduledRun
+	s.mu.Lock()
+	for _, id := range ids {
+		if run := s.runs[id]; run != nil {
+			going = append(going, run)
+		}
+	}
+	s.mu.Unlock()
+	for _, run := range going {
+		run.cancel()
+	}
+	return func() {
+		for _, run := range going {
+			<-run.done
+		}
+	}
 }
 
 // modelWrittenPromptKey carries the prompt the model booked into the run
@@ -857,19 +943,17 @@ func (s *Scheduler) prune(sessionID, id string, history []string, keep int) {
 	if cut <= 0 {
 		return
 	}
+	var left []string
 	for _, runID := range history[:cut] {
-		// DeleteTree rather than Delete: a run may have spawned
-		// background tasks of its own, and leaving those behind would
-		// prune the parent and keep the children.
-		if err := s.loop.Store.DeleteTree(runID); err != nil {
-			// Nothing to escalate to. The next prune tries again, since
-			// the id stays in the history until it is really gone.
-			continue
+		// One that cannot go yet stays in the history, and the next prune
+		// tries again.
+		if !s.pruneRun(runID) {
+			left = append(left, runID)
 		}
 	}
 	s.mu.Lock()
 	if e, ok := s.entries[key(sessionID, id)]; ok {
-		e.History = append([]string(nil), history[cut:]...)
+		e.History = append(left, history[cut:]...)
 		// The row points at the newest kept run, or at nothing when none
 		// are kept. A link to a transcript that has been deleted is worse
 		// than no link.
@@ -878,6 +962,36 @@ func (s *Scheduler) prune(sessionID, id string, history []string, keep int) {
 		}
 	}
 	s.mu.Unlock()
+}
+
+// pruneRun deletes one run's session and everything under it, and reports
+// whether it is gone.
+//
+// With what the loop holds for each, as deleting a conversation does.
+// Deleting the sessions alone left every pruned run's history in memory,
+// where deleting the conversation later did not find it either.
+//
+// A run whose background tasks are still going is left for the next
+// prune: a cap on transcripts is no reason to stop work.
+func (s *Scheduler) pruneRun(runID string) bool {
+	if _, err := s.loop.Store.Get(runID); err != nil {
+		return true // gone already: a restart rebuilds the history from the log
+	}
+	ids, release := s.loop.ClaimSessionTree(runID)
+	defer release()
+	if s.loop.Tasks != nil && len(s.loop.Tasks.RunningIn(ids)) > 0 {
+		return false
+	}
+	// DeleteTree rather than Delete: a run may have spawned background
+	// tasks of its own, and leaving those behind would prune the parent
+	// and keep the children.
+	if err := s.loop.Store.DeleteTree(runID); err != nil {
+		return false
+	}
+	for _, id := range ids {
+		s.loop.ClearSessionState(id)
+	}
+	return true
 }
 
 // status updates one entry and tells the conversation it belongs to.

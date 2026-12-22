@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -401,8 +402,21 @@ func (d *Daemon) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A turn somebody started in a task's own session, through the API:
+	// what the session holds in memory is released below, and the turn is
+	// using it.
+	if busy := d.turns.anyBusy(slices.DeleteFunc(slices.Clone(ids), func(s string) bool { return s == id })); len(busy) > 0 {
+		writeError(w, http.StatusConflict, fmt.Errorf(
+			"%s, a background task of session %s, has a turn in progress; answer or cancel it first", busy[0], id))
+		return
+	}
 	if d.Loop.Schedules != nil {
-		if running := d.Loop.Schedules.RunningIn(id); len(running) > 0 {
+		// A background task can book work of its own.
+		var running []string
+		for _, sid := range ids {
+			running = append(running, d.Loop.Schedules.RunningIn(sid)...)
+		}
+		if len(running) > 0 {
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"error": fmt.Sprintf("session %s has %d scheduled run(s) in progress; "+
 					"wait for them to finish", id, len(running)),
@@ -422,9 +436,13 @@ func (d *Daemon) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The memory an idle conversation was holding. Recoverable: the
-	// history is replayed from the event log if it is ever retrieved.
-	d.Loop.ReleaseSessionMemory(id)
+	// The memory an idle conversation was holding, and its background
+	// tasks' and scheduled runs', whose logs the store has just put away.
+	// Recoverable: the history is replayed from the event log if the
+	// conversation is ever retrieved.
+	for _, sid := range ids {
+		d.Loop.ReleaseSessionMemory(sid)
+	}
 	// Its browser tabs, and those of everything under it, are not kept:
 	// a page left running on the shelf goes on loading, timing out and
 	// holding its logins for a conversation nobody is in. Retrieving it
@@ -483,19 +501,24 @@ func (d *Daemon) handleRetrieveSession(w http.ResponseWriter, r *http.Request) {
 	// why releasing it was safe. This is also the read that a shelved
 	// log has been waiting for: nothing has touched it since the
 	// daemon started.
-	d.Loop.RehydrateSession(id)
+	//
+	// The whole tree, as archiving released it: a message sent into a
+	// background task's session goes on from what the task had said.
+	ids, releaseTree := d.Loop.ClaimSessionTree(id)
+	for _, sid := range ids {
+		d.Loop.RehydrateSession(sid)
+	}
 	// And the books, from the same log. Startup skips the shelf, so for
 	// a conversation archived before the last restart this is the only
 	// place its rows come back — and a moment that passed while it was
 	// on the shelf is marked missed here, with the reason it was.
 	//
-	// The whole tree, because a background task can book work of its
+	// The whole tree again, because a background task can book work of its
 	// own and its rows are keyed by the child's session id.
 	if d.Loop.Schedules != nil {
-		ids, releaseTree := d.Loop.ClaimSessionTree(id)
 		d.Loop.Schedules.RestoreRetrieved(ids, time.Now())
-		releaseTree()
 	}
+	releaseTree()
 	d.announceArchived(id, false)
 	writeJSON(w, http.StatusOK, sess)
 }
@@ -700,12 +723,7 @@ func (d *Daemon) handleDeleteAllSessions(w http.ResponseWriter, r *http.Request)
 	for i, s := range current {
 		currentIDs[i] = s.ID
 	}
-	if d.Tasks != nil {
-		d.Tasks.StopSession(currentIDs)
-	}
-	for _, sid := range currentIDs {
-		d.Loop.ClearSessionState(sid)
-	}
+	d.Loop.StopClaimed(currentIDs)
 
 	if err := d.Loop.Store.DeleteAll(); err != nil {
 		writeError(w, http.StatusInternalServerError, err)

@@ -559,6 +559,13 @@ func (l *Loop) ClearSessionState(sessionID string) {
 	// by review.)
 	delete(l.turnCheckpoints, sessionID)
 	delete(l.compactFailed, sessionID)
+	// And the files it read. Not on an archive: a conversation retrieved
+	// is still told of a file that changed under it.
+	if l.Tools != nil {
+		if g, ok := l.Tools.Files.(interface{ Forget(string) }); ok {
+			g.Forget(sessionID)
+		}
+	}
 	if l.Tasks != nil {
 		// Background tasks launched from this session and never collected
 		// hold their answers in the manager, not in the session log. The
@@ -663,12 +670,17 @@ func (l *Loop) ClaimSessionTrees(roots []string) ([]string, func()) {
 	}
 }
 
-// StopClaimed stops the background tasks of sessions ClaimSessionTrees
-// claimed, waits for them, and clears the loop state each was holding.
+// StopClaimed stops the background tasks and the scheduled runs of
+// sessions ClaimSessionTrees claimed, waits for them, and clears the loop
+// state each was holding.
 func (l *Loop) StopClaimed(ids []string) {
+	// Told to stop before the wait for its tasks: a run waiting on one
+	// carries on when it ends.
+	runsEnded := l.Schedules.stopRuns(ids)
 	if l.Tasks != nil {
 		l.Tasks.StopSession(ids)
 	}
+	runsEnded()
 	for _, id := range ids {
 		l.ClearSessionState(id)
 	}
@@ -991,4 +1003,5 @@ func (l *Loop) ReleaseSessionMemory(sessionID string) {
 	delete(l.turnRate, sessionID)
 	delete(l.pendingDebate, sessionID)
 	delete(l.compactFailed, sessionID)
+	delete(l.turnCheckpoints, sessionID)
 }

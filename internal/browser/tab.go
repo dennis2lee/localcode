@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,9 @@ type Tab struct {
 	opener  string // the target that opened this tab with a link, or ""
 	height  int    // the page's height, as the browser was last told it
 	unsure  bool   // a height was sent whose answer never came; see fitHeight
+
+	// dialogsLost is how many dialogs were dropped. See noteDialog.
+	dialogsLost int
 
 	castMu sync.Mutex // orders screencast starts and stops; see Watch
 
@@ -148,9 +152,7 @@ func attachTab(ctx context.Context, conn *cdp.Conn, targetID string, height int)
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(p, &d)
-		t.mu.Lock()
-		t.dialogs = append(t.dialogs, fmt.Sprintf("%s: %s", d.Type, d.Message))
-		t.mu.Unlock()
+		t.noteDialog(d.Type, d.Message)
 		// Answered at once: a dialog left open blocks the page, and with
 		// it every command the model sends. Not from this goroutine, which
 		// is the connection's reader.
@@ -331,12 +333,40 @@ func (t *Tab) Settle(ctx context.Context) {
 	t.waitLoaded(ctx, 5*time.Second)
 }
 
-// TakeDialogs returns and clears the dialogs answered since the last call.
+// keepDialogs is how many answered dialogs a tab remembers, and
+// dialogText how much of each one's message, in characters. A page can
+// open them in a loop, and in a tab only a person uses nothing takes them:
+// they grew for as long as the page was open, and the model's next action
+// was handed them all.
+const (
+	keepDialogs = 20
+	dialogText  = 500
+)
+
+// noteDialog remembers a dialog the page opened, the newest ones.
+func (t *Tab) noteDialog(kind, message string) {
+	if r := []rune(message); len(r) > dialogText {
+		message = string(r[:dialogText]) + "…"
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.dialogs) == keepDialogs {
+		t.dialogs = slices.Delete(t.dialogs, 0, 1)
+		t.dialogsLost++
+	}
+	t.dialogs = append(t.dialogs, kind+": "+message)
+}
+
+// TakeDialogs returns and clears the dialogs answered since the last
+// call, oldest first, with a line for those no longer remembered.
 func (t *Tab) TakeDialogs() []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	d := t.dialogs
-	t.dialogs = nil
+	if t.dialogsLost > 0 {
+		d = append([]string{fmt.Sprintf("%d earlier ones", t.dialogsLost)}, d...)
+	}
+	t.dialogs, t.dialogsLost = nil, 0
 	return d
 }
 

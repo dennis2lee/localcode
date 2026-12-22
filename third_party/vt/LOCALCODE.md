@@ -56,6 +56,23 @@ The tests are in `localcode_test.go`. The upstream main branch
 fixes them, the copy is still needed for the addition below, until
 upstream can be asked the same question.
 
+## Memory a terminal holds
+
+`emulator.go` (`NewEmulator`), `scrollback.go` (`Clear`):
+
+* The alternate screen has no scrollback. v0.1.0 gave it one of 10,000
+  lines that `Scrollback`, `ClearScrollback` and ED 3 on the main screen
+  do not reach, so a full-screen program (`less`, `vim`, `tmux`) filled it
+  and it stayed after the program ended: 90 MB at 120 columns.
+* The parser keeps its default data buffer of 64 KB. v0.1.0 made one of
+  4 MB for every emulator. It holds the text of OSC, DCS, APC, PM and SOS
+  sequences, and a longer one is cut.
+* `Clear` drops the lines, not only their count. v0.1.0 left them in the
+  array behind the slice.
+
+The test is `TestATerminalHoldsOnlyWhatItShows` in `internal/sshterm`: the
+gate does not run this module's own tests.
+
 ## Whether a paste is bracketed
 
 `emulator.go` (`BracketedPaste`): an accessor for the mode `Paste` already

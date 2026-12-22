@@ -642,12 +642,11 @@ func (tm *TaskManager) Running() []string {
 func (tm *TaskManager) RunningParents() []string {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
+	// Not tm.pending: it holds the tasks that ended and were never
+	// collected too, and nothing more is written for those. Counted, one of
+	// them held its conversation, and the update, for the whole of the
+	// drain's timeout. What still runs is in bgParent.
 	seen := map[string]bool{}
-	for parent, tasks := range tm.pending {
-		if len(tasks) > 0 {
-			seen[parent] = true
-		}
-	}
 	// A synchronous child writes its final status into its parent too,
 	// and one that was let go (an orchestration run, most often) outlives
 	// the turn that started it, so its parent is just as much a log this

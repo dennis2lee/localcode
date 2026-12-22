@@ -121,6 +121,7 @@ func (s *Scrollback) Clear() {
 	if s == nil {
 		return
 	}
+	clear(s.lines) // localcode: or the array goes on holding every line
 	s.lines = s.lines[:0]
 }
 

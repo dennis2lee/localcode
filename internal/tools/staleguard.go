@@ -142,6 +142,13 @@ func (g *fileGuard) forget(sid, key string) {
 	delete(g.seen[sid], key)
 }
 
+// Forget drops what a conversation saw: it is deleted.
+func (g *fileGuard) Forget(sid string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.seen, sid)
+}
+
 func (g *fileGuard) recorded(sid, key string) ([sha256.Size]byte, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

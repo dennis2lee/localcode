@@ -3170,7 +3170,7 @@ Archiving never stops running work. It is refused while work is going on: see [W
 |---|---|
 | Title, workspace, permissions, effort, list position | Browser tabs of the conversation and of its background tasks. None opens while it is archived, and retrieval starts with none. |
 | Group membership. The session shows in no group while archived, and retrieval puts it back in its group. | SSH connections, PowerShell terminals and remote desktop connections of the conversation and its background tasks |
-| The event log, and the logs of its background tasks and scheduled runs | The model history held in memory. Retrieval rebuilds it from the log. |
+| The event log, and the logs of its background tasks and scheduled runs | The model history held in memory, and that of its background tasks and scheduled runs. Retrieval rebuilds them from the logs. |
 | Background task results not yet collected | |
 
 `GET /api/sessions/{id}` and the session's event stream stay readable. A `#<name>` reference can still read it.
@@ -3195,14 +3195,15 @@ Archiving never stops running work. It is refused while work is going on: see [W
 |---|---|
 | A turn, including one waiting on a permission prompt | 409. Answer or cancel it first. |
 | A background task | 409, naming the tasks. Wait for them or cancel them. |
-| A scheduled run | 409, naming the entries |
+| A turn started in a background task's own session, through the API | 409, naming the task |
+| A scheduled run, one that a background task booked included | 409, naming the entries |
 
 <details>
 <summary>Details: startup, bookings after a restart, order, races, delete all</summary>
 
-* **Startup.** The daemon does not read or replay an archived conversation's log, or the logs of its background tasks and scheduled runs. The session list is built from the metadata file beside each log. The first request that needs the events reads them, which is normally the retrieval.
+* **Startup.** The daemon does not read or replay an archived conversation's log, or the logs of its background tasks and scheduled runs. The session list is built from the metadata file beside each log. The first request that needs the events reads them, which is normally the retrieval. The usage totals and `session_read` read them without keeping them in memory.
 * **Bookings.** On a running daemon an archived conversation's bookings stay armed, and one whose moment arrives is marked `missed` then. After a restart nothing of it is armed. Retrieval rebuilds the rows and marks a booking whose moment passed while archived as `missed`, giving the archiving as the reason. A conversation that is never retrieved gets no row.
-* **Race.** A scheduled run that starts between the active-work check and the archive flag may finish in the archived conversation. Its results stay in the log.
+* **Race.** A scheduled run whose moment comes while the archive is being made waits for it. The run is then marked `missed`, or starts if the archive was refused.
 * **Order.** Retrieval restores the previous relative position. Reordering while it is archived may change the exact position.
 * **Background task sessions** cannot be archived on their own. They go with the conversation that started them.
 * **Restart.** An archived conversation stays archived. A session file with no archive flag, written before archiving existed, loads as active.
@@ -3264,7 +3265,7 @@ Delete removes the session's JSONL log and metadata files for good, and those of
 
 * Rename records a `session.renamed` event. An empty title clears it, and the card shows the session ID.
 * Delete returns 409 when the target has an active turn.
-* Deleting a parent stops every descendant, waits for them to finish stopping, and removes their logs and metadata. A stopped task returns a stopped outcome, not an empty answer.
+* Deleting a parent stops every descendant, a scheduled run going in it included, waits for them to finish stopping, and removes their logs and metadata. A stopped task returns a stopped outcome, not an empty answer.
 * New delegation is refused once deletion begins. Delegation already admitted is included in the deletion.
 * Deleting a conversation closes its browser tabs, SSH connections, PowerShell terminals and remote desktop connections.
 * Files dropped into the conversation are kept in `~/.localcode/uploads/<session id>/`. Deleting the conversation removes them once no remaining conversation's log mentions its session id. A fork, a fork of a fork, an archived conversation, or one a file's path was pasted into keeps them until it is deleted too. The files of a conversation deleted before v0.191.0 stay.
@@ -5254,7 +5255,7 @@ Above the address bar is the conversation's tab strip. The panel shows the page 
 * `key`: with **Ctrl**, **Cmd** or **Alt** held, a key is a key press and types nothing. A key the page does not use does nothing more: the browser's own shortcuts do not run. **Enter** on a focused link with **Ctrl** (**Cmd** on macOS) held opens the link in a tab behind the active one; with **Shift**, in a tab that becomes the active one.
 * A model that is sent images gets the screenshot, unless it is over 3,750,000 bytes or 8,000 pixels on a side. Any other model, and any larger snapshot, gets the file's path and size.
 * A request carries the newest images of the conversation within the limits in [Pasting an image](#pasting-an-image), snapshots and pasted images alike, and a note in place of each older one.
-* A JavaScript dialog (`alert`, `confirm`, `prompt`) is answered OK at once, and the next result names it. A dialog a page opens before it is one of the conversation's tabs is answered OK and not named.
+* A JavaScript dialog (`alert`, `confirm`, `prompt`) is answered OK at once, and the next result names it: the last 20, 500 characters of each, and how many came before them. A dialog a page opens before it is one of the conversation's tabs is answered OK and not named.
 
 </details>
 
@@ -6336,7 +6337,7 @@ The booking details window is titled by the name, or by the prompt's first line.
 <summary>Details: the TUI list, cancel against delete, restarts, API routes</summary>
 
 * `/show-scheduled-task` prints one block per booking: `s1  pending  2026-09-01 09:00 (in 3.2 hours)  <name>  (booked by the model)`, then the prompt's first line, then the last error.
-* `/schedule cancel <id>` removes the booking and leaves its run transcripts. A run already going finishes. **delete** in the panel also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn you started runs in one of them.
+* `/schedule cancel <id>` removes the booking and leaves its run transcripts. A run already going finishes. **delete** in the panel stops a run that is going, and also deletes every run transcript the booking kept, with the background tasks those runs started. It is refused while a turn you started runs in one of them.
 * Ids are short and belong to the conversation (`s1`, `s2`). An id is never reused, even after a cancel.
 * Bookings live on the conversation's own log, so the rows survive a reload and show in every window on the daemon. A restart rebuilds them from the log and arms the ones still in the future.
 * A run that was going when localcode stopped is marked `failed` with `localcode stopped while this was running`. A repeat counts it as a failed run and goes on to its next run.
@@ -6388,7 +6389,7 @@ Examples booked at 14:00 on Tuesday 2026-09-01:
 | A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
 | A run falls due while localcode is closed or an update hands over | That run is `missed`, not run late. The repeat waits for its next run, and the row says `missed: ...` until then. It is not counted as a run or a failure. A stop date before the next run ends the series |
 | A run falls due while the conversation is archived | That run is `missed`, and the repeat ends there. Retrieving the conversation does not start it again. Book it again |
-| More runs than `--keep` | The oldest run transcripts are deleted, with any background tasks they started. The row still records each run's outcome |
+| More runs than `--keep` | The oldest run transcripts are deleted, with those of any background tasks they started. A run whose background task is still going is deleted after a later run, once the task has ended. The row still records each run's outcome |
 | Daylight saving | Day and week steps keep the clock time. A booking in the hour a spring-forward skips moves to the hour the clock gives it and stays there |
 
 <details>
