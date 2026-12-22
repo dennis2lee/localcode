@@ -95,6 +95,22 @@ func (l *Loop) RehydrateSession(sessionID string) {
 	l.mu.Unlock()
 }
 
+// recall is RehydrateSession for a session a turn is about to start in,
+// when the loop holds nothing for it: a background task's, after the
+// conversation it belongs to was archived, or after a restart while it
+// was. The turn started with none and the model had forgotten the task.
+//
+// Here, before the turn, because nothing else is using the history then.
+func (l *Loop) recall(sessionID string) {
+	l.mu.Lock()
+	_, held := l.messages[sessionID]
+	_, used := l.usage[sessionID]
+	l.mu.Unlock()
+	if !held && !used && l.Store != nil {
+		l.RehydrateSession(sessionID)
+	}
+}
+
 // rehydrateHistory replays a session's event log into the same
 // []provider.Message shape sendWithModelText/compactHistory would have
 // built live, so a restarted daemon can continue the conversation with

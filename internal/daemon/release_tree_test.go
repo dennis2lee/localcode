@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"localcode/internal/agent"
+	"localcode/internal/events"
 	"localcode/internal/session"
 	"localcode/internal/tools"
 	"localcode/internal/when"
@@ -72,13 +75,80 @@ func TestDeletingStopsAScheduledRun(t *testing.T) {
 	}
 }
 
+// Deleting only the run that is going answers that it is deleted, and
+// tells every client, whatever the booking keeps. One that keeps none
+// deletes itself when it stops, and the delete then said it was not there.
+func TestDeletingAGoingRunSaysSo(t *testing.T) {
+	for _, keep := range []int{0, 3} {
+		model, calls, release := heldModelServer(t)
+		d := newTestDaemon(t, model.URL)
+		srv := httptest.NewServer(d.Handler())
+		sched := agent.NewScheduler(context.Background(), d.Loop)
+		if _, err := d.Loop.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
+			t.Fatal(err)
+		}
+		e, err := sched.Add("s1", "general-purpose", "go", time.Now().Add(20*time.Millisecond),
+			agent.RepeatOptions{Rule: when.Repeat{Every: 1, Unit: when.UnitHour}, Keep: keep})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, func() bool { return calls.Load() > 0 })
+		told, unsub := d.daemonEvents.subscribe()
+		heard := make(chan bool, 1)
+		go func() { // read as it comes: a full buffer drops events
+			yes := false
+			for ev := range told {
+				yes = yes || ev.Type == events.TypeSessionDeleted && ev.Data["session"] == "s1-"+e.ID+"-run1"
+			}
+			heard <- yes
+		}()
+		run := "s1-" + e.ID + "-run1"
+		if code, body := deleteRequest(t, srv.URL+"/api/sessions/"+run); code != http.StatusNoContent {
+			t.Errorf("keep=%d: %d %s", keep, code, body)
+		}
+		unsub()
+		if !<-heard {
+			t.Errorf("keep=%d: no client was told", keep)
+		}
+		if code, _ := deleteRequest(t, srv.URL+"/api/sessions/"+run); code != http.StatusNotFound {
+			t.Errorf("keep=%d: deleting it again: %d", keep, code)
+		}
+		sched.Disarm()
+		release()
+		srv.Close()
+		model.Close()
+	}
+}
+
+// Deleting a conversation is refused while a turn somebody started runs
+// in one of its tasks, and nothing goes.
+func TestDeletingIsRefusedWhileATaskHasATurn(t *testing.T) {
+	d := treeOf(t)
+	if !d.turns.begin("task-1", func() {}) {
+		t.Fatal("begin")
+	}
+	if code, body := deleteRequest(t, d.srv.URL+"/api/sessions/s1"); code != http.StatusConflict || !strings.Contains(body, "task-1") {
+		t.Errorf("%d %s", code, body)
+	}
+	if n := len(d.Loop.Store.AllSessions()); n != 2 {
+		t.Errorf("%d sessions left by a refused delete", n)
+	}
+	// The scheduler asks the same, before it prunes a run.
+	if !d.Loop.TurnIn([]string{"s1", "task-1"}) || d.Loop.TurnIn([]string{"s1"}) {
+		t.Error("the loop is not told which sessions have a turn")
+	}
+	d.turns.end("task-1")
+	deleteSession(t, d.srv.URL, "s1")
+}
+
 // tree is conversation s1 with a finished background task in it, both with
 // something said, in a store on disk. A prompt with HOLD in it is answered
 // once held is closed.
 type tree struct {
 	*Daemon
-	srv  *httptest.Server
-	held chan struct{}
+	srv      *httptest.Server
+	modelURL string
+	held     chan struct{}
 
 	mu    sync.Mutex
 	asked []string
@@ -124,6 +194,7 @@ func treeOf(t *testing.T) *tree {
 			"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(model.Close)
+	tr.modelURL = model.URL
 	store, err := session.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +239,101 @@ func TestArchivingReleasesTheTasksToo(t *testing.T) {
 	}
 	if last := d.lastAsked(); !strings.Contains(last, "question for task-1") || !strings.Contains(last, "the answer") {
 		t.Errorf("the task forgot what it had said: %s", last)
+	}
+}
+
+// A task goes on from what it had said while its conversation is still
+// archived, and in a daemon that started with it archived.
+func TestATaskRemembersWhereverItsConversationIs(t *testing.T) {
+	d := treeOf(t)
+	if resp := post(t, d.srv, "/api/sessions/s1/archive", ""); resp.StatusCode != http.StatusOK {
+		t.Fatal(resp.StatusCode)
+	}
+	remembers := func(when string) {
+		t.Helper()
+		if last := d.lastAsked(); !strings.Contains(last, "question for task-1") || !strings.Contains(last, "the answer") {
+			t.Errorf("%s: the task forgot what it had said: %s", when, last)
+		}
+	}
+	if err := d.Loop.SendMessage(context.Background(), "task-1", "general-purpose", "while archived"); err != nil {
+		t.Fatal(err)
+	}
+	remembers("archived")
+
+	again, warnings, err := session.LoadAllFromDisk(d.Loop.Store.Dir())
+	if err != nil || len(warnings) != 0 {
+		t.Fatal(err, warnings)
+	}
+	defer again.Close()
+	d2 := newTestDaemonOver(t, again, d.modelURL)
+	d2.Loop.RehydrateAll()
+	srv := httptest.NewServer(d2.Handler())
+	defer srv.Close()
+	if resp := post(t, srv, "/api/sessions/s1/retrieve", ""); resp.StatusCode != http.StatusOK {
+		t.Fatal(resp.StatusCode)
+	}
+	if err := d2.Loop.SendMessage(context.Background(), "task-1", "general-purpose", "after a restart"); err != nil {
+		t.Fatal(err)
+	}
+	remembers("restarted")
+}
+
+// Retrieving a conversation leaves a turn going in one of its tasks as it
+// is. The turn's history was built again from the log, which did not have
+// its call to a tool yet, and the model was sent a result of no call.
+func TestRetrievingLeavesATasksTurnAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out.txt")
+	var mu sync.Mutex
+	var second string
+	mock := mockModelServer(t, path)
+	defer mock.Close()
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), `"role":"tool"`) {
+			mu.Lock()
+			second = string(b)
+			mu.Unlock()
+		}
+		resp, err := http.Post(mock.URL, "application/json", bytes.NewReader(b))
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.Copy(w, resp.Body)
+	}))
+	defer model.Close()
+	d := newTestDaemon(t, model.URL)
+	srv := httptest.NewServer(d.Handler())
+	defer srv.Close()
+	for _, s := range []struct{ id, parent string }{{"s1", ""}, {"task-1", "s1"}} {
+		if _, err := d.Loop.Store.CreateSession(s.id, s.parent, "general-purpose", s.parent == ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- d.Loop.SendMessage(context.Background(), "task-1", "general-purpose", "write it") }()
+	perm := ""
+	waitFor(t, func() bool {
+		_ = d.Loop.Store.EventsBack("task-1", func(ev events.Event) bool {
+			if ev.Type == events.TypePermissionRequest {
+				perm, _ = ev.Data["id"].(string)
+			}
+			return perm == ""
+		})
+		return perm != ""
+	})
+	if resp := post(t, srv, "/api/sessions/s1/retrieve", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("retrieve: %d", resp.StatusCode)
+	}
+	d.Broker.Resolve(perm, true, "")
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(second, `"tool_calls"`) {
+		t.Errorf("the model was sent a tool's result and no call: %s", second)
 	}
 }
 

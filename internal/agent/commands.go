@@ -58,6 +58,7 @@ func (l *Loop) SendMessage(ctx context.Context, sessionID, agentName, text strin
 		})
 		return nil
 	}
+	l.recall(sessionID)
 
 	// The admission boundary for a top-level message, and therefore where
 	// the Smart Agent setting is pinned. Not in sendWithModelText, which

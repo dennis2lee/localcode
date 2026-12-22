@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -71,11 +72,137 @@ func TestPruningLeavesARunWhoseTaskIsGoing(t *testing.T) {
 	}
 }
 
+// And so is one a person has a turn going in.
+func TestPruningLeavesARunSomebodyIsTypingIn(t *testing.T) {
+	sched, _, sid, id := repeatingSetup(t, hourly(1))
+	first, busy := runSessionID(sid, id, 1), true
+	sched.loop.TurnIn = func(ids []string) bool { return busy && slices.Contains(ids, first) }
+	sched.fire(sid, id)
+	sched.fire(sid, id)
+	if _, err := sched.loop.Store.Get(first); err != nil {
+		t.Fatal("the run was pruned under a turn")
+	}
+	busy = false
+	sched.fire(sid, id)
+	if _, err := sched.loop.Store.Get(first); err == nil {
+		t.Error("the run is still there once the turn ended")
+	}
+}
+
+// And so is one with a run going that a task of it booked. What such a
+// task had booked goes with it.
+func TestPruningLeavesARunWithAnotherGoingUnderIt(t *testing.T) {
+	sched, _, sid, id := repeatingSetup(t, hourly(1))
+	l := sched.loop
+	sched.fire(sid, id)
+	first := runSessionID(sid, id, 1)
+	for _, s := range [][2]string{{"task-1", first}, {"task-1-s1-run1", "task-1"}} {
+		if _, err := l.Store.CreateSession(s[0], s[1], "general-purpose", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := sched.Add("task-1", "general-purpose", "later", time.Now().Add(time.Hour), RepeatOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	_, nested := sched.beginRun(context.Background(), "task-1-s1-run1")
+	sched.fire(sid, id)
+	if _, err := l.Store.Get("task-1-s1-run1"); err != nil {
+		t.Fatal("a run was deleted while it was going")
+	}
+	sched.endRun("task-1-s1-run1", nested)
+	sched.fire(sid, id)
+	if _, err := l.Store.Get(first); err == nil {
+		t.Error("the run is still there once the one under it ended")
+	}
+	if left := sched.List("task-1"); len(left) != 0 {
+		t.Errorf("bookings of a deleted task left: %+v", left)
+	}
+}
+
+// The row links to a transcript that is there. With none kept, a run left
+// for its task stays while the newer one goes, and the link was to that.
+func TestTheRowLinksToARunThatIsThere(t *testing.T) {
+	sched, _, sid, id := repeatingSetup(t, hourly(0))
+	l := sched.loop
+	first := runSessionID(sid, id, 1)
+	busy := true
+	l.TurnIn = func(ids []string) bool { return busy && slices.Contains(ids, first) }
+	sched.fire(sid, id)
+	sched.fire(sid, id)
+	if e, _ := sched.Get(sid, id); e.RunSession != first || len(e.History) != 1 {
+		t.Errorf("linked to %q with %v kept", e.RunSession, e.History)
+	}
+	busy = false
+	sched.fire(sid, id)
+	if e, _ := sched.Get(sid, id); e.RunSession != "" || len(e.History) != 0 {
+		t.Errorf("linked to %q with %v kept", e.RunSession, e.History)
+	}
+}
+
+// What a background task booked is missed when its conversation is
+// archived, as what the conversation booked is. Only the conversation
+// carries the flag, and the task's prompt ran.
+func TestATasksBookingIsMissedInAnArchivedConversation(t *testing.T) {
+	sched, p, sid, _ := repeatingSetup(t, hourly(1))
+	l := sched.loop
+	if _, err := l.Store.CreateSession("task-1", sid, "general-purpose", false); err != nil {
+		t.Fatal(err)
+	}
+	e, err := sched.Add("task-1", "general-purpose", "later", time.Now().Add(time.Hour), RepeatOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Store.Archive(sid); err != nil {
+		t.Fatal(err)
+	}
+	sched.fire("task-1", e.ID)
+	if got, _ := sched.Get("task-1", e.ID); got.Status != ScheduleMissed || p.count() != 0 {
+		t.Errorf("%q after %d model calls", got.Status, p.count())
+	}
+}
+
 // heldProvider answers no turn: it says when one asked, and how the ask
 // ended.
 type heldProvider struct {
 	asked chan struct{}
 	ended chan error
+}
+
+// heldRun is conversation s1 with a run of a booking asking the model.
+// The run is let go at the end of the test, whatever stopped it or did not.
+func heldRun(t *testing.T, opts RepeatOptions) (l *Loop, p *heldProvider, id string, fired chan struct{}) {
+	t.Helper()
+	p = &heldProvider{asked: make(chan struct{}, 1), ended: make(chan error, 1)}
+	l = loopWithProvider(t, p)
+	l.Tasks = NewTaskManager(context.Background(), l, 1)
+	if _, err := l.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	sched := NewScheduler(ctx, l)
+	e, err := sched.Add("s1", "general-purpose", "go", time.Now().Add(time.Hour), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fired = make(chan struct{})
+	go func() { sched.fire("s1", e.ID); close(fired) }()
+	t.Cleanup(func() { cancel(); <-fired; sched.Disarm() })
+	select {
+	case <-p.asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run never asked the model")
+	}
+	return l, p, e.ID, fired
+}
+
+// endedBy fails the test when done is not closed soon.
+func endedBy(t *testing.T, what string, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s never ended", what)
+	}
 }
 
 func (p *heldProvider) Chat(ctx context.Context, _ provider.ChatRequest) (<-chan provider.StreamEvent, error) {
@@ -90,21 +217,8 @@ func (p *heldProvider) Chat(ctx context.Context, _ provider.ChatRequest) (<-chan
 // put its history back in memory when it ended.
 func TestDeletingAConversationStopsItsScheduledRun(t *testing.T) {
 	for _, keep := range []int{0, 5} {
-		p := &heldProvider{asked: make(chan struct{}, 1), ended: make(chan error, 1)}
-		l := loopWithProvider(t, p)
-		l.Tasks = NewTaskManager(context.Background(), l, 1)
-		if _, err := l.Store.CreateSession("s1", "", "general-purpose", true); err != nil {
-			t.Fatal(err)
-		}
-		sched := NewScheduler(context.Background(), l)
-		e, err := sched.Add("s1", "general-purpose", "go", time.Now().Add(time.Hour), hourly(keep))
-		if err != nil {
-			t.Fatal(err)
-		}
-		fired := make(chan struct{})
-		go func() { sched.fire("s1", e.ID); close(fired) }()
-		<-p.asked
-
+		l, p, _, fired := heldRun(t, hourly(keep))
+		sched := l.Schedules
 		stopped := make(chan struct{})
 		go func() {
 			_, release := l.StopSessionTree("s1")
@@ -118,12 +232,8 @@ func TestDeletingAConversationStopsItsScheduledRun(t *testing.T) {
 			release()
 			close(stopped)
 		}()
-		select {
-		case <-stopped:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("keep=%d: the delete never ended", keep)
-		}
-		<-fired
+		endedBy(t, "the delete", stopped)
+		endedBy(t, "the run", fired)
 		if n := len(l.Store.AllSessions()); n != 0 {
 			t.Errorf("keep=%d: %d sessions left", keep, n)
 		}
@@ -135,6 +245,64 @@ func TestDeletingAConversationStopsItsScheduledRun(t *testing.T) {
 			t.Errorf("keep=%d: the scheduler holds %d timers, %d bookings, %d runs", keep, len(sched.timers), len(sched.entries), len(sched.runs))
 		}
 		sched.mu.Unlock()
+	}
+}
+
+// Deleting a run's own session, and nothing else, is no failure of its
+// booking: a repeat goes on to its next run with its count of failures as
+// it was, and neither links to the transcript that went.
+func TestDeletingARunIsNoFailureOfItsBooking(t *testing.T) {
+	for _, repeats := range []bool{true, false} {
+		var opts RepeatOptions
+		if repeats {
+			opts = hourly(5)
+		}
+		l, _, id, fired := heldRun(t, opts)
+		run := runSessionID("s1", id, 1)
+		_, release := l.StopSessionTree(run)
+		if err := l.Store.DeleteTree(run); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		endedBy(t, "the run", fired)
+		e, _ := l.Schedules.Get("s1", id)
+		want := ScheduleFailed
+		if repeats {
+			want = SchedulePending
+		}
+		if e.Status != want || e.Error != "the run was deleted while it was going" || e.RunSession != "" || e.Fails != 0 || len(e.History) != 0 {
+			t.Errorf("repeats=%v: %+v", repeats, e)
+		}
+	}
+}
+
+// A delete that begins while a run has a session and is not on the books
+// yet waits until it is, and stops it. It read the tree, found the run,
+// and had nothing to stop it by.
+func TestADeleteWaitsForARunThatIsStarting(t *testing.T) {
+	sched, p, sid, id := repeatingSetup(t, hourly(5))
+	l := sched.loop
+	stopped := make(chan struct{})
+	runBarrier = func() {
+		runBarrier = nil
+		go func() {
+			_, release := l.StopSessionTree(sid)
+			_ = l.Store.DeleteTree(sid)
+			sched.ForgetSession(sid)
+			release()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+			t.Error("the delete went past a run that was starting")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	t.Cleanup(func() { runBarrier = nil })
+	sched.fire(sid, id)
+	endedBy(t, "the delete", stopped)
+	if n := len(l.Store.AllSessions()); n != 0 || heldIn(l) != 0 {
+		t.Errorf("%d sessions and %d histories left; %d model calls", n, heldIn(l), p.count())
 	}
 }
 

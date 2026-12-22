@@ -3170,7 +3170,7 @@ Archiving never stops running work. It is refused while work is going on: see [W
 |---|---|
 | Title, workspace, permissions, effort, list position | Browser tabs of the conversation and of its background tasks. None opens while it is archived, and retrieval starts with none. |
 | Group membership. The session shows in no group while archived, and retrieval puts it back in its group. | SSH connections, PowerShell terminals and remote desktop connections of the conversation and its background tasks |
-| The event log, and the logs of its background tasks and scheduled runs | The model history held in memory, and that of its background tasks and scheduled runs. Retrieval rebuilds them from the logs. |
+| The event log, and the logs of its background tasks and scheduled runs | The model history held in memory, and that of its background tasks and scheduled runs. Retrieval rebuilds the conversation's from its log. A task's is rebuilt when a message is sent to it. |
 | Background task results not yet collected | |
 
 `GET /api/sessions/{id}` and the session's event stream stay readable. A `#<name>` reference can still read it.
@@ -3195,7 +3195,7 @@ Archiving never stops running work. It is refused while work is going on: see [W
 |---|---|
 | A turn, including one waiting on a permission prompt | 409. Answer or cancel it first. |
 | A background task | 409, naming the tasks. Wait for them or cancel them. |
-| A turn started in a background task's own session, through the API | 409, naming the task |
+| A turn started in the session of one of its background tasks or scheduled runs | 409, naming that session |
 | A scheduled run, one that a background task booked included | 409, naming the entries |
 
 <details>
@@ -3264,7 +3264,7 @@ Delete removes the session's JSONL log and metadata files for good, and those of
 <summary>Details: what a delete waits for and refuses</summary>
 
 * Rename records a `session.renamed` event. An empty title clears it, and the card shows the session ID.
-* Delete returns 409 when the target has an active turn.
+* Delete returns 409 when the target has an active turn, or a turn somebody started runs in the session of one of its background tasks or scheduled runs.
 * Deleting a parent stops every descendant, a scheduled run going in it included, waits for them to finish stopping, and removes their logs and metadata. A stopped task returns a stopped outcome, not an empty answer.
 * New delegation is refused once deletion begins. Delegation already admitted is included in the deletion.
 * Deleting a conversation closes its browser tabs, SSH connections, PowerShell terminals and remote desktop connections.
@@ -6389,7 +6389,7 @@ Examples booked at 14:00 on Tuesday 2026-09-01:
 | A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
 | A run falls due while localcode is closed or an update hands over | That run is `missed`, not run late. The repeat waits for its next run, and the row says `missed: ...` until then. It is not counted as a run or a failure. A stop date before the next run ends the series |
 | A run falls due while the conversation is archived | That run is `missed`, and the repeat ends there. Retrieving the conversation does not start it again. Book it again |
-| More runs than `--keep` | The oldest run transcripts are deleted, with those of any background tasks they started. A run whose background task is still going is deleted after a later run, once the task has ended. The row still records each run's outcome |
+| More runs than `--keep` | The oldest run transcripts are deleted, with those of any background tasks they started. A run is left while its background task is going or a turn runs in it, and is deleted after a later run. The row still records each run's outcome |
 | Daylight saving | Day and week steps keep the clock time. A booking in the hour a spring-forward skips moves to the hour the clock gives it and stays there |
 
 <details>

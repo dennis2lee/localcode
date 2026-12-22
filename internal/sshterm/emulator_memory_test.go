@@ -22,7 +22,7 @@ func TestATerminalHoldsOnlyWhatItShows(t *testing.T) {
 		runtime.ReadMemStats(&m)
 		return float64(m.HeapAlloc) / (1 << 20)
 	}
-	const lines = 12000
+	const lines = 4000 // over 30 MB of cells
 	scroll := func(e *vt.Emulator) {
 		text := strings.Repeat("x", 100)
 		for i := range lines {
@@ -37,10 +37,10 @@ func TestATerminalHoldsOnlyWhatItShows(t *testing.T) {
 	}
 	e.Write([]byte("\x1b[?1049h"))
 	scroll(e)
-	for range 400 { // a full-screen redraw
+	for range 100 { // a full-screen redraw
 		e.Write([]byte("\x1b[2J\x1b[H" + strings.Repeat("y", 100)))
 	}
-	if got := heap() - before; got > 15 {
+	if got := heap() - before; got > 10 {
 		t.Errorf("%d lines on the alternate screen hold %.1f MB", lines, got)
 	}
 	e.Write([]byte("\x1b[?1049l"))
@@ -48,11 +48,11 @@ func TestATerminalHoldsOnlyWhatItShows(t *testing.T) {
 	// The main screen keeps its scrollback until it is drained, and then
 	// holds none of it.
 	scroll(e)
-	if n := e.ScrollbackLen(); n < 9000 {
+	if n := e.ScrollbackLen(); n < 3000 {
 		t.Fatalf("the main screen's scrollback has %d lines", n)
 	}
 	e.ClearScrollback()
-	if got := heap() - before; got > 15 {
+	if got := heap() - before; got > 10 {
 		t.Errorf("a drained scrollback holds %.1f MB", got)
 	}
 	runtime.KeepAlive(e)

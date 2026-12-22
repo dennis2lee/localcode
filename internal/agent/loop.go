@@ -375,6 +375,11 @@ type Loop struct {
 	// no.
 	UserWaiting func(sessionID string) bool
 
+	// TurnIn, if set, reports whether the daemon has a turn going in any
+	// of the sessions: one a person started by opening a scheduled run's
+	// transcript and typing in it. Pruning a repeat's runs leaves it be.
+	TurnIn func(sessionIDs []string) bool
+
 	// Tasks runs sub-agents in their own sessions. Set by NewTaskManager,
 	// so a Loop built without one (a bare Loop in a test) simply has no
 	// delegation rather than a nil dereference.
