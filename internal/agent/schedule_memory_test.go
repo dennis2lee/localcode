@@ -361,6 +361,72 @@ func TestARunDoesNotStartInAConversationBeingPutAway(t *testing.T) {
 	t.Error("the run did not end")
 }
 
+// The run after a deleted one has its session id, and waits until the
+// delete is done with it. Its moment came while the delete still waited for
+// a task of the deleted run, and it failed: the session was already there.
+func TestTheNextRunWaitsForTheDeleteOfTheLast(t *testing.T) {
+	sched, p, sid, id := repeatingSetup(t, hourly(5))
+	l := sched.loop
+	_, release := l.ClaimSessionTree(runSessionID(sid, id, 1))
+	sched.fire(sid, id)
+	e, _ := sched.Get(sid, id)
+	if p.count() != 0 || e.Status != SchedulePending || e.Fails != 0 || e.Runs != 0 {
+		t.Fatalf("%d model calls, booking %+v", p.count(), e)
+	}
+	// And the conversation is not left admitted into.
+	claimed := make(chan struct{})
+	go func() {
+		_, done := l.ClaimSessionTree(sid)
+		done()
+		close(claimed)
+	}()
+	endedBy(t, "a claim on the conversation", claimed)
+	release()
+	sched.mu.Lock()
+	again := sched.timers[key(sid, id)]
+	sched.mu.Unlock()
+	if again == nil || !again.Stop() {
+		t.Fatal("nothing is armed to try again")
+	}
+	sched.fire(sid, id)
+	if e, _ := sched.Get(sid, id); e.Runs != 1 || e.Fails != 0 {
+		t.Errorf("after the delete: %+v", e)
+	}
+}
+
+// A history is read from the log once for the turns going in a session: a
+// second turn starting beside the first replaced what that had begun.
+func TestAHistoryIsReadOnceForTheTurnsGoing(t *testing.T) {
+	sched, _, sid, _ := repeatingSetup(t, hourly(1))
+	l := sched.loop
+	if err := l.SendMessage(t.Context(), sid, "general-purpose", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	l.ReleaseSessionMemory(sid)
+	first := l.use(sid)
+	l.recall(sid)
+	if heldIn(l) != 1 {
+		t.Fatal("the history did not come back")
+	}
+	l.mu.Lock()
+	delete(l.messages, sid) // seen gone by the second, whatever it is
+	l.mu.Unlock()
+	second := l.use(sid)
+	l.recall(sid)
+	l.mu.Lock()
+	again := len(l.messages[sid])
+	l.mu.Unlock()
+	if again != 0 {
+		t.Error("the second turn read it again")
+	}
+	second()
+	first()
+	defer l.use(sid)()
+	if l.recall(sid); heldIn(l) != 1 {
+		t.Error("the next turn did not read it")
+	}
+}
+
 // A message to a session that was deleted starts nothing. The turn went to
 // the model, and what it said stayed for a session nobody has.
 func TestADeletedSessionTakesNoMessage(t *testing.T) {

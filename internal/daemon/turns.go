@@ -119,6 +119,9 @@ func (t *turnTracker) beginExclusive(id string, cancel context.CancelFunc) bool 
 // caller holds already: all of them, or none and one that has a turn
 // going. The caller calls letGo either way.
 //
+// One held already by something that is no turn, a task being deleted from
+// the panel, is passed over: no turn can start in it, and it is going too.
+//
 // Nothing is announced. These are the sessions under a conversation, which
 // no client lists, and a conversation can have hundreds.
 func (t *turnTracker) holdUnder(id string, ids []string) (letGo func(), busy string) {
@@ -138,15 +141,16 @@ func (t *turnTracker) holdUnder(id string, ids []string) (letGo func(), busy str
 		}
 		t.mu.Lock()
 		t.awaitEnd(sid)
-		_, running := t.cancels[sid]
-		if !running {
+		_, taken := t.cancels[sid]
+		exclusive := t.noInject[sid]
+		if !taken {
 			t.cancels[sid], t.noInject[sid] = func() {}, true
+			held = append(held, sid)
 		}
 		t.mu.Unlock()
-		if running {
+		if taken && !exclusive {
 			return letGo, sid
 		}
-		held = append(held, sid)
 	}
 	return letGo, ""
 }
@@ -535,13 +539,19 @@ func (d *Daemon) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	// mean an archive rather than a turn, and the flag can have moved
 	// since the early check either way. Asked after the claim is settled,
 	// which is the only point at which the answer stops changing.
-	if fresh, err := d.Loop.Store.Get(id); err == nil && fresh.ArchivedAt != nil {
+	//
+	// Or it was deleted, while the request was read.
+	if fresh, err := d.Loop.Store.Get(id); err != nil || fresh.ArchivedAt != nil {
 		if started {
 			d.turns.end(id)
 		}
 		cancel()
 		release()
-		refuseArchived(w, fresh)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err)
+		} else {
+			refuseArchived(w, fresh)
+		}
 		return
 	}
 	// Committed, or not starting. Either way the window is done with; the

@@ -1317,7 +1317,9 @@ func (s *Store) DeleteAll() error {
 	s.mu.Unlock()
 
 	for _, id := range ids {
-		if err := s.Delete(id); err != nil {
+		// Gone already is gone: a delete of one conversation can be under
+		// way beside this. Stopped at it, the rest stayed.
+		if err := s.Delete(id); err != nil && !strings.Contains(err.Error(), "not found") {
 			return fmt.Errorf("delete session %s: %w", id, err)
 		}
 	}

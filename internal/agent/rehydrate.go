@@ -100,15 +100,23 @@ func (l *Loop) RehydrateSession(sessionID string) {
 // conversation it belongs to was archived, or after a restart while it
 // was. The turn started with none and the model had forgotten the task.
 //
-// Here, before the turn, because nothing else is using the history then.
+// Before the turn, and once for the turns going in a session: a second
+// one, somebody typing into a scheduled run as it starts, waits for the
+// first's rather than replacing what that has begun. The caller has the
+// session in use.
 func (l *Loop) recall(sessionID string) {
 	l.mu.Lock()
-	_, held := l.messages[sessionID]
-	_, used := l.usage[sessionID]
+	u := l.inUse[sessionID]
 	l.mu.Unlock()
-	if !held && !used && l.Store != nil {
-		l.RehydrateSession(sessionID)
-	}
+	u.recall.Do(func() {
+		l.mu.Lock()
+		_, held := l.messages[sessionID]
+		_, used := l.usage[sessionID]
+		l.mu.Unlock()
+		if !held && !used {
+			l.RehydrateSession(sessionID)
+		}
+	})
 }
 
 // rehydrateHistory replays a session's event log into the same

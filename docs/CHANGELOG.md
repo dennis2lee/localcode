@@ -14,6 +14,7 @@ A localcode left running for days holds less memory, and deleting a conversation
 * Archiving a conversation frees the model histories of its background tasks and scheduled runs too, when nothing is going in them any more.
 * A message sent through the API to a background task's session goes on from what the task had said, wherever its conversation is. The task had forgotten it when localcode had restarted with the conversation archived.
 * An in-place update no longer waits for a background task that ended and whose answer was never collected. One held the update's handover for up to 30 minutes, with its conversation refused in the meantime.
+* **delete all sessions** beside a delete of one conversation deletes the rest. It stopped with a 500 at the first session that was gone already, and the bookings of the ones it had deleted stayed.
 * Two events of one session can no longer get the same number when its log is put away while it is being read and written.
 * A browser tab remembers the last 20 JavaScript dialogs its page showed, 500 characters of each, and counts the rest. A page that opened them in a loop added to the list for as long as it was open, and the model's next action was given all of it.
 
@@ -21,7 +22,7 @@ A localcode left running for days holds less memory, and deleting a conversation
 
 * A repeating booking's old run is not deleted while its background task is going or a turn runs in it. It is deleted after a later run, if there is one.
 * Deleting a conversation is refused with a 409 while a turn somebody started runs in the session of one of its background tasks or scheduled runs. The turn went on for a conversation that was gone.
-* A run whose own session is deleted while it is going does not count as a failure of its booking.
+* A repeat whose run is deleted while it is going, by the run's own session, goes on to its next run and does not count the deleted one, as a run or as a failure.
 
 ## v0.205.0
 

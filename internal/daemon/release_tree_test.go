@@ -3,6 +3,8 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -139,35 +141,102 @@ func TestDeletingIsRefusedWhileATaskHasATurn(t *testing.T) {
 	}
 }
 
-// A message sent to a task while its conversation is being deleted is
-// refused. It started a turn that nothing stopped and nothing cleared.
-func TestATaskTakesNoMessageWhileItIsBeingDeleted(t *testing.T) {
+// While a delete waits for a task to stop, no message starts a turn in
+// another task of the conversation, and a delete of the task from the panel
+// going on beside it refuses nothing.
+func TestADeleteHoldsTheWholeConversation(t *testing.T) {
+	for _, panel := range []bool{false, true} {
+		d := treeOf(t)
+		stop := make(chan struct{})
+		d.Loop.Tools.Register(unwinding{until: stop})
+		slow, err := d.Tasks.Spawn("s1", "general-purpose", "USE unwinding")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, func() bool {
+			going := false
+			_ = d.Loop.Store.EventsBack(slow, func(ev events.Event) bool {
+				going = ev.Type == events.TypeToolStart
+				return !going
+			})
+			return going
+		})
+		codes := make(chan string, 2)
+		del := func(path string) {
+			go func() {
+				code, body := deleteRequest(t, d.srv.URL+path)
+				codes <- fmt.Sprint(code, " ", body)
+			}()
+		}
+		held := func(id string) func() bool { return func() bool { return len(d.turns.anyBusy([]string{id})) == 1 } }
+		if panel {
+			del("/api/sessions/s1/tasks/" + slow)
+			waitFor(t, held(slow))
+		}
+		del("/api/sessions/s1")
+		waitFor(t, held("task-1"))
+		if resp := post(t, d.srv, "/api/sessions/task-1/messages", `{"text":"more"}`); resp.StatusCode != http.StatusConflict {
+			t.Errorf("panel=%v: a message to a task being deleted: %d", panel, resp.StatusCode)
+		}
+		close(stop)
+		for range map[bool]int{false: 1, true: 2}[panel] {
+			if got := <-codes; !strings.HasPrefix(got, "20") {
+				t.Errorf("panel=%v: a delete answered %s", panel, got)
+			}
+		}
+		if n := len(d.Loop.Store.AllSessions()); n != 0 {
+			t.Errorf("panel=%v: %d sessions left", panel, n)
+		}
+		if n := len(d.turns.running()); n != 0 {
+			t.Errorf("panel=%v: %d turn slots still held", panel, n)
+		}
+	}
+}
+
+// A conversation deleted while a message to it is still arriving takes no
+// message. It was told the message was accepted, and no turn followed.
+func TestAMessageToASessionDeletedMeanwhile(t *testing.T) {
 	d := treeOf(t)
-	if _, err := d.Tasks.Spawn("s1", "general-purpose", "HOLD"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { return strings.Contains(d.lastAsked(), "HOLD") })
-	letGo, busy := d.turns.holdUnder("s1", []string{"s1", "task-1"})
-	if busy != "" {
-		t.Fatal(busy)
-	}
-	resp := post(t, d.srv, "/api/sessions/task-1/messages", `{"text":"more"}`)
-	if resp.StatusCode != http.StatusConflict {
-		t.Errorf("a message to a held session: %d", resp.StatusCode)
-	}
-	if _, busy := d.turns.holdUnder("s1", []string{"other", "task-1"}); busy != "task-1" {
-		t.Errorf("held twice, busy %q", busy)
-	}
-	letGo()
-	if n := len(d.turns.anyBusy([]string{"s1", "task-1"})); n != 0 {
-		t.Error("the slot was not let go")
-	}
+	body, send := io.Pipe()
+	code := make(chan int, 1)
+	go func() {
+		resp, err := http.Post(d.srv.URL+"/api/sessions/s1/messages", "application/json", body)
+		if err != nil {
+			code <- 0
+			return
+		}
+		resp.Body.Close()
+		code <- resp.StatusCode
+	}()
+	io.WriteString(send, `{"text":`)
+	time.Sleep(50 * time.Millisecond) // for the handler to have found the session
 	deleteSession(t, d.srv.URL, "s1")
+	io.WriteString(send, `"hello"}`)
+	send.Close()
+	if got := <-code; got != http.StatusNotFound {
+		t.Errorf("answered %d", got)
+	}
+	if n := len(d.turns.running()); n != 0 {
+		t.Errorf("%d turn slots still held", n)
+	}
+}
+
+// unwinding is a tool that a cancelled turn waits for.
+type unwinding struct{ until chan struct{} }
+
+func (unwinding) Name() string                            { return "unwinding" }
+func (unwinding) Description() string                     { return "stops when it is ready to" }
+func (unwinding) InputSchema() json.RawMessage            { return json.RawMessage(`{"type":"object"}`) }
+func (unwinding) RequiresPermission(json.RawMessage) bool { return false }
+func (u unwinding) Execute(context.Context, json.RawMessage) tools.Result {
+	<-u.until
+	return tools.Result{Content: "stopped"}
 }
 
 // tree is conversation s1 with a finished background task in it, both with
 // something said, in a store on disk. A prompt with HOLD in it is answered
-// once held is closed.
+// once held is closed, and one with USE unwinding in it by a call of that
+// tool.
 type tree struct {
 	*Daemon
 	srv      *httptest.Server
@@ -214,6 +283,11 @@ func treeOf(t *testing.T) *tree {
 			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if strings.Contains(string(b), "USE unwinding") {
+			io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"unwinding\",\"arguments\":\"{}\"}}]}}]}\n\n"+
+				"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
 		io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"the answer\"}}]}\n\n"+
 			"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))

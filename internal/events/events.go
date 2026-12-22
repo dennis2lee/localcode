@@ -218,7 +218,8 @@ const (
 	// TypeScheduleCreated: {"id","at","prompt","agent","by"}. "by" is
 	// "person" or "model", whose words the prompt holds; absent in a log
 	// written before it existed, and read as a person's.
-	// TypeScheduleStatus: {"id","status","run_session","error"}.
+	// TypeScheduleStatus: {"id","status","run_session","error"}. An empty
+	// "run_session" says the run was deleted; one left out says nothing.
 	// TypeScheduleSeen: {"id"} — somebody read the result, which is the
 	// third state of the row's light.
 	// TypeScheduleRenamed: {"id","name"} — cosmetic, like a session's

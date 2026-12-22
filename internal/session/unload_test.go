@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -121,5 +122,36 @@ func TestEventsOnceLeavesALogOnDisk(t *testing.T) {
 	s.sessions["a"].log, s.sessions["a"].loaded = nil, false
 	if ev, err := s.Append("a", events.TypeMessagePartDelta, nil); err != nil || ev.Seq != 5 {
 		t.Errorf("append to a file that is behind: seq %d, %v", ev.Seq, err)
+	}
+}
+
+// DeleteAll beside deletes of single sessions deletes everything.
+func TestDeleteAllBesideOtherDeletes(t *testing.T) {
+	for range 4 {
+		s, err := NewStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for i := range 40 {
+			id := "s" + strconv.Itoa(i)
+			if _, err := s.CreateSession(id, "", "x", true); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, id)
+		}
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for _, id := range ids {
+				_ = s.Delete(id)
+			}
+		})
+		if err := s.DeleteAll(); err != nil {
+			t.Error(err)
+		}
+		wg.Wait()
+		if n := len(s.AllSessions()); n != 0 {
+			t.Fatalf("%d sessions left", n)
+		}
 	}
 }

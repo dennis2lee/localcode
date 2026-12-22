@@ -580,12 +580,30 @@ func (s *Scheduler) fire(sessionID, id string) {
 	// conversation is being deleted, or archived. An archive can still
 	// answer no, so the booking waits rather than being lost; a delete
 	// takes the booking with it.
-	if !s.loop.lifecycle.admit(sessionID) {
+	//
+	// Into the run's own session as well, for a repeat whose last run was
+	// deleted while it was going: the next has its id, and waits until the
+	// delete is done with it.
+	//
+	// The conversation's id is in the run's, because a short id is only
+	// unique inside one conversation and a session id has to be unique in
+	// the store. The run number is in it because a repeat runs more than
+	// once: a fixed id made the second occurrence fail outright, since
+	// creating a session that already exists is an error.
+	runNo := entry.Runs + 1
+	runID := fmt.Sprintf("%s-%s-run%d", sessionID, id, runNo)
+	lc := s.loop.lifecycle
+	ok = lc.admit(sessionID)
+	if ok && !lc.admit(runID) {
+		lc.admitted(sessionID)
+		ok = false
+	}
+	if !ok {
 		s.mu.Unlock()
 		s.arm(sessionID, id, time.Now().Add(admitRetry))
 		return
 	}
-	admitted := sync.OnceFunc(func() { s.loop.lifecycle.admitted(sessionID) })
+	admitted := sync.OnceFunc(func() { lc.admitted(runID); lc.admitted(sessionID) })
 	defer admitted()
 	entry.Status = ScheduleRunning
 	agentName, prompt, byModel := entry.Agent, entry.Prompt, entry.modelWrote()
@@ -612,15 +630,6 @@ func (s *Scheduler) fire(sessionID, id string) {
 		return
 	}
 
-	// The conversation's id is in it, because a short id is only unique
-	// inside one conversation and a session id has to be unique in the
-	// store. The run number is in it because a repeat runs more than
-	// once: a fixed id made the second occurrence fail outright, since
-	// creating a session that already exists is an error.
-	s.mu.Lock()
-	runNo := entry.Runs + 1
-	s.mu.Unlock()
-	runID := fmt.Sprintf("%s-%s-run%d", sessionID, id, runNo)
 	// Under the parent's workspace and, through the parent, its
 	// permission switches: the work was booked in a project and by
 	// somebody who had already decided what may happen without asking.
@@ -636,6 +645,7 @@ func (s *Scheduler) fire(sessionID, id string) {
 		runBarrier()
 	}
 	if _, err := s.loop.Store.CreateSessionIn(runID, sessionID, agentName, s.loop.SessionDir(sessionID), false); err != nil {
+		admitted()
 		s.finish(sessionID, id, "", ScheduleFailed, fmt.Sprintf("could not create the session to run in: %v", err))
 		return
 	}
@@ -684,8 +694,9 @@ func (s *Scheduler) fire(sessionID, id string) {
 // deleted. Not a failure: three in a row would end a series that nothing
 // is wrong with, here or counted again from the log at a restart. A repeat
 // goes on to its next run, with its counts as they were, so that run takes
-// the same number and session id: the deleted one is gone by then. And no
-// link to a transcript that is gone: the empty run_session takes it back.
+// the same number and session id, once the delete is done with it (fire).
+// And no link to a transcript that is gone: the empty run_session takes it
+// back.
 func (s *Scheduler) runDeleted(sessionID, id string, now time.Time) {
 	s.mu.Lock()
 	e, ok := s.entries[key(sessionID, id)]
@@ -735,7 +746,9 @@ func (s *Scheduler) beginRun(ctx context.Context, runID string) (context.Context
 func (s *Scheduler) endRun(runID string, run *scheduledRun) {
 	run.cancel()
 	s.mu.Lock()
-	delete(s.runs, runID)
+	if s.runs[runID] == run {
+		delete(s.runs, runID)
+	}
 	s.mu.Unlock()
 	close(run.done)
 }

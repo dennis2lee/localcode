@@ -6384,6 +6384,7 @@ Examples booked at 14:00 on Tuesday 2026-09-01:
 
 | Event | What happens |
 |---|---|
+| The run going is deleted, by its own session | The repeat goes on to its next run and says `the run was deleted while it was going`. It counts neither as a run nor as a failure. A booking that does not repeat shows `failed` with the same words |
 | 3 runs in a row fail | The repeat stops as `suspended`. The row turns steady amber and says `stopped after 3 runs in a row failed. Last error: ...`. A success in between resets the count. A restart keeps the count |
 | A run outlasts the interval | The occurrences that pass meanwhile are skipped. The next run is the next step after now |
 | A run falls due while localcode is closed or an update hands over | That run is `missed`, not run late. The repeat waits for its next run, and the row says `missed: ...` until then. It is not counted as a run or a failure. A stop date before the next run ends the series |

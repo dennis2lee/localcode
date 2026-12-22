@@ -549,8 +549,9 @@ func New(store *session.Store, reg *tools.Registry, providers map[string]provide
 // sessionUse is the turns going in one session, and what dropping its
 // state was asked for meanwhile.
 type sessionUse struct {
-	turns int
-	then  func(sessionID string)
+	turns  int
+	then   func(sessionID string)
+	recall sync.Once // see recall
 }
 
 // use marks sessionID as having a turn going, until the returned function
