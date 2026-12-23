@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.205.4
+
+A command in zsh over SSH whose output does not end its line is returned as it printed it.
+
+**Fixed**
+
+* `run` in zsh returns output that does not end its line as the command printed it. zsh prints `PROMPT_SP` (its mark, spaces to the margin, two returns) before the mark that ends a command, and the spaces wrote over the output: `printf abc` returned ` bc%`, `echo -n x` returned ` %`. The integration now puts an invisible mark at the front of `PROMPT_EOL_MARK` as each command starts, and `run` leaves out zsh's mark and the spaces after it. A read-only `PROMPT_EOL_MARK`, or one a function in `preexec_functions` sets, gets no mark and is returned as before. bash was not affected.
+
 ## v0.205.3
 
 Open conversations hold half as much of their logs in memory: 15 MB in place of 30 MB, measured on 11 open conversations. A window left open after an update lets go of the previous localcode's copy of every conversation, and a restart gives the model the history it had in two more cases.
