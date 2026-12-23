@@ -542,15 +542,24 @@ func holdAtHook(t *testing.T, hook *func()) (arrived <-chan struct{}, release fu
 // A message that has been admitted but has not yet registered its turn.
 // Delete-all has to wait for it, and then see the turn it started.
 func TestDeleteAllWaitsForAMessageThatHasNotRegisteredItsTurnYet(t *testing.T) {
+	// The model holds the turn open until this test is over, as in
+	// TestDeleteAllRaisesItsBarrierBeforeCheckingWhatIsBusy. It answered
+	// at once here, and the last assertion raced the turn: delete-all a
+	// moment late to its busy check found the turn finished and answered
+	// 204, which is right for a session with no turn running.
+	finish := make(chan struct{})
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		<-finish
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\n")
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
 		fmt.Fprint(w, "data: [DONE]\n\n")
 		w.(http.Flusher).Flush()
 	}))
 	defer model.Close()
+	defer close(finish)
 
 	d := newTestDaemon(t, model.URL)
 	httpSrv := httptest.NewServer(d.Handler())
