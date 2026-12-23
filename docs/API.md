@@ -327,7 +327,7 @@ implementations.
 | `POST /api/sessions/{id}/agent` | `{"agent"}`; must be one the listing offers | `200` the session; an `agent.switched` event follows | `400` unknown agent or bad body; `403` archived; `404` unknown session |
 | `POST /api/sessions/{id}/rename` | `{"title"}`; display only, resolution stays by id | `200` the session; a `session.renamed` event follows | `400` bad body; `404` unknown session |
 | `GET /api/sessions/{id}/usage` | nothing | `200` the same shape as `GET /api/usage`, for this session and every session below it. `localcode run --format json` reports its total as a run's usage | `404` unknown session |
-| `POST /api/sessions/{id}/fork` | nothing | `201` the new session: a verbatim event-log copy (minus `session.renamed`), same effort levels and model choice, titled `fork of X` | `404` unknown source; `409` a turn is running in the source, or delete-all is |
+| `POST /api/sessions/{id}/fork` | nothing | `201` the new session: an event-log copy (minus `session.renamed` and the deltas of finished replies, whose `message.part.end` carries the text), same effort levels and model choice, titled `fork of X` | `404` unknown source; `409` a turn is running in the source, or delete-all is |
 | `POST /api/sessions/{id}/archive` | nothing | `200` the session. Refuses rather than stops running work | `404` unknown session; `400` store refusal; `409` a turn is running, background tasks are running (names them), scheduled runs are in progress, or delete-all is |
 | `POST /api/sessions/{id}/retrieve` | nothing | `200` the session, history rebuilt from the log; shelved schedule rows come back, missed ones marked missed | `404` unknown session; `409` busy, or delete-all is |
 | `POST /api/sessions/{id}/messages` | `{"text", "images"?}`. `images` is `[{"media_type", "data"}]` with base64 `data`. Text is required unless images are present. `/clear`, `/rewind`, `/redo`, `/compact`, `/workspace <path>` and a `!` command sent while a turn runs are refused with `409 {"held": ...}` rather than queued | `202 {"status": "accepted", "seq"}` (a turn starts; the reply arrives on the stream) or `202 {"status": "injected", "seq"}` (handed to the running turn). A message with images is never handed to a running turn. `seq` is the log's last seq when the daemon took the message. A `turn.cancelled` with a larger seq can have dropped it; one at or below `seq` did not, and the message starts or joins the turn after it. The message's own `message.user` has a larger seq. `seq` is left out when the log cannot be read | `400` bad body, empty text with no images, text over 1 MB, an image type other than PNG, JPEG, GIF or WEBP, or images over 10 MB in total; `403` archived; `404` unknown session; `409` with `{"held": "/clear"...}` when the text must wait for idle, plain `409` when a turn is running and the message carries images, when the begin race is lost repeatedly, when the old daemon still owns the session, or while delete-all runs |
@@ -344,7 +344,11 @@ browser reconnects to the same URL, whose `?since=` or `?tail=` says
 where the stream started rather than where it got to. Invalid `since`/`tail`
 is `400`, an unknown session `404`. The backlog collapses finished
 replies (deltas before the last `message.part.end` are skipped; a reply
-still streaming keeps its deltas). Daemon-wide events (`mcp.status`,
+still streaming keeps its deltas). A finished reply that called a tool
+is sent one delta in the place of its first, with its fragments joined,
+so the reply opens above its calls. A backlog that starts inside a
+finished reply has no delta of that reply: its `message.part.end`
+carries the whole text. Daemon-wide events (`mcp.status`,
 `session.activity`, `session.archived`, `session.deleted`,
 `settings.changed`, `daemon.replaced`, and `error` for update notices) ride the same connection with no
 `id:` line and never move the resume point. See [Event types](#event-types).

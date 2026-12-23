@@ -90,14 +90,23 @@ func (l *Loop) usageOfSessions(ids []string, since time.Time) (totals map[string
 			continue
 		}
 		counted := false
-		copied := 0
+		// The last number of the copy. By number, not by counting events:
+		// the copy is written back to back, so its numbers run on from
+		// the opening's, and the log held in memory has fewer events than
+		// the copy had (a finished reply's fragments are collapsed there).
+		// Counted, the skip ran past the copy into the fork's own calls.
+		var copyEnds uint64
 		for _, ev := range evs {
-			if copied > 0 {
-				copied--
-				continue
+			if copyEnds > 0 {
+				if ev.Seq <= copyEnds {
+					continue
+				}
+				copyEnds = 0
 			}
 			if ev.Type == events.TypeSessionForked {
-				copied = dataInt(ev.Data, "copied")
+				if n := dataInt(ev.Data, "copied"); n > 0 {
+					copyEnds = ev.Seq + uint64(n)
+				}
 				continue
 			}
 			if !since.IsZero() && ev.Timestamp.Before(since) {

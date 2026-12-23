@@ -677,7 +677,9 @@ func TestTurnRecoversFromAContextOverflow(t *testing.T) {
 	sawRecovery, sawCompaction := false, false
 	for _, ev := range all {
 		switch ev.Type {
-		case "message.part.delta":
+		// A reply's text from its end: the log in memory does not
+		// keep a finished reply's fragments.
+		case "message.part.end":
 			if s, ok := ev.Data["text"].(string); ok {
 				text.WriteString(s)
 			}
@@ -995,7 +997,9 @@ func TestASecondOverflowIsTrimmedRatherThanEndingTheSession(t *testing.T) {
 	sawDrop, sawFatal := false, false
 	for _, ev := range all {
 		switch ev.Type {
-		case "message.part.delta":
+		// A reply's text from its end: the log in memory does not
+		// keep a finished reply's fragments.
+		case "message.part.end":
 			if s, ok := ev.Data["text"].(string); ok {
 				text.WriteString(s)
 			}

@@ -131,7 +131,9 @@ func TestLoopEndToEnd(t *testing.T) {
 	sawToolStart, sawToolEnd := false, false
 	for _, ev := range allEvents {
 		switch ev.Type {
-		case events.TypeMessagePartDelta:
+		// A reply's text from its end: the log in memory does not
+		// keep a finished reply's fragments.
+		case events.TypeMessagePartEnd:
 			if text, ok := ev.Data["text"].(string); ok {
 				finalText.WriteString(text)
 			}

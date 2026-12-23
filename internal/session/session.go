@@ -353,6 +353,7 @@ func (s *Store) loadDeferred(sessionID string) error {
 	// (lockLoaded). Installed, it handed that number out a second time.
 	if st, ok := s.sessions[sessionID]; ok && !st.loaded && st.nextSeq == mark {
 		st.log, st.hasImages = thinLog(log)
+		st.log = collapseLog(st.log)
 		st.nextSeq = max(nextSeq, mark)
 		st.loaded = true
 		fillLastActive(st)
@@ -1638,6 +1639,9 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 		st.whole = append(st.whole, events.Event{Seq: ev.Seq, Session: ev.Session, Type: ev.Type, Timestamp: ev.Timestamp, Data: data})
 	}
 	st.log = append(st.log, ev)
+	if typ == events.TypeMessagePartEnd {
+		st.log = collapseReply(st.log)
+	}
 	work := isWork(typ)
 	if work {
 		at := ev.Timestamp
@@ -1901,6 +1905,38 @@ func thinImages(ev events.Event) (events.Event, bool) {
 	return ev, true
 }
 
+// collapseReply is log with the fragments of the reply that just ended, the
+// last event, collapsed as a replay collapses them
+// (events.CollapseFinishedDeltas): every delta of a finished reply is in
+// its end whole, and each was held as an event of its own, 450 bytes for a
+// few characters, for as long as the conversation was open. Reply by reply
+// here gives what the whole log gives when it is read back, since nothing
+// carries over a reply's end. The file keeps every fragment.
+func collapseReply(log []events.Event) []events.Event {
+	from := len(log) - 1
+	for from > 0 && log[from-1].Type != events.TypeMessagePartEnd {
+		from--
+	}
+	kept := events.CollapseFinishedDeltas(log[from:])
+	if len(kept) == len(log)-from {
+		return log
+	}
+	n := from + copy(log[from:], kept)
+	clear(log[n:])
+	return log[:n]
+}
+
+// collapseLog is a log read from its file as it is held in memory: the
+// fragments of its finished replies collapsed (collapseReply). In an array
+// of its own size, not the one sized for every fragment.
+func collapseLog(log []events.Event) []events.Event {
+	kept := events.CollapseFinishedDeltas(log)
+	if len(kept) == len(log) {
+		return log
+	}
+	return slices.Clone(kept)
+}
+
 // thinLog is log with thinImages applied, and whether it changed anything.
 func thinLog(log []events.Event) ([]events.Event, bool) {
 	changed := false
@@ -2072,6 +2108,7 @@ func (s *Store) Reload(id string) error {
 			return err
 		}
 		fresh.log, fresh.hasImages = thinLog(log)
+		fresh.log = collapseLog(fresh.log)
 		fresh.loaded = true
 		fillLastActive(fresh)
 
@@ -2299,6 +2336,7 @@ func (s *Store) readLog(st *sessionState) error {
 	if !st.loaded {
 		whole := slices.Clone(log)
 		st.log, st.hasImages = thinLog(log)
+		st.log = collapseLog(st.log)
 		if st.hasImages {
 			st.whole = whole
 		}

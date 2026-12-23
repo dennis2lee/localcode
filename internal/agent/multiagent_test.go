@@ -184,9 +184,11 @@ func TestMultiAgentDelegation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Events: %v", err)
 	}
+	// From each reply's end: the log in memory does not keep a finished
+	// reply's fragments.
 	var finalText strings.Builder
 	for _, ev := range all {
-		if ev.Type == "message.part.delta" {
+		if ev.Type == "message.part.end" {
 			if text, ok := ev.Data["text"].(string); ok {
 				finalText.WriteString(text)
 			}

@@ -216,7 +216,8 @@ func (d *Daemon) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	}
 	// "copied" is how many events after this one are the copy, so a total
 	// across conversations counts the calls in them once, under the
-	// conversation that made them.
+	// conversation that made them. The copy is the log as it is held: a
+	// finished reply is its end, without the fragments it arrived in.
 	copied := 0
 	for _, ev := range evs {
 		if ev.Type != events.TypeSessionRenamed {

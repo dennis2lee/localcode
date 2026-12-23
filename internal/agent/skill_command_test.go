@@ -170,7 +170,9 @@ func TestSkillCommandLoad(t *testing.T) {
 		switch ev.Type {
 		case events.TypeUserMessage:
 			displayedText, _ = ev.Data["text"].(string)
-		case events.TypeMessagePartDelta:
+		case events.TypeMessagePartEnd:
+			// Not the fragments: the log in memory does not keep a
+			// finished reply's.
 			if text, ok := ev.Data["text"].(string); ok {
 				finalText.WriteString(text)
 			}

@@ -650,6 +650,31 @@ test('a reply that asked for a tool is drawn once, above the call', async () => 
   assert.ok(html.indexOf('msg-toolcall') < html.indexOf('Found it.'), html);
 });
 
+// A stream that drops in the middle of a reply and resumes after the reply
+// has ended is not sent the fragments it missed: the daemon does not hold
+// a finished reply's. It is sent the reply's calls and its end, and the
+// end's whole text is written over what the fragments drew, above the
+// call. Without a call the end alone does the same.
+test('a reply resumed after it ended is completed by its end', async () => {
+  const app = await load();
+  app.applyEvent({ type: 'message.part.delta', data: { text: 'Let me ' } });
+  app.applyEvent({ type: 'tool.start', data: { tool_use_id: 't1', name: 'glob', input: '{"pattern":"*.go"}' } });
+  app.applyEvent({ type: 'message.part.end', data: { text: 'Let me look.' } });
+  app.applyEvent({ type: 'tool.end', data: { tool_use_id: 't1', content: 'a.go', is_error: false } });
+
+  app.applyEvent({ type: 'message.part.delta', data: { text: 'Found ' } });
+  app.applyEvent({ type: 'message.part.end', data: { text: 'Found it.' } });
+
+  const html = app.transcript();
+  assert.equal(html.split('Let me look.').length - 1, 1, html);
+  assert.equal(html.split('Let me').length - 1, 1, html);
+  assert.ok(html.indexOf('Let me look.') < html.indexOf('msg-toolcall'), html);
+  assert.equal(html.split('Found it.').length - 1, 1, html);
+  assert.equal(html.split('Found').length - 1, 1, html);
+  assert.ok(html.indexOf('msg-toolcall') < html.indexOf('Found it.'), html);
+  assert.equal(html.split('class="msg-model"').length - 1, 2, html);
+});
+
 // A reply whose end never came (a daemon that stopped mid-stream) is not
 // where the next one is written: a prompt or the turn's end closes it.
 for (const boundary of [
