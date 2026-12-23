@@ -344,11 +344,7 @@ browser reconnects to the same URL, whose `?since=` or `?tail=` says
 where the stream started rather than where it got to. Invalid `since`/`tail`
 is `400`, an unknown session `404`. The backlog collapses finished
 replies (deltas before the last `message.part.end` are skipped; a reply
-still streaming keeps its deltas). A finished reply that called a tool
-is sent one delta in the place of its first, with its fragments joined,
-so the reply opens above its calls. A backlog that starts inside a
-finished reply has no delta of that reply: its `message.part.end`
-carries the whole text. Daemon-wide events (`mcp.status`,
+still streaming keeps its deltas). Daemon-wide events (`mcp.status`,
 `session.activity`, `session.archived`, `session.deleted`,
 `settings.changed`, `daemon.replaced`, and `error` for update notices) ride the same connection with no
 `id:` line and never move the resume point. See [Event types](#event-types).

@@ -25,8 +25,8 @@ var heartbeatInterval = 20 * time.Second
 
 // collapseFinishedDeltas is events.CollapseFinishedDeltas, for the replay
 // a client is sent. The log a session holds in memory has been through
-// it already, reply by reply (session.Store.Append): a reply still
-// streaming is the one part of a replay it changes.
+// it already, reply by reply (session.Store.Append). The events the
+// store gives from a point inside a reply have not.
 func collapseFinishedDeltas(evs []events.Event) []events.Event {
 	return events.CollapseFinishedDeltas(evs)
 }

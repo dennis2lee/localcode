@@ -49,11 +49,12 @@ func replayed(t *testing.T, srvURL, sessionID, query string, n int) []string {
 }
 
 // A finished reply's fragments are not held in memory, and a stream is
-// sent what it was sent when they were: from the start, the reply that
+// sent what it was sent when they were. From the start: the reply that
 // asked for a tool as one fragment where it began, and every other reply
-// as its end. A stream that resumes from inside a finished reply gets the
-// reply's calls and its end, which carries the whole text: the fragments
-// it had not drawn were sent joined before, and the end wrote over them.
+// as its end. From inside a finished reply that asked for a tool: the
+// fragments the stream has not had, joined, then the calls and the end,
+// so that the reply is drawn above its calls. From inside any other
+// finished reply: its end.
 func TestAStreamIsSentAFinishedReplyWithoutItsFragmentsHeld(t *testing.T) {
 	d := newTestDaemon(t, "http://127.0.0.1:1")
 	srv := httptest.NewServer(d.Handler())
@@ -96,8 +97,9 @@ func TestAStreamIsSentAFinishedReplyWithoutItsFragmentsHeld(t *testing.T) {
 	}
 	// From inside the reply that asked for a tool, and from inside the
 	// one that did not.
-	if got := replayed(t, srv.URL, "s1", "?since=3", 3); !slices.Equal(got, want[2:5]) {
-		t.Errorf("from inside a reply with a call: %q, want %q", got, want[2:5])
+	inside := []string{"4 message.part.delta look.", "5 tool.start", "6 message.part.end Let me look.", "7 tool.end"}
+	if got := replayed(t, srv.URL, "s1", "?since=3", len(inside)); !slices.Equal(got, inside) {
+		t.Errorf("from inside a reply with a call: %q, want %q", got, inside)
 	}
 	if got := replayed(t, srv.URL, "s1", "?since=8", 2); !slices.Equal(got, want[5:7]) {
 		t.Errorf("from inside a reply: %q, want %q", got, want[5:7])

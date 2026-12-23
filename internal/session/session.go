@@ -287,6 +287,11 @@ type sessionState struct {
 	// disk (thinImages), so a reader that needs them reads the file
 	// (EventsWhole).
 	hasImages bool
+	// joined is the fragments each delta in log stands for that was kept
+	// in the place of a finished reply's (collapseReply), by its index
+	// in log: a reader that resumes in the middle of that reply is sent
+	// the ones it has not had (Events).
+	joined map[int][]events.Fragment
 	// whole is log as the start read it, images and all, until the
 	// histories have been rebuilt from it (ForgetWhole). Rebuilding them
 	// from the file again took a start 0.4 s longer on 124 MB of
@@ -353,7 +358,7 @@ func (s *Store) loadDeferred(sessionID string) error {
 	// (lockLoaded). Installed, it handed that number out a second time.
 	if st, ok := s.sessions[sessionID]; ok && !st.loaded && st.nextSeq == mark {
 		st.log, st.hasImages = thinLog(log)
-		st.log = collapseLog(st.log)
+		st.log, st.joined = collapseLog(st.log)
 		st.nextSeq = max(nextSeq, mark)
 		st.loaded = true
 		fillLastActive(st)
@@ -1640,7 +1645,7 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 	}
 	st.log = append(st.log, ev)
 	if typ == events.TypeMessagePartEnd {
-		st.log = collapseReply(st.log)
+		st.log, st.joined = collapseReply(st.log, st.joined)
 	}
 	work := isWork(typ)
 	if work {
@@ -1732,10 +1737,31 @@ func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
 	}
 	defer s.mu.Unlock()
 	var out []events.Event
-	for _, ev := range st.log {
+	// A finished reply whose fragments are held as one delta, numbered at
+	// or before since, with fragments after it: the reader is owed those,
+	// as one delta where the first of them was (events.Rest). That is what
+	// it was sent when the log held every fragment, and it opens the reply
+	// above the calls it asked for.
+	var rest *events.Event
+	for i, ev := range st.log {
 		if ev.Seq > since {
+			if rest != nil && ev.Seq > rest.Seq {
+				out, rest = append(out, *rest), nil
+			}
 			out = append(out, ev)
+			continue
 		}
+		if frags, ok := st.joined[i]; ok {
+			if r, ok := events.Rest(ev, frags, since); ok {
+				if rest != nil {
+					out = append(out, *rest)
+				}
+				rest = &r
+			}
+		}
+	}
+	if rest != nil {
+		out = append(out, *rest)
 	}
 	return out, nil
 }
@@ -1911,30 +1937,38 @@ func thinImages(ev events.Event) (events.Event, bool) {
 // its end whole, and each was held as an event of its own, 450 bytes for a
 // few characters, for as long as the conversation was open. Reply by reply
 // here gives what the whole log gives when it is read back, since nothing
-// carries over a reply's end. The file keeps every fragment.
-func collapseReply(log []events.Event) []events.Event {
+// carries over a reply's end. The file keeps every fragment. joined takes
+// the fragments of the delta kept, if one is.
+func collapseReply(log []events.Event, joined map[int][]events.Fragment) ([]events.Event, map[int][]events.Fragment) {
 	from := len(log) - 1
 	for from > 0 && log[from-1].Type != events.TypeMessagePartEnd {
 		from--
 	}
-	kept := events.CollapseFinishedDeltas(log[from:])
+	kept, frags := events.CollapseKeepingFragments(log[from:])
+	for i, f := range frags {
+		if joined == nil {
+			joined = map[int][]events.Fragment{}
+		}
+		joined[from+i] = f
+	}
 	if len(kept) == len(log)-from {
-		return log
+		return log, joined
 	}
 	n := from + copy(log[from:], kept)
 	clear(log[n:])
-	return log[:n]
+	return log[:n], joined
 }
 
 // collapseLog is a log read from its file as it is held in memory: the
-// fragments of its finished replies collapsed (collapseReply). In an array
-// of its own size, not the one sized for every fragment.
-func collapseLog(log []events.Event) []events.Event {
-	kept := events.CollapseFinishedDeltas(log)
+// fragments of its finished replies collapsed (collapseReply), and what
+// each delta kept stands for. In an array of its own size, not the one
+// sized for every fragment.
+func collapseLog(log []events.Event) ([]events.Event, map[int][]events.Fragment) {
+	kept, frags := events.CollapseKeepingFragments(log)
 	if len(kept) == len(log) {
-		return log
+		return log, frags
 	}
-	return slices.Clone(kept)
+	return slices.Clone(kept), frags
 }
 
 // thinLog is log with thinImages applied, and whether it changed anything.
@@ -2108,7 +2142,7 @@ func (s *Store) Reload(id string) error {
 			return err
 		}
 		fresh.log, fresh.hasImages = thinLog(log)
-		fresh.log = collapseLog(fresh.log)
+		fresh.log, fresh.joined = collapseLog(fresh.log)
 		fresh.loaded = true
 		fillLastActive(fresh)
 
@@ -2336,7 +2370,7 @@ func (s *Store) readLog(st *sessionState) error {
 	if !st.loaded {
 		whole := slices.Clone(log)
 		st.log, st.hasImages = thinLog(log)
-		st.log = collapseLog(st.log)
+		st.log, st.joined = collapseLog(st.log)
 		if st.hasImages {
 			st.whole = whole
 		}
@@ -2368,7 +2402,7 @@ func (s *Store) PutAway() {
 	defer s.mu.Unlock()
 	for _, st := range s.sessions {
 		if st.logPath != "" {
-			st.log, st.whole = nil, nil
+			st.log, st.whole, st.joined = nil, nil, nil
 			st.loaded = false
 		}
 	}
@@ -2573,7 +2607,7 @@ func (s *Store) Archive(sessionID string) (*Session, error) {
 			continue
 		}
 		if child.logPath != "" {
-			child.log, child.whole = nil, nil
+			child.log, child.whole, child.joined = nil, nil, nil
 			child.loaded = false
 		}
 	}

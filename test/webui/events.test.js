@@ -650,11 +650,10 @@ test('a reply that asked for a tool is drawn once, above the call', async () => 
   assert.ok(html.indexOf('msg-toolcall') < html.indexOf('Found it.'), html);
 });
 
-// A stream that drops in the middle of a reply and resumes after the reply
-// has ended is not sent the fragments it missed: the daemon does not hold
-// a finished reply's. It is sent the reply's calls and its end, and the
-// end's whole text is written over what the fragments drew, above the
-// call. Without a call the end alone does the same.
+// A stream that drops in the middle of a reply can lose fragments, and one
+// that resumes after a reply with no call has ended is sent its end
+// alone. The end's whole text is written over what the fragments drew,
+// above the call when there is one.
 test('a reply resumed after it ended is completed by its end', async () => {
   const app = await load();
   app.applyEvent({ type: 'message.part.delta', data: { text: 'Let me ' } });

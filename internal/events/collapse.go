@@ -1,6 +1,10 @@
 package events
 
-import "strings"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // CollapseFinishedDeltas removes the streamed text fragments of replies
 // that have already finished.
@@ -33,6 +37,60 @@ import "strings"
 // one, or a daemon that stopped mid-stream) is not the start of the next
 // reply, and the next reply's text written into it drew that reply twice.
 func CollapseFinishedDeltas(evs []Event) []Event {
+	out, _ := collapse(evs, false)
+	return out
+}
+
+// Fragment is one of the message.part.delta events a kept delta stands
+// for: its number, its time, and where its text ends in the joined text.
+type Fragment struct {
+	Seq       uint64
+	Timestamp time.Time
+	End       int
+}
+
+// CollapseKeepingFragments is CollapseFinishedDeltas for a log that is
+// held in place of evs. With the result it gives, for each delta kept in
+// the place of a reply's fragments, by its index in the result, the
+// fragments it stands for: what a reader that had some of them is still
+// owed can then be told (Rest).
+func CollapseKeepingFragments(evs []Event) ([]Event, map[int][]Fragment) {
+	return collapse(evs, true)
+}
+
+// Rest is the delta that stands for the fragments of joined numbered
+// after since: what CollapseFinishedDeltas made of the events after since
+// when every fragment was in them. It has the first such fragment's number
+// and time. False when no fragment comes after since.
+func Rest(joined Event, frags []Fragment, since uint64) (Event, bool) {
+	text, _ := joined.Data["text"].(string)
+	var rest strings.Builder
+	found, from := false, 0
+	for _, f := range frags {
+		if f.End < from || f.End > len(text) {
+			return Event{}, false
+		}
+		if f.Seq > since {
+			if !found {
+				joined.Seq, joined.Timestamp, found = f.Seq, f.Timestamp, true
+			}
+			rest.WriteString(text[from:f.End])
+		}
+		from = f.End
+	}
+	if !found {
+		return Event{}, false
+	}
+	joined.Data = map[string]any{"text": rest.String()}
+	return joined, true
+}
+
+type joinedReply struct {
+	text  string
+	frags []Fragment
+}
+
+func collapse(evs []Event, keep bool) ([]Event, map[int][]Fragment) {
 	lastEnd := -1
 	for i, ev := range evs {
 		if ev.Type == TypeMessagePartEnd {
@@ -40,45 +98,57 @@ func CollapseFinishedDeltas(evs []Event) []Event {
 		}
 	}
 	if lastEnd < 0 {
-		return evs
+		return evs, nil
 	}
 	// The first delta of each finished reply a tool.start interrupts,
 	// and the text of its fragments joined.
-	opens := map[int]string{}
+	opens := map[int]joinedReply{}
 	first, tool := -1, false
 	var text strings.Builder
+	var frags []Fragment
 	for i := 0; i <= lastEnd; i++ {
 		switch evs[i].Type {
 		case TypeMessagePartDelta:
 			if first < 0 {
 				first = i
 				text.Reset()
+				frags = frags[:0]
 			}
 			s, _ := evs[i].Data["text"].(string)
 			text.WriteString(s)
+			if keep {
+				frags = append(frags, Fragment{evs[i].Seq, evs[i].Timestamp, text.Len()})
+			}
 		case TypeToolStart:
 			tool = first >= 0
 		case TypeMessagePartEnd:
 			if first >= 0 && tool && text.Len() > 0 {
-				opens[first] = text.String()
+				opens[first] = joinedReply{text.String(), slices.Clone(frags)}
 			}
 			first, tool = -1, false
 		case TypeUserMessage, TypeTurnDone, TypeTurnCancelled:
 			first, tool = -1, false
 		}
 	}
+	var kept map[int][]Fragment
 	out := make([]Event, 0, len(evs))
 	for i, ev := range evs {
 		if i < lastEnd && ev.Type == TypeMessagePartDelta {
-			text, ok := opens[i]
+			open, ok := opens[i]
 			if !ok {
 				continue
 			}
 			// A new map: the event is the store's, shared with every
 			// other reader of the log.
-			ev.Data = map[string]any{"text": text}
+			ev.Data = map[string]any{"text": open.text}
+			if keep {
+				if kept == nil {
+					kept = map[int][]Fragment{}
+				}
+				kept[len(out)] = open.frags
+			}
 		}
 		out = append(out, ev)
 	}
-	return out
+	return out, kept
 }
