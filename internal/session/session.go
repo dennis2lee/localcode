@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -281,7 +282,16 @@ type sessionState struct {
 	// False only for a session left unread. Everything that touches log
 	// or nextSeq calls loadDeferred first, so nothing downstream has to
 	// know this exists.
-	loaded    bool
+	loaded bool
+	// hasImages says log holds tool results whose images were left on
+	// disk (thinImages), so a reader that needs them reads the file
+	// (EventsWhole).
+	hasImages bool
+	// whole is log as the start read it, images and all, until the
+	// histories have been rebuilt from it (ForgetWhole). Rebuilding them
+	// from the file again took a start 0.4 s longer on 124 MB of
+	// screenshots.
+	whole     []events.Event
 	subs      map[int]*subscriber
 	nextSubID int
 	file      *os.File // nil if not persisted
@@ -342,7 +352,8 @@ func (s *Store) loadDeferred(sessionID string) error {
 	// moved says the read is short, and the caller reads again
 	// (lockLoaded). Installed, it handed that number out a second time.
 	if st, ok := s.sessions[sessionID]; ok && !st.loaded && st.nextSeq == mark {
-		st.log, st.nextSeq = log, max(nextSeq, mark)
+		st.log, st.hasImages = thinLog(log)
+		st.nextSeq = max(nextSeq, mark)
 		st.loaded = true
 		fillLastActive(st)
 	}
@@ -1575,6 +1586,53 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 		line = append(b, '\n')
 	}
 	st.nextSeq++
+	// Written under the same lock that handed out the seq, which is what
+	// makes the file's order the log's order.
+	//
+	// Outside it, two appends could take seq N and N+1 and then reach the
+	// file in the opposite order — routine rather than exotic: a
+	// background task writes task.status to its parent while that parent's
+	// turn is streaming deltas. Measured at ~55 inverted lines per 200
+	// concurrent appends. Restoring reads the file in file order, so the
+	// in-memory log came back out of sequence and every seq-based lookup
+	// after it — `since=`, Last-Event-ID resume, the tail cut — was
+	// working against an unsorted list.
+	//
+	// It also closes the window where Delete could close the file between
+	// the unlock and the write, since Delete takes this same lock.
+	//
+	// The cost is a small buffered write inside the lock. The fanout to
+	// subscribers below already runs here, and nothing in this function
+	// waits on anything but memory and one Write syscall.
+	//
+	// Before the log and the fanout, because what they are given depends
+	// on it: a tool's images go to the file only once they are on it.
+	if st.file != nil {
+		// A write that fails (a full disk) keeps the event in memory, as
+		// a closed log does, and says so once. (Found by review.)
+		if _, err := st.file.Write(line); err != nil {
+			if !s.warnedWrite {
+				s.warnedWrite = true
+				fmt.Fprintf(os.Stderr, "session %s: the log could not be written (%v); events from here on may be only in memory\n", sessionID, err)
+			}
+		} else if thin, ok := thinImages(ev); ok {
+			ev, st.hasImages = thin, true
+		}
+	} else if s.dir != "" && !s.warnedClosed {
+		// A store with a directory whose session has no file is a session
+		// whose log was closed under a writer that is still going. That
+		// used to be impossible; a handoff made it possible, and the
+		// silence made it invisible — a model's whole reply went to a nil
+		// handle and the conversation came back next start ending at the
+		// user's message.
+		//
+		// Once per store, because if it happens at all it happens for
+		// every delta of every remaining turn, and one line is the signal.
+		s.warnedClosed = true
+		fmt.Fprintf(os.Stderr,
+			"session %s: the log was closed while this conversation was still being written; "+
+				"events from here on are only in memory\n", sessionID)
+	}
 	st.log = append(st.log, ev)
 	work := isWork(typ)
 	if work {
@@ -1599,46 +1657,6 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 			// from the log; not telling it costs the rest of the turn.
 			sub.markLost()
 		}
-	}
-	// Written under the same lock that handed out the seq, which is what
-	// makes the file's order the log's order.
-	//
-	// Outside it, two appends could take seq N and N+1 and then reach the
-	// file in the opposite order — routine rather than exotic: a
-	// background task writes task.status to its parent while that parent's
-	// turn is streaming deltas. Measured at ~55 inverted lines per 200
-	// concurrent appends. Restoring reads the file in file order, so the
-	// in-memory log came back out of sequence and every seq-based lookup
-	// after it — `since=`, Last-Event-ID resume, the tail cut — was
-	// working against an unsorted list.
-	//
-	// It also closes the window where Delete could close the file between
-	// the unlock and the write, since Delete takes this same lock.
-	//
-	// The cost is a small buffered write inside the lock. The fanout to
-	// subscribers above already runs here, and nothing in this function
-	// waits on anything but memory and one Write syscall.
-	if st.file != nil {
-		// A write that fails (a full disk) keeps the event in memory, as
-		// a closed log does, and says so once. (Found by review.)
-		if _, err := st.file.Write(line); err != nil && !s.warnedWrite {
-			s.warnedWrite = true
-			fmt.Fprintf(os.Stderr, "session %s: the log could not be written (%v); events from here on may be only in memory\n", sessionID, err)
-		}
-	} else if s.dir != "" && !s.warnedClosed {
-		// A store with a directory whose session has no file is a session
-		// whose log was closed under a writer that is still going. That
-		// used to be impossible; a handoff made it possible, and the
-		// silence made it invisible — a model's whole reply went to a nil
-		// handle and the conversation came back next start ending at the
-		// user's message.
-		//
-		// Once per store, because if it happens at all it happens for
-		// every delta of every remaining turn, and one line is the signal.
-		s.warnedClosed = true
-		fmt.Fprintf(os.Stderr,
-			"session %s: the log was closed while this conversation was still being written; "+
-				"events from here on are only in memory\n", sessionID)
 	}
 	onWork := s.onWork
 	s.mu.Unlock()
@@ -1712,6 +1730,150 @@ func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
 		}
 	}
 	return out, nil
+}
+
+// EventsWhole is Events(sessionID, 0) with the images tools gave back,
+// for what rebuilds a model's history from the log or copies it: a
+// restart, a retrieve, a rewind, a redo, a fork. The log in memory keeps
+// only their kind (thinImages), so the images are read from the file and
+// put back on the results they belong to. Only those lines are parsed,
+// and each image is decoded once, straight to its bytes: parsing the
+// whole file again took a start 0.4 s longer on 124 MB of screenshots.
+func (s *Store) EventsWhole(sessionID string) ([]events.Event, error) {
+	st, err := s.lockLoaded(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if st.whole != nil {
+		defer s.mu.Unlock()
+		evs := slices.Clone(st.whole)
+		last := uint64(0)
+		for _, ev := range evs {
+			last = max(last, ev.Seq)
+		}
+		for _, ev := range st.log {
+			if ev.Seq > last {
+				evs = append(evs, ev)
+			}
+		}
+		return evs, nil
+	}
+	evs := slices.Clone(st.log)
+	if !st.hasImages || st.logPath == "" {
+		s.mu.Unlock()
+		return evs, nil
+	}
+	path := st.logPath
+	s.mu.Unlock()
+	images, err := readToolImages(path)
+	if err != nil {
+		return nil, err
+	}
+	for i, ev := range evs {
+		if ev.Type != events.TypeToolEnd {
+			continue
+		}
+		id, _ := ev.Data["tool_use_id"].(string)
+		if imgs, ok := images[toolImagesKey{ev.Seq, id}]; ok {
+			ev.Data = maps.Clone(ev.Data)
+			ev.Data["images"] = imgs
+			evs[i] = ev
+		}
+	}
+	return evs, nil
+}
+
+// toolImagesKey is a tool result in a log: its seq, and the call it
+// answers, for a damaged log that repeats a seq.
+type toolImagesKey struct {
+	seq uint64
+	id  string
+}
+
+// readToolImages is the images of every tool result in the log file at
+// path. A result whose line does not parse, the torn last one, has none.
+func readToolImages(path string) (map[toolImagesKey][]events.Image, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read session log: %w", err)
+	}
+	out := map[toolImagesKey][]events.Image{}
+	for len(data) > 0 {
+		line := data
+		if n := bytes.IndexByte(data, '\n'); n >= 0 {
+			line, data = data[:n], data[n+1:]
+		} else {
+			data = nil
+		}
+		if !bytes.Contains(line, []byte(`"tool.end"`)) || !bytes.Contains(line, []byte(`"images"`)) {
+			continue
+		}
+		var ev struct {
+			Seq  uint64      `json:"seq"`
+			Type events.Type `json:"type"`
+			Data struct {
+				ID     string         `json:"tool_use_id"`
+				Images []events.Image `json:"images"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(line, &ev) != nil || ev.Type != events.TypeToolEnd || len(ev.Data.Images) == 0 {
+			continue
+		}
+		out[toolImagesKey{ev.Seq, ev.Data.ID}] = ev.Data.Images
+	}
+	return out, nil
+}
+
+// thinImages is a tool result without the bytes of the images it gave
+// back: their kind is kept, as [{"media_type"}], and the images
+// themselves are on the log file and in the model's history. A
+// screenshot is about half a megabyte, and the log in memory held every
+// one a conversation had taken: 124 MB of them, read back at every start,
+// in the conversations open on one computer. Nothing reads them from
+// here: clients draw a tool's result from its text, and what needs the
+// images reads the file (EventsWhole). The images a person attaches to a
+// message stay, because the transcript draws them.
+func thinImages(ev events.Event) (events.Event, bool) {
+	if ev.Type != events.TypeToolEnd {
+		return ev, false
+	}
+	var kinds []any
+	heavy := false
+	switch imgs := ev.Data["images"].(type) {
+	case []events.Image:
+		for _, img := range imgs {
+			kinds = append(kinds, map[string]any{"media_type": img.MediaType})
+			heavy = heavy || len(img.Data) > 0
+		}
+	case []any:
+		for _, it := range imgs {
+			m, _ := it.(map[string]any)
+			mt, _ := m["media_type"].(string)
+			kinds = append(kinds, map[string]any{"media_type": mt})
+			d, _ := m["data"].(string)
+			heavy = heavy || d != ""
+		}
+	}
+	if !heavy {
+		return ev, false
+	}
+	ev.Data = maps.Clone(ev.Data)
+	ev.Data["images"] = kinds
+	return ev, true
+}
+
+// thinLog is log with thinImages applied, and whether it changed anything.
+func thinLog(log []events.Event) ([]events.Event, bool) {
+	changed := false
+	for i, ev := range log {
+		if thin, ok := thinImages(ev); ok {
+			log[i], changed = thin, true
+		}
+	}
+	return log, changed
 }
 
 // EventsOnce is Events(sessionID, 0) for a reader passing over logs nobody
@@ -1868,10 +2030,12 @@ func (s *Store) Reload(id string) error {
 		if err != nil {
 			return err
 		}
-		if fresh.log, fresh.nextSeq, err = readLog(fresh.logPath); err != nil {
+		var log []events.Event
+		if log, fresh.nextSeq, err = readLog(fresh.logPath); err != nil {
 			_ = fresh.file.Close()
 			return err
 		}
+		fresh.log, fresh.hasImages = thinLog(log)
 		fresh.loaded = true
 		fillLastActive(fresh)
 
@@ -2097,11 +2261,26 @@ func (s *Store) readLog(st *sessionState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !st.loaded {
-		st.log, st.nextSeq = log, nextSeq
+		whole := slices.Clone(log)
+		st.log, st.hasImages = thinLog(log)
+		if st.hasImages {
+			st.whole = whole
+		}
+		st.nextSeq = nextSeq
 		st.loaded = true
 		fillLastActive(st)
 	}
 	return nil
+}
+
+// ForgetWhole lets go of the logs as the start read them, once the
+// histories have been rebuilt from them. See sessionState.whole.
+func (s *Store) ForgetWhole() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, st := range s.sessions {
+		st.whole = nil
+	}
 }
 
 // restoreOne loads one session's metadata into s, opening its jsonl file
@@ -2303,7 +2482,7 @@ func (s *Store) Archive(sessionID string) (*Session, error) {
 			continue
 		}
 		if child.logPath != "" {
-			child.log = nil
+			child.log, child.whole = nil, nil
 			child.loaded = false
 		}
 	}

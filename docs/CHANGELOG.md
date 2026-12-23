@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.205.2
+
+A localcode whose conversations hold screenshots uses less memory: 102 MB in place of 226 MB at the start, measured on 11 open conversations with 219 screenshots.
+
+**Fixed**
+
+* The images a tool gives back (a screenshot from the browser, apps or remote desktop tools, an image `view_image` opened) stay in the conversation's log file and in the model's history, and leave the log held in memory. That log kept every one a conversation had taken, about half a megabyte each, read back at every start. A restart, a retrieve, `/rewind`, `/redo` and a fork read them from the file, and send the model what it was sent before. The start takes as long as before.
+
+**Changed**
+
+* `tool.end` on the event stream lists a result's images as `[{"media_type"}]`, without their bytes. Neither the Web UI nor the TUI drew them. The images a person attaches to a message are sent as before.
+
 ## v0.205.1
 
 A localcode left running for days holds less memory, and deleting a conversation stops the scheduled run going in it.

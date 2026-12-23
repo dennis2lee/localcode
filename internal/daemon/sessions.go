@@ -139,7 +139,9 @@ func (d *Daemon) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	var evs []events.Event
 	busy, err := d.turns.whileSessionIdle(id, func() error {
 		var err error
-		evs, err = d.Loop.Store.Events(id, 0)
+		// Whole: the copy is the fork's log, and the images tools gave
+		// back are part of it.
+		evs, err = d.Loop.Store.EventsWhole(id)
 		return err
 	})
 	if busy {

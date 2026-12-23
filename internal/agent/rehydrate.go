@@ -38,6 +38,8 @@ func (l *Loop) RehydrateAll() {
 		}
 		l.RehydrateSession(s.ID)
 	}
+	// The logs as the start read them, images and all, were for this.
+	l.Store.ForgetWhole()
 }
 
 // RehydrateSession restores one session's model history and usage totals
@@ -55,7 +57,7 @@ func (l *Loop) RehydrateAll() {
 // than erroring — a stale or corrupt log for one session shouldn't block
 // the daemon from starting.
 func (l *Loop) RehydrateSession(sessionID string) {
-	evs, err := l.Store.Events(sessionID, 0)
+	evs, err := l.Store.EventsWhole(sessionID)
 	if err != nil || len(evs) == 0 {
 		return
 	}

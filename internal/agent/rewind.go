@@ -255,7 +255,7 @@ func (l *Loop) routeRewind(ctx context.Context, sessionID, text string) (bool, e
 	// Re-read, so the marker just appended is part of what history is
 	// rebuilt from. Rebuilding from the old slice would leave this
 	// process one turn ahead of what a restart would produce.
-	after, err := l.Store.Events(sessionID, 0)
+	after, err := l.Store.EventsWhole(sessionID)
 	if err != nil {
 		after = append(evs, events.Event{Seq: ^uint64(0), Type: events.TypeRewound,
 			Data: map[string]any{"from_seq": from}})

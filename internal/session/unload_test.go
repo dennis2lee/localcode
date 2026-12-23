@@ -2,6 +2,8 @@ package session
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"strconv"
 	"sync"
@@ -153,5 +155,118 @@ func TestDeleteAllBesideOtherDeletes(t *testing.T) {
 		if n := len(s.AllSessions()); n != 0 {
 			t.Fatalf("%d sessions left", n)
 		}
+	}
+}
+
+// A tool's images go to the file, and the log in memory, its readers and
+// its subscribers get their kind alone. A store with no file keeps them, as
+// does one whose write failed: there is nowhere else to read them from.
+func TestAToolsImagesAreLeftOnTheFile(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\nthe picture")
+	end := func(s *Store) events.Event {
+		ev, err := s.Append("a", events.TypeToolEnd, map[string]any{
+			"tool_use_id": "c1", "content": "shot",
+			"images": []events.Image{{MediaType: "image/png", Data: png}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	kind := func(when string, ev events.Event, whole bool) {
+		t.Helper()
+		b, _ := json.Marshal(ev.Data["images"])
+		if has := bytes.Contains(b, []byte(base64.StdEncoding.EncodeToString(png))); has != whole || !bytes.Contains(b, []byte("image/png")) {
+			t.Errorf("%s: images %s", when, b)
+		}
+	}
+
+	dir := t.TempDir()
+	s, _ := NewStore(dir)
+	s.CreateSession("a", "", "x", true)
+	live, _, unsub, _ := s.Subscribe("a")
+	ev := end(s)
+	kind("returned", ev, false)
+	kind("to a subscriber", <-live, false)
+	unsub()
+	evs, _ := s.Events("a", 0)
+	kind("in memory", evs[0], false)
+	whole, err := s.EventsWhole("a")
+	if err != nil || len(whole) != 1 {
+		t.Fatal(err, len(whole))
+	}
+	kind("whole", whole[0], true)
+	// Every event comes from memory, whatever the file has: one not on it
+	// yet included. The file gives only the images.
+	s.mu.Lock()
+	s.sessions["a"].log = append(s.sessions["a"].log, events.Event{Seq: 2, Type: events.TypeTurnDone})
+	s.mu.Unlock()
+	if whole, _ := s.EventsWhole("a"); len(whole) != 2 || whole[1].Seq != 2 {
+		t.Errorf("whole: %d events", len(whole))
+	}
+	evs, _ = s.Events("a", 0)
+	kind("in memory, after the whole was read", evs[0], false)
+	s.Close()
+
+	again, _, err := LoadAllFromDisk(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs, _ = again.Events("a", 0)
+	kind("read back", evs[0], false)
+	whole, _ = again.EventsWhole("a")
+	kind("read back whole", whole[0], true)
+	if again.sessions["a"].whole == nil {
+		t.Error("the start did not keep what it read for the rebuild")
+	}
+	// What is appended after the start is in it too.
+	if _, err := again.Append("a", events.TypeTurnDone, nil); err != nil {
+		t.Fatal(err)
+	}
+	if whole, _ := again.EventsWhole("a"); len(whole) != 2 || whole[1].Type != events.TypeTurnDone {
+		t.Errorf("whole after an append: %d events", len(whole))
+	}
+	if _, err := again.Archive("a"); err != nil {
+		t.Fatal(err)
+	}
+	if again.sessions["a"].whole != nil {
+		t.Error("an archive kept what the start read")
+	}
+	if _, err := again.Retrieve("a"); err != nil {
+		t.Fatal(err)
+	}
+	again.sessions["a"].whole = whole // as the start left it
+	again.ForgetWhole()
+	if again.sessions["a"].whole != nil {
+		t.Error("what the start read is kept after the rebuild")
+	}
+	whole, _ = again.EventsWhole("a")
+	kind("read back whole, from the file", whole[0], true)
+	// What a person attaches to a message stays: the transcript draws it.
+	if ev, err := again.Append("a", events.TypeUserMessage, map[string]any{
+		"text": "look", "images": []events.Image{{MediaType: "image/png", Data: png}},
+	}); err != nil {
+		t.Fatal(err)
+	} else {
+		kind("a person's", ev, true)
+	}
+
+	if _, err := again.Archive("a"); err != nil {
+		t.Fatal(err)
+	}
+	whole, _ = again.EventsWhole("a")
+	kind("archived whole", whole[0], true)
+	again.Close()
+
+	none, _ := NewStore("")
+	none.CreateSession("a", "", "x", true)
+	kind("with no file", end(none), true)
+
+	failing, _ := NewStore(t.TempDir())
+	failing.CreateSession("a", "", "x", true)
+	failing.sessions["a"].file.Close() // writes fail from here
+	kind("when the write failed", end(failing), true)
+	if whole, _ := failing.EventsWhole("a"); len(whole) != 1 {
+		t.Errorf("whole after a failed write: %d events", len(whole))
 	}
 }
