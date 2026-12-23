@@ -675,6 +675,58 @@ func TestNativeHostEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	destroyed("after closing the ended connection")
+
+	// On screen, and ended from the server's side: the control goes out of
+	// sight. It was left drawn over the panel, above the page, until the
+	// person closed it, since the page shows nothing of an ended one and
+	// hides only what is shown.
+	w.on(func() { procSetForegroundWnd.Call(w.hwnd) })
+	time.Sleep(500 * time.Millisecond)
+	c3, err := h.Connect(ctx, ConnectRequest{Session: "s1", Host: "127.0.0.2", User: "rdpe2e", By: ByModel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view.ID = c3.ID
+	w.on(func() { h.View(view) })
+	signIn(t, h, c3.ID, password)
+	time.Sleep(2 * time.Second)
+	n3 := connNative(h, c3.ID)
+	var drawn uintptr
+	w.on(func() { drawn, _, _ = procIsWindowVisible.Call(n3.host) })
+	if drawn == 0 {
+		t.Fatal("the connection on screen is not visible")
+	}
+	if r, _, err := procWTSDisconnectSession.Call(0, uintptr(remoteSession(t)), 0); r == 0 {
+		t.Fatalf("the server could not end the session: %v", err)
+	}
+	ended = time.Now().Add(20 * time.Second)
+	for connState(t, h, c3.ID).State != StateEnded && time.Now().Before(ended) {
+		time.Sleep(200 * time.Millisecond)
+	}
+	if cur := connState(t, h, c3.ID); cur.State != StateEnded || cur.Shown {
+		t.Fatalf("after the server ended it: %+v", cur)
+	}
+	hidden := time.Now().Add(5 * time.Second)
+	for {
+		w.on(func() { drawn, _, _ = procIsWindowVisible.Call(n3.host) })
+		if drawn == 0 || time.Now().After(hidden) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if drawn != 0 {
+		t.Error("ended on screen: the control is still drawn over the panel")
+	}
+	// And a view of the panel shows nothing of it.
+	w.on(func() { h.View(view) })
+	w.on(func() { drawn, _, _ = procIsWindowVisible.Call(n3.host) })
+	if drawn != 0 {
+		t.Error("ended on screen: drawn after a view of the panel")
+	}
+	if err := h.Close(ctx, c3.ID); err != nil {
+		t.Fatal(err)
+	}
+	destroyed("after closing the connection ended on screen")
 }
 
 // screenOver reads what is on the screen where w is: what the person

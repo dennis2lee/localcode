@@ -648,6 +648,7 @@ func (h *Native) event(n *native, dispid int32, args []variant) {
 		n.c.State = StateEnded
 		n.c.Ended = strings.TrimSpace(why)
 		n.c.Prompt = false
+		shown := n.c.Shown
 		n.c.Shown = false
 		n.c.Parked = false
 		parked := n.park != 0
@@ -655,21 +656,27 @@ func (h *Native) event(n *native, dispid int32, args []variant) {
 		h.logf("rdp: %s ended: %s (reason %d)", n.c.ID, why, reason)
 		// Not from inside the control's own call: it is still on the
 		// stack below this event. Dispatch posts; it runs later.
-		if closing {
+		switch {
+		case closing:
 			h.dispatch(func() { h.destroy(n) })
-		} else if parked {
+		case parked:
 			h.dispatch(func() { h.unpark(n) })
+		case shown:
+			h.dispatch(func() { h.hideEnded(n) })
 		}
 	case evFatalError:
 		h.mu.Lock()
 		n.c.State = StateEnded
 		n.c.Ended = fmt.Sprintf("Windows' Remote Desktop client failed (error %d)", argInt(args, 0))
+		shown := n.c.Shown
 		n.c.Shown = false
 		n.c.Parked = false
 		parked := n.park != 0
 		h.mu.Unlock()
 		if parked {
 			h.dispatch(func() { h.unpark(n) })
+		} else if shown {
+			h.dispatch(func() { h.hideEnded(n) })
 		}
 	case evAuthWarningShown:
 		h.mu.Lock()
@@ -1094,6 +1101,24 @@ func (h *Native) Park(ctx context.Context, id string) (Conn, error) {
 		return Conn{}, err
 	}
 	return out, ferr
+}
+
+// hideEnded takes a connection that ended while it was on screen out of
+// sight. It stayed drawn over the panel, above the page, until the person
+// closed it: the page shows nothing of an ended connection, and a view
+// hides only the ones shown. On the window's thread.
+func (h *Native) hideEnded(n *native) {
+	h.mu.Lock()
+	host := n.host
+	if h.shown == n.c.ID {
+		h.shown = ""
+	}
+	h.mu.Unlock()
+	if host == 0 {
+		return
+	}
+	h.blurIfIn(host)
+	procShowWindow.Call(host, 0)
 }
 
 // unpark takes a parked connection that ended back into the window,

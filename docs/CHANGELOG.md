@@ -8,9 +8,11 @@ A localcode whose conversations hold screenshots uses less memory: 102 MB in pla
 
 * The images a tool gives back (a screenshot from the browser, apps or remote desktop tools, an image `view_image` opened) stay in the conversation's log file and in the model's history, and leave the log held in memory. That log kept every one a conversation had taken, about half a megabyte each, read back at every start. A restart, a retrieve, `/rewind`, `/redo` and a fork read them from the file, and send the model what it was sent before. The start takes as long as before.
 
+* A remote desktop connection that the other computer ends while it is on screen goes out of sight. Windows' control stayed drawn over the panel, above the page, until the connection was closed.
+
 **Changed**
 
-* `tool.end` on the event stream lists a result's images as `[{"media_type"}]`, without their bytes. Neither the Web UI nor the TUI drew them. The images a person attaches to a message are sent as before.
+* `tool.end` on the event stream, and in `localcode run --format stream-json` with a session on disk, lists a result's images as `[{"media_type"}]`, without their bytes, once the event is in the log file. Neither the Web UI nor the TUI drew them. The images a person attaches to a message are sent as before.
 
 ## v0.205.1
 
