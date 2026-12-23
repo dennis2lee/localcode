@@ -14,7 +14,7 @@ Open conversations hold half as much of their logs in memory: 15 MB in place of 
 
 **Changed**
 
-* A prompt that ends in a line break, so the line to type on is empty, is taken as drawn when nothing more has been drawn for 2 seconds, as `PS1=""` is. It was taken after 150 milliseconds. The model's `run` in such a shell waits that long after a command. zsh ends a prompt exactly as wide as the screen with a line break, so that prompt is one of these.
+* A prompt that ends in a line break, so the line to type on is empty, is taken as drawn when nothing more has been drawn for 2 seconds, as `PS1=""` is. It was taken after 150 milliseconds. The model's `run` in such a shell waits that long after a command. A prompt exactly as wide as the screen is taken the same way: bash and zsh leave the cursor at the start of the next row.
 * A fork's log file has a finished reply as its end, without the fragments it arrived in. `/usage all` and the usage window count a fork made by an earlier version as before.
 
 ## v0.205.2

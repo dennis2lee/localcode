@@ -171,11 +171,15 @@ func TestAPromptThatEndsItsLineIsTakenAfterAWait(t *testing.T) {
 	}
 }
 
-// A prompt as wide as the screen leaves the cursor at the start of an
-// empty row too, the next one, and with no line break: bash sends the
-// prompt, a space and a return. Nothing was printed on the way to it, so
-// it is taken as any other prompt is, and was taken after promptWait.
-func TestAPromptAsWideAsTheScreenIsTakenAsAnyOther(t *testing.T) {
+// A prompt exactly as wide as the screen leaves the cursor where a printed
+// line does, at the start of the next row, which is empty: bash sends the
+// prompt, a space and a return, and zsh ends it with a line break. The
+// screen cannot tell it from a line printed on the way to the prompt, so
+// it is taken after promptWait with nothing more drawn, as a prompt that
+// ends its line is. A rule that goes by the bytes instead (a line feed
+// since the mark) took a line ended any other way for the prompt.
+func TestAPromptAsWideAsTheScreenIsTakenAfterAWait(t *testing.T) {
+	setWait(t, &promptWait, 4*promptSettle)
 	s := startServer(t)
 	m := testManager(t, testHome(t, s, true))
 	term := connected(t, m, s)
@@ -193,50 +197,11 @@ func TestAPromptAsWideAsTheScreenIsTakenAsAnyOther(t *testing.T) {
 	if x != 0 || row != "" {
 		t.Fatalf("the cursor is at column %d of a row with %q, want the start of an empty row", x, row)
 	}
-	if after >= promptWait/2 {
-		t.Fatalf("a prompt as wide as the screen was taken %s after it was drawn, want about %s", after, promptSettle)
+	if after < promptWait {
+		t.Fatalf("a prompt as wide as the screen was taken %s after it was drawn, before %s", after, promptWait)
 	}
 	if res := run(t, term, "echo still"); res.Output != "still" {
 		t.Fatalf("at a prompt as wide as the screen: %+v", res)
-	}
-}
-
-// The line break that tells a printed line from a prompt is one after the
-// mark. One read can hold the command's last line, the mark and the
-// prompt, and a break before the mark says nothing about the prompt.
-func TestOnlyALineBreakAfterTheMarkIsOne(t *testing.T) {
-	s := playedFor(t, true)
-	mark := "\x1b]133;D;0;lc=" + s.term.marks.nonce + "\x07"
-	broke := func() bool {
-		s.term.mu.Lock()
-		defer s.term.mu.Unlock()
-		return s.term.markBroke
-	}
-	for _, c := range []struct {
-		name, read string
-		want       bool
-	}{
-		{"a line, the mark, the prompt", "out\r\n" + mark + "$ ", false},
-		{"a line, the mark, a line", "out\r\n" + mark + "notice\r\n", true},
-		{"the mark, a line, the mark, the prompt", mark + "notice\r\n" + mark + "$ ", false},
-		{"the mark, the prompt, the mark, a line", mark + "$ " + mark + "notice\r\n", true},
-	} {
-		s.term.output([]byte(c.read))
-		if got := broke(); got != c.want {
-			t.Errorf("%s in one read: a line break since the mark is %v, want %v", c.name, got, c.want)
-		}
-	}
-	// And read by read.
-	for _, c := range []struct {
-		read string
-		want bool
-	}{
-		{"out\r\n", true}, {mark, false}, {"$ ", false}, {"notice\r\n", true}, {"$ ", true}, {mark, false},
-	} {
-		s.term.output([]byte(c.read))
-		if got := broke(); got != c.want {
-			t.Errorf("after %q: a line break since the mark is %v, want %v", c.read, got, c.want)
-		}
 	}
 }
 

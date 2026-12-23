@@ -183,9 +183,6 @@ type Terminal struct {
 	markX       int
 	markY       int
 	markPending bool
-	// markBroke is a line break in the output since the mark: a whole
-	// line was printed after it, or the prompt ends its line.
-	markBroke bool
 	// markAbs is markY counted from the terminal's first line: a prompt
 	// drawn on the row after the mark, with the screen scrolled by one,
 	// can leave the cursor at markX and markY.
@@ -542,10 +539,6 @@ func (t *Terminal) feed(p []byte) error {
 		t.finishRun(w)
 	}
 	t.lastOutput = time.Now()
-	// p is what came after the last mark in this read.
-	if bytes.IndexByte(p, '\n') >= 0 {
-		t.markBroke = true
-	}
 	if !t.running {
 		t.armSettle(promptSettle)
 	}
@@ -652,7 +645,7 @@ func (t *Terminal) track(p []byte) (ok bool, mark int) {
 			}
 			t.running = false
 			t.promptKnown = false
-			t.markAt, t.markPending, t.markBroke = time.Now(), true, false
+			t.markAt, t.markPending = time.Now(), true
 			t.lastPrompt = ev.prompt
 			mark = ev.end
 			t.integrated = true
@@ -797,9 +790,8 @@ func (t *Terminal) settled() {
 	// break. The two are told apart as an empty prompt is, by the clock:
 	// promptWait with nothing more drawn. The line was taken for the
 	// prompt, and a run typed its command into the shell's work on the
-	// real one. Only after a line break: a prompt as wide as the screen
-	// leaves the cursor there too, with none (bash), and is the prompt.
-	if left := promptWait - time.Since(t.lastOutput); left > 0 && t.markBroke && !t.atMark() && t.onEmptyRow() {
+	// real one.
+	if left := promptWait - time.Since(t.lastOutput); left > 0 && !t.atMark() && t.onEmptyRow() {
 		t.armSettle(left)
 		return
 	}
