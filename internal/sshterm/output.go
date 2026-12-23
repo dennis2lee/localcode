@@ -1,6 +1,7 @@
 package sshterm
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/hex"
 	"strings"
@@ -154,11 +155,12 @@ func (c *capture) write(p []byte) {
 }
 
 // text is the output as text. The shell's echo of the command, the first
-// line, is left out when skipEcho.
-func (c *capture) text(skipEcho bool) string {
-	out := renderText(c.head)
+// line, is left out when skipEcho. promptSP is the payload of the mark the
+// integration puts at the front of zsh's PROMPT_EOL_MARK (renderText).
+func (c *capture) text(skipEcho bool, promptSP string) string {
+	out := renderText(c.head, promptSP)
 	if c.dropped > 0 || len(c.tail) > 0 {
-		tail := renderText(c.tail)
+		tail := renderText(c.tail, promptSP)
 		if c.dropped > 0 {
 			out += "\n[... " + itoa(c.dropped) + " bytes of output left out ...]\n"
 		}
@@ -192,7 +194,28 @@ func itoa(n int) string {
 // removed, a carriage return going back to the start of the line (so a
 // progress bar leaves its last state), a backspace going back one, an
 // erase-to-end-of-line erasing, tabs to the next multiple of eight.
-func renderText(p []byte) string {
+//
+// And zsh's PROMPT_SP left out. Before each prompt, before the precmd
+// functions that print the mark ending a command, zsh prints
+// PROMPT_EOL_MARK (a % in reverse video by default), spaces to the right
+// margin, a return, as many spaces as the mark is wide, and a return. On a
+// screen, after output that did not end its line, the spaces wrap to the
+// next row and the returns stay there: the prompt starts a line of its
+// own. Rendered with no margin, the first return went back to the start of
+// the output's own line and the spaces wrote over it: printf abc ran as
+// " bc%". The integration puts a mark of its own at the front of
+// PROMPT_EOL_MARK (integrate.go): ESC ] promptSP BEL, held in the variable
+// cut between its ESC and its "]", which zsh's prompt expansion joins.
+// The mark is found as bytes before any escape sequence is read, so
+// output that stops inside one (a lone ESC, half a CSI, an OSC with no
+// end) cannot take it in: what comes before it is rendered on its own, a
+// line with text on it is ended there, as the screen ends it, and from the
+// mark to the first return after it (zsh's mark and the spaces to the
+// margin) is left out. What is left of PROMPT_SP, spaces and a return,
+// writes nothing on the new line. With no mark (bash, PROMPT_SP off, the
+// prompt after a command that set PROMPT_EOL_MARK) the output is rendered
+// as it was.
+func renderText(p []byte, promptSP string) string {
 	var lines []string
 	var line []rune
 	col := 0
@@ -207,47 +230,68 @@ func renderText(p []byte) string {
 		}
 		col++
 	}
-	for i := 0; i < len(p); {
-		b := p[i]
-		switch {
-		case b == 0x1b:
-			i = skipEscape(p, i, func(final byte, params string) {
-				if final == 'K' && (params == "" || params == "0") && col < len(line) {
-					line = line[:col]
+	render := func(p []byte) {
+		for i := 0; i < len(p); {
+			b := p[i]
+			switch {
+			case b == 0x1b:
+				i = skipEscape(p, i, func(final byte, params string) {
+					if final == 'K' && (params == "" || params == "0") && col < len(line) {
+						line = line[:col]
+					}
+					if final == 'K' && params == "2" {
+						line = line[:0]
+					}
+				})
+				continue
+			case b == '\n':
+				lines = append(lines, strings.TrimRight(string(line), " "))
+				line, col = line[:0:0], 0
+			case b == '\r':
+				col = 0
+			case b == '\b':
+				if col > 0 {
+					col--
 				}
-				if final == 'K' && params == "2" {
-					line = line[:0]
+			case b == '\t':
+				next := (col/8 + 1) * 8
+				for col < next {
+					put(' ')
 				}
-			})
-			continue
-		case b == '\n':
+			case b < 0x20 || b == 0x7f:
+				// Other control characters print nothing.
+			default:
+				r, size := utf8.DecodeRune(p[i:])
+				if r == utf8.RuneError && size <= 1 {
+					r = '�'
+					size = 1
+				}
+				put(r)
+				i += size
+				continue
+			}
+			i++
+		}
+	}
+	mark := []byte("\x1b]" + promptSP + "\x07")
+	for promptSP != "" {
+		k := bytes.Index(p, mark)
+		if k < 0 {
+			break
+		}
+		render(p[:k])
+		if col > 0 || len(line) > 0 {
 			lines = append(lines, strings.TrimRight(string(line), " "))
 			line, col = line[:0:0], 0
-		case b == '\r':
-			col = 0
-		case b == '\b':
-			if col > 0 {
-				col--
-			}
-		case b == '\t':
-			next := (col/8 + 1) * 8
-			for col < next {
-				put(' ')
-			}
-		case b < 0x20 || b == 0x7f:
-			// Other control characters print nothing.
-		default:
-			r, size := utf8.DecodeRune(p[i:])
-			if r == utf8.RuneError && size <= 1 {
-				r = '�'
-				size = 1
-			}
-			put(r)
-			i += size
-			continue
 		}
-		i++
+		p = p[k+len(mark):]
+		if r := bytes.IndexByte(p, '\r'); r >= 0 {
+			p = p[r+1:]
+		} else {
+			p = nil
+		}
 	}
+	render(p)
 	lines = append(lines, strings.TrimRight(string(line), " "))
 	return strings.Join(lines, "\n")
 }

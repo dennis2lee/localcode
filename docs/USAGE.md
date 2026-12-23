@@ -5547,7 +5547,7 @@ Anything else typed while a command runs keeps the line yours until your Enter o
 
 | Case | What `run` does |
 |---|---|
-| bash or zsh | Returns when the command ends, with its output and exit status |
+| bash or zsh | Returns when the command ends, with its output and exit status. In zsh, output that does not end its line is returned without the `%` zsh shows after it (`PROMPT_SP`), but for the cases listed under the integration line below. |
 | Another shell (fish, csh, a Windows server's shell) | Returns when output has been quiet for 2 seconds, with no exit status |
 | A nested shell (`sudo -i`, `su`, `ssh`, `docker exec`) | The nested shell prints no marks, so from outside the command that started it has not ended. After 3 quiet seconds at a line that ends like a prompt, `run` returns and says so: the command may still be running (a progress line), or a nested shell is waiting. The next `run` is refused until the end is reported. In a nested shell the model works with `type` (with `enter`), `read` and `wait`. The marks come back when the nested shell exits. |
 | A full-screen program (an editor, `top`) | Returns at once and says so. The model works it with `read`, `key` and `wait`. |
@@ -5571,6 +5571,7 @@ Anything else typed while a command runs keeps the line yours until your Enter o
 * It starts with a space, which keeps it out of the history where `HISTCONTROL=ignorespace` or zsh's `HIST_IGNORE_SPACE` is set.
 * It keeps `$?` for prompt commands after it.
 * It has the shell report its working directory in a third mark, before the prompt, whenever the directory changed. That is the directory a restart goes back to.
+* In zsh, it puts an invisible mark at the front of `PROMPT_EOL_MARK`, again as each command starts, so `run` leaves out what zsh prints after output that does not end its line (`PROMPT_SP`: the `%` and the spaces after it). `PROMPT_EOL_MARK` keeps the mark you set after it. Where you export `PROMPT_EOL_MARK`, the programs the shell starts see it with the mark. Without the mark, zsh's spaces write over the start of such output's last line (`printf abc` returns ` bc%`). That is the case for a command that sets `PROMPT_EOL_MARK` itself, for every command when a function of yours in `preexec_functions` (`add-zsh-hook preexec`) sets it, and for a read-only `PROMPT_EOL_MARK`, which is left as it is.
 * It is typed only when the login shell is bash or zsh and the first screen ends in a prompt.
 
 **Where the prompt is.** The mark comes before the prompt, and a shell can take a while between the two (a prompt command of yours, a status line from git on a big tree). The terminal takes the prompt as drawn when something has moved the cursor since the mark, the cursor is not at the start of an empty row, and output has then been quiet for 150 milliseconds. A new size for the terminal does not count as something drawn. `run` waits up to 3 seconds for the prompt before it types.

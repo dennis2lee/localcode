@@ -2018,7 +2018,7 @@ wait:
 		t.captureRun(w)
 		res.Output = w.output
 	} else {
-		res.Output = w.out.text(!w.started)
+		res.Output = w.out.text(!w.started, promptSPMark+t.marks.nonce)
 	}
 	res.Status = w.status
 	res.Finished = w.ended

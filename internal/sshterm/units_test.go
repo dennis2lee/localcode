@@ -272,13 +272,111 @@ func TestRenderText(t *testing.T) {
 		"tab\tx":                 "tab     x",
 		"bad \xff byte":          "bad � byte",
 	} {
-		if got := renderText([]byte(in)); got != want {
+		if got := renderText([]byte(in), ""); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 	c := capture{max: 20}
 	c.write([]byte("echo x\r\n" + strings.Repeat("y", 30) + "\r\nend"))
-	if got := c.text(true); !strings.Contains(got, "left out") || !strings.HasSuffix(got, "end") {
+	if got := c.text(true, ""); !strings.Contains(got, "left out") || !strings.HasSuffix(got, "end") {
+		t.Errorf("capped: %q", got)
+	}
+}
+
+// zsh prints PROMPT_SP before the precmd functions that print the mark
+// ending a command: PROMPT_EOL_MARK, spaces to the margin, a return, as
+// many spaces as the mark is wide, a return. The integration puts its E
+// mark at the front of PROMPT_EOL_MARK, and a run's output is read without
+// what runs from it to the second return. The bytes are what zsh 5.9 sent
+// on a screen 100 columns wide, with the E mark.
+func TestARunInZshGetsWhatTheCommandPrinted(t *testing.T) {
+	const nonce = "n0"
+	e := "\x1b]133;E;lc=" + nonce + "\x07"
+	sp := func(mark string, w int) string {
+		return e + mark + strings.Repeat(" ", 100-w) + "\r" + strings.Repeat(" ", w) + "\r"
+	}
+	def := sp("\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m", 1)
+	end := "\x1b]133;W;2f746d70;lc=" + nonce + "\x07\x1b]133;D;0;lc=" + nonce + "\x07"
+	for _, c := range []struct {
+		name, printed, want string
+	}{
+		{"output that ends its line", "abc\r\n" + def, "abc"},
+		{"output that does not", "abc" + def, "abc"},
+		{"two lines, the last not ended", "line\r\nabc" + def, "line\nabc"},
+		{"one character", "x" + def, "x"},
+		{"no output", def, ""},
+		{"colour at the end of the output", "\x1b[32mok\x1b[0m" + def, "ok"},
+		{"output wider than the screen", strings.Repeat("w", 150) + def, strings.Repeat("w", 150)},
+		{"output that ends in spaces", "abc   " + def, "abc"},
+		{"output that ends in a return", "50%\r" + def, "50%"},
+		{"output that ends as PROMPT_SP does", "ab%  \r \r" + def, " b%"},
+		// PROMPT_EOL_MARK as the person set it. zsh counts its width, and
+		// in a locale that is not UTF-8 counts bytes: the spaces are what
+		// zsh printed, and nothing here counts them.
+		{"PROMPT_EOL_MARK=''", "abc" + sp("", 0), "abc"},
+		{"a mark that ends in a space", "abc" + sp("%# ", 2), "abc"},
+		{"a red block", "abc" + sp("\x1b[41m ", 1), "abc"},
+		{"a wide character counted as bytes", "abc" + sp("한", 3), "abc"},
+		{"a mark with a variation selector", "abc" + sp("\u26a0\ufe0f", 2), "abc"},
+		{"text inside %{ %}", "abc" + sp("XY%", 1), "abc"},
+		// What a precmd function of the person's prints after it is on a
+		// line of its own, as on the screen.
+		{"a notice printed after it", "abc" + def + "notice\r\n", "abc\nnotice"},
+		{"after output that ends its line", "abc\r\n" + def + "notice\r\n", "abc\nnotice"},
+		{"after output that ends in a return", "abcdefgh\r" + def + "notice\r\n", "abcdefgh\nnotice"},
+		// Only the first return is needed: a PROMPT_SP that printed one
+		// does not take what follows.
+		{"PROMPT_SP with one return", "abc" + e + "%" + strings.Repeat(" ", 99) + "\rnotice\r\n", "abc\nnotice"},
+		// Output that stops inside a string sequence: it ends at the E
+		// mark's ESC, as a terminal's parser ends it.
+		{"output that ends inside an OSC", "abc\x1b]0;title" + def, "abc"},
+		{"inside an OSC 8 link", "one\r\ntwo\x1b]8;;http://example.com" + def, "one\ntwo"},
+		{"inside a DCS", "abc\x1bP1$r" + def, "abc"},
+		{"inside an ST", "abc\x1b]0;t\x1b" + def, "abc"},
+		{"a lone ESC", "abc\x1b" + def, "abc"},
+		{"a lone ESC, no mark of zsh's", "abc\x1b" + sp("", 0), "abc"},
+		{"a lone ESC, a mark that starts with %", "abc\x1b" + sp("%# ", 2), "abc"},
+		{"ESC and an intermediate", "abc\x1b(" + sp("", 0), "abc"},
+		{"half a CSI", "abc\x1b[3" + def, "abc"},
+		{"colour cut short", "one\r\ntwo\x1b" + sp("", 0), "one\ntwo"},
+		// Without the E mark, as before: the string runs on to the next
+		// OSC, taking PROMPT_SP with it.
+		{"inside an OSC, no E mark", "abc\x1b]0;title\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m" + strings.Repeat(" ", 99) + "\r \r", "abc"},
+		// Not ours: left as it was.
+		{"an E mark of another nonce", "abc\x1b]133;E;lc=other\x07%" + strings.Repeat(" ", 99) + "\r \r", " bc%"},
+		{"an E mark ended by ST", "abc\x1b]133;E;lc=" + nonce + "\x1b\\%" + strings.Repeat(" ", 99) + "\r \r", " bc%"},
+		{"no E mark (PROMPT_SP off)", "ab%  \r \r", " b%"},
+	} {
+		var cap capture
+		cap.max = captureLimit
+		cap.write([]byte(c.printed + end))
+		if got := cap.text(false, promptSPMark+nonce); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+	// The variable printed as it is (echo, env), whole or cut anywhere:
+	// it holds the mark cut between ESC and "]", which opens no OSC, and
+	// what the command printed after it is all there.
+	held := "%{\x1b%}%{]133;E;lc=" + nonce + "\x07%}%# "
+	for k := 0; k <= len(held); k++ {
+		var cap capture
+		cap.max = captureLimit
+		cap.write([]byte(held[:k] + "\r\nnext\r\nlast" + def + end))
+		if got := cap.text(false, promptSPMark+nonce); !strings.HasSuffix(got, "next\nlast") || strings.Count(got, "\n") != 2 {
+			t.Errorf("the variable cut at %d: %q", k, got)
+		}
+	}
+	// Two E marks: each one's PROMPT_SP is left out.
+	var cap capture
+	cap.max = captureLimit
+	cap.write([]byte("one" + def + "two" + def + end))
+	if got := cap.text(false, promptSPMark+nonce); got != "one\ntwo" {
+		t.Errorf("two marks: %q", got)
+	}
+	// With the output over the limit, from the half kept last.
+	cap = capture{max: 600}
+	cap.write([]byte(strings.Repeat("z", 2000) + "\r\nlast" + def + end))
+	if got := cap.text(false, promptSPMark+nonce); !strings.HasSuffix(got, "\nlast") {
 		t.Errorf("capped: %q", got)
 	}
 }

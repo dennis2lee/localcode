@@ -46,10 +46,35 @@ import (
 //     multibyte off, both only inside the function), so no process
 //     starts at a prompt. Over 1024 bytes is reported empty: not known.
 //     A restart's reconnect goes back to the last one (restore.go).
+//   - In zsh, __lc_e puts an E mark, "OSC 133;E;lc=N" inside %{ %} so it
+//     has no width, at the front of PROMPT_EOL_MARK (zsh's default when it
+//     is unset): PROMPT_SP starts there, and a run's output is read
+//     without it (renderText). It runs from preexec_functions, before
+//     __lc_c (so under XTRACE its trace comes before the C mark, not in
+//     the output), as each command starts: after every precmd function
+//     has run (a theme's hook that sets PROMPT_EOL_MARK included), before
+//     the PROMPT_SP that follows the command. A command that sets
+//     PROMPT_EOL_MARK itself, and every command when a function of the
+//     person's in preexec_functions sets it (it runs after __lc_e; a
+//     function named preexec runs before), are followed by a PROMPT_SP
+//     without it. An E
+//     mark already at the front, of this line or an earlier one, is
+//     replaced, not added to. The variable holds the mark cut in two by
+//     "%}%{" between its ESC and its "]", which zsh's prompt expansion
+//     takes out, so a command prints the mark only by expanding the
+//     variable as a prompt or by taking that "%}%{" out: one that prints
+//     the variable, whole or cut short (echo, or env when it is exported),
+//     prints ESC % }, which is no mark and opens no OSC.
+//     emulate -L keeps the person's options that change what it does
+//     (WARN_CREATE_GLOBAL, KSH_ARRAYS) out of it. A read-only
+//     PROMPT_EOL_MARK is left as it is, without the mark.
+
+// promptSPMark is the E mark's payload, less the nonce.
+const promptSPMark = "133;E;lc="
 
 // integrationLine is the line for nonce.
 func integrationLine(nonce string) string {
-	return ` __lc_n=` + nonce + `; __lc_p(){ local s=$?; [ "$PWD" = "${__lc_d-}" ] || { __lc_d=$PWD; __lc_w; }; printf '\033]133;D;%s;lc=%s\007' "$s" "$__lc_n"; return $s; }; __lc_c(){ printf '\033]133;C;lc=%s\007' "$__lc_n"; }; if [ -n "${ZSH_VERSION-}" ]; then __lc_w(){ emulate -L zsh; setopt nomultibyte; local d=$PWD h= c x=0123456789abcdef; local -i i n; (( ${#d} <= 1024 )) || d=; for (( i=1; i<=${#d}; i++ )); do c=${d[i]}; (( n = #c )); h+=${x[n/16+1]}${x[n%16+1]}; done; printf '\033]133;W;%s;lc=%s\007' "$h" "$__lc_n"; }; setopt nobanghist; typeset -ga precmd_functions preexec_functions; precmd_functions=(__lc_p ${precmd_functions:#__lc_p}); preexec_functions=(__lc_c ${preexec_functions:#__lc_c}); else __lc_w(){ local LC_ALL=C d=$PWD h= c i; [ ${#d} -le 1024 ] || d=; for ((i=0;i<${#d};i++)); do printf -v c %d "'${d:i:1}"; printf -v c %02x $(( c & 255 )); h+=$c; done; printf '\033]133;W;%s;lc=%s\007' "$h" "$__lc_n"; }; set +H; case ";${PROMPT_COMMAND-};" in *";__lc_p;"*) ;; *) PROMPT_COMMAND="__lc_p${PROMPT_COMMAND:+;$PROMPT_COMMAND}";; esac; PS0="$(__lc_c)${PS0-}"; fi`
+	return ` __lc_n=` + nonce + `; __lc_p(){ local s=$?; [ "$PWD" = "${__lc_d-}" ] || { __lc_d=$PWD; __lc_w; }; printf '\033]133;D;%s;lc=%s\007' "$s" "$__lc_n"; return $s; }; __lc_c(){ printf '\033]133;C;lc=%s\007' "$__lc_n"; }; if [ -n "${ZSH_VERSION-}" ]; then __lc_w(){ emulate -L zsh; setopt nomultibyte; local d=$PWD h= c x=0123456789abcdef; local -i i n; (( ${#d} <= 1024 )) || d=; for (( i=1; i<=${#d}; i++ )); do c=${d[i]}; (( n = #c )); h+=${x[n/16+1]}${x[n%16+1]}; done; printf '\033]133;W;%s;lc=%s\007' "$h" "$__lc_n"; }; __lc_e(){ emulate -L zsh; [[ ${(t)PROMPT_EOL_MARK} != *readonly* ]] || return 0; local m=${PROMPT_EOL_MARK-%B%S%#%s%b}; PROMPT_EOL_MARK=$'%{\e%}%{]133;E;lc='$__lc_n$'\a%}'${m#$'%{\e%}%{]133;E;'*$'\a%}'}; }; setopt nobanghist; typeset -ga precmd_functions preexec_functions; precmd_functions=(__lc_p ${precmd_functions:#__lc_p}); preexec_functions=(__lc_e __lc_c ${preexec_functions:#__lc_[ce]}); else __lc_w(){ local LC_ALL=C d=$PWD h= c i; [ ${#d} -le 1024 ] || d=; for ((i=0;i<${#d};i++)); do printf -v c %d "'${d:i:1}"; printf -v c %02x $(( c & 255 )); h+=$c; done; printf '\033]133;W;%s;lc=%s\007' "$h" "$__lc_n"; }; set +H; case ";${PROMPT_COMMAND-};" in *";__lc_p;"*) ;; *) PROMPT_COMMAND="__lc_p${PROMPT_COMMAND:+;$PROMPT_COMMAND}";; esac; PS0="$(__lc_c)${PS0-}"; fi`
 }
 
 // cdLine is what the integration line ends with in a terminal a restart

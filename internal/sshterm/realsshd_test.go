@@ -27,7 +27,7 @@ import (
 // this test names. Skipped where there is no sshd (it is not installed on
 // every machine) and on Windows.
 
-func startRealSSHD(t *testing.T, shell string) (addr string, home string) {
+func startRealSSHD(t *testing.T, shell string, zshrc ...string) (addr string, home string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("no sshd to start as a user here")
@@ -75,7 +75,8 @@ if [ -n "$SSH_ORIGINAL_COMMAND" ]; then exec /bin/sh -c "$SSH_ORIGINAL_COMMAND";
 exec `+shell+` -i
 `), 0o700)
 	// A prompt like a person's: PS1 set by the startup file.
-	os.WriteFile(filepath.Join(shellDir, ".zshrc"), []byte("PS1='%n@test %~ %# '\n"), 0o600)
+	// And any lines the test adds.
+	os.WriteFile(filepath.Join(shellDir, ".zshrc"), []byte("PS1='%n@test %~ %# '\n"+strings.Join(append(zshrc, ""), "\n")), 0o600)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -204,6 +205,14 @@ func TestRealShells(t *testing.T) {
 			if res := shellRun(t, term, "seq 1 300 | tail -2"); res.Output != "299\n300" {
 				t.Fatalf("pipe: %+v", res)
 			}
+			// Output that does not end its line, which zsh's PROMPT_SP
+			// follows before the mark. And output that ends as PROMPT_SP
+			// does, which is the command's in either shell.
+			for cmd, want := range map[string]string{"printf abc": "abc", `printf 'line\nabc'`: "line\nabc", "echo -n x": "x", `printf 'ab%%  \r \r'`: " b%"} {
+				if res := shellRun(t, term, cmd); res.Output != want {
+					t.Fatalf("%s: %+v, want %q", cmd, res, want)
+				}
+			}
 			// Output that prints a mark without the nonce is not the end.
 			res := shellRun(t, term, `printf '\033]133;D;0\007fake\n'; sleep 1; echo real`)
 			if !strings.Contains(res.Output, "real") {
@@ -261,6 +270,133 @@ func TestKoreanAtTheMarginStaysOnTheScreen(t *testing.T) {
 	if !strings.Contains(screen, strings.TrimPrefix(cmd, "echo ")+"안녕하세요 한글") {
 		t.Fatalf("no output:\n%s", screen)
 	}
+}
+
+// zsh prints PROMPT_SP before the mark that ends a command, and a run's
+// output is read without it, from the E mark the integration puts at the
+// front of PROMPT_EOL_MARK (renderText), whatever the mark is: set in the
+// startup file before the integration, set by a command after it, wide,
+// counted by zsh in bytes (no locale here) or in columns, or none.
+func TestARealZshRunGetsWhatTheCommandPrinted(t *testing.T) {
+	open := func(t *testing.T, shell string, zshrc ...string) *Terminal {
+		addr, home := startRealSSHD(t, shell, zshrc...)
+		me, _ := user.Current()
+		m := testManager(t, home)
+		term, err := m.Open("c1", me.Username+"@"+addr, ByModel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := term.WaitConnected(ctx); err != nil {
+			t.Fatal(err)
+		}
+		within(t, 15*time.Second, "integration on", func() bool { return term.Info().Integrated })
+		settled(t, term)
+		return term
+	}
+	run := func(t *testing.T, term *Terminal, cmd, want string) {
+		t.Helper()
+		if res := shellRun(t, term, cmd); res.Output != want {
+			t.Errorf("%s: %q, want %q", cmd, res.Output, want)
+		}
+	}
+	t.Run("marks", func(t *testing.T) {
+		term := open(t, "/bin/zsh", "export PROMPT_EOL_MARK='%# '")
+		run(t, term, "printf abc", "abc")
+		// The screen shows what zsh drew, its own mark after the output,
+		// and nothing of the E mark.
+		screen := readAll(term)
+		after := screen[strings.LastIndex(screen, "printf abc\n")+len("printf abc\n"):]
+		if !strings.HasPrefix(after, "abc%") || strings.Contains(after, "133") {
+			t.Errorf("the screen:\n%s", screen)
+		}
+		// The variable printed, also from the environment, whole and cut
+		// at every length: nothing of the command's output is left out.
+		for cmd, lines := range map[string]int{
+			"echo mark $PROMPT_EOL_MARK; echo next":                                       2,
+			"printenv PROMPT_EOL_MARK; echo next":                                         2,
+			"for n in {1..36}; do printenv PROMPT_EOL_MARK | cut -c1-$n; done; echo next": 37,
+		} {
+			if res := shellRun(t, term, cmd); strings.Count(res.Output, "\n") != lines-1 || !strings.HasSuffix(res.Output, "\nnext") {
+				t.Errorf("%s: %q", cmd, res.Output)
+			}
+		}
+		for _, mark := range []string{
+			`'%K{red} '`, `'%S%#%s   '`, `''`, `'한'`, `'%F{8}⏎%f'`,
+			`$'\u26a0\ufe0f'`, `$'e\u0301'`, `'%{XY%}%#'`,
+		} {
+			shellRun(t, term, "PROMPT_EOL_MARK="+mark)
+			run(t, term, "printf abcdef", "abcdef")
+		}
+		shellRun(t, term, "LANG=en_US.UTF-8; PROMPT_EOL_MARK='한'")
+		run(t, term, "printf abc", "abc")
+		shellRun(t, term, "unset LANG PROMPT_EOL_MARK")
+		run(t, term, "printf abc", "abc")
+		run(t, term, "echo -n x", "x")
+		run(t, term, `printf 'line\nabc'`, "line\nabc")
+		// The mark is put back before each prompt, not added again: 32
+		// characters (the nonce is 12) and zsh's default, 10.
+		run(t, term, `print -r -- ${#PROMPT_EOL_MARK}`, "42")
+		run(t, term, `print -r -- ${#PROMPT_EOL_MARK}`, "42")
+		// The line typed again in the same shell adds nothing twice.
+		shellRun(t, term, integrationLine(term.marks.nonce))
+		run(t, term, `print -r -- ${#PROMPT_EOL_MARK} ${#${(M)preexec_functions:#__lc_[ce]}}`, "42 2")
+		// A theme's precmd hook that sets PROMPT_EOL_MARK runs after the
+		// integration's hooks: the mark is put back as the next command
+		// starts.
+		shellRun(t, term, `__theme(){ PROMPT_EOL_MARK='%#'; }; autoload -Uz add-zsh-hook; add-zsh-hook precmd __theme`)
+		run(t, term, "printf abc", "abc")
+		run(t, term, "printf abc", "abc")
+		shellRun(t, term, "add-zsh-hook -d precmd __theme")
+		// A precmd function's line, printed after PROMPT_SP, is on a line
+		// of its own, after a last line that ends in a return too.
+		shellRun(t, term, "precmd(){ print -r -- notice; }")
+		run(t, term, `printf 'abcdefgh\r'`, "abcdefgh\nnotice")
+		shellRun(t, term, "unfunction precmd")
+		// Under XTRACE, the function's trace is not in the output.
+		shellRun(t, term, "setopt xtrace")
+		if res := shellRun(t, term, "printf abc"); strings.Contains(res.Output, "__lc_e") || !strings.Contains(res.Output, "abc") {
+			t.Errorf("xtrace: %q", res.Output)
+		}
+		shellRun(t, term, "unsetopt xtrace")
+		// The person's options are not the function's: with
+		// WARN_CREATE_GLOBAL, setting PROMPT_EOL_MARK when it is unset
+		// would print a warning before the prompt.
+		shellRun(t, term, "setopt warncreateglobal; unset PROMPT_EOL_MARK")
+		run(t, term, "printf abc", "abc")
+		if screen := readAll(term); strings.Contains(screen, "globally") {
+			t.Errorf("the screen:\n%s", screen)
+		}
+		shellRun(t, term, "setopt nowarncreateglobal")
+		// A prompt command after ours sees the command's status.
+		shellRun(t, term, `__t(){ __ts=$?; }; precmd_functions+=(__t)`)
+		shellRun(t, term, "(exit 7)")
+		run(t, term, `print -r -- $__ts`, "7")
+		// With PROMPT_SP off, output that ends as PROMPT_SP does is the
+		// command's.
+		shellRun(t, term, "setopt nopromptsp")
+		run(t, term, `printf 'ab%%  \r \r'`, " b%")
+		run(t, term, `printf 'working on it  \r    \r'`, "    ing on it")
+		run(t, term, "echo done", "done")
+		// A read-only PROMPT_EOL_MARK is left alone, with no error at
+		// each prompt.
+		shellRun(t, term, "setopt promptsp; readonly PROMPT_EOL_MARK")
+		run(t, term, "echo hi", "hi")
+		if screen := readAll(term); strings.Contains(screen, "read-only") {
+			t.Errorf("the screen:\n%s", screen)
+		}
+	})
+	// A login shell named bash that starts zsh: the line is in zsh.
+	t.Run("a bash login that starts zsh", func(t *testing.T) {
+		sh := filepath.Join(t.TempDir(), "bash")
+		os.WriteFile(sh, []byte("#!/bin/sh\nexec /bin/zsh \"$@\"\n"), 0o700)
+		term := open(t, sh)
+		if term.Info().Shell != "bash" {
+			t.Fatalf("shell %q", term.Info().Shell)
+		}
+		run(t, term, "printf abc", "abc")
+	})
 }
 
 // What the person types while a command runs, against the real shells:

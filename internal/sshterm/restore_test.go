@@ -66,7 +66,7 @@ func TestAWMarkKeepsTheOutputAroundIt(t *testing.T) {
 	term.mu.Unlock()
 	wmark := "\x1b]133;W;" + hex.EncodeToString([]byte("/srv")) + ";lc=" + nonce + "\x07"
 	term.track([]byte("first\r\n" + wmark + "second\r\n\x1b]133;D;0;lc=" + nonce + "\x07"))
-	if got := w.out.text(false); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
+	if got := w.out.text(false, ""); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
 		t.Fatalf("output %q", got)
 	}
 	if term.Dir() != "/srv" {
