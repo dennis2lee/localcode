@@ -5573,14 +5573,16 @@ Anything else typed while a command runs keeps the line yours until your Enter o
 * It has the shell report its working directory in a third mark, before the prompt, whenever the directory changed. That is the directory a restart goes back to.
 * It is typed only when the login shell is bash or zsh and the first screen ends in a prompt.
 
-**Where the prompt is.** The mark comes before the prompt, and a shell can take a while between the two (a prompt command of yours, a status line from git on a big tree). The terminal takes the prompt as drawn when something has moved the cursor since the mark and output has then been quiet for 150 milliseconds. A new size for the terminal does not count as something drawn. `run` waits up to 3 seconds for the prompt before it types.
+**Where the prompt is.** The mark comes before the prompt, and a shell can take a while between the two (a prompt command of yours, a status line from git on a big tree). The terminal takes the prompt as drawn when something has moved the cursor since the mark, the cursor is not at the start of an empty row, and output has then been quiet for 150 milliseconds. A new size for the terminal does not count as something drawn. `run` waits up to 3 seconds for the prompt before it types.
 
 | Case | What the terminal does |
 |---|---|
-| A prompt that leaves the cursor where the mark did (`PS1=""`, or a prompt ending in a line break on the last row) | Takes it as drawn 2 seconds after the mark. A `run` right after a command waits that long. |
+| A prompt that leaves the cursor where the mark did (`PS1=""`) | Takes it as drawn 2 seconds after the mark. A `run` right after a command waits that long. |
+| A prompt that ends in a line break, so the line to type on is empty | Takes it as drawn when nothing more has been drawn for 2 seconds. A `run` right after a command waits that long. |
+| A whole line printed between the mark and the prompt (a notice from a prompt command, a warning of the shell's own) | Waits for the prompt. Takes the line for the prompt only when nothing more is drawn for 2 seconds. |
 | A prompt that draws nothing for more than 2 seconds | Takes it as drawn at 2 seconds, before it is. A `run` then is typed before the prompt. |
 | A prompt drawn in parts with more than 150 milliseconds between them | Takes the first part for the prompt until the rest arrives |
-| Output from something else between the mark and the prompt (a background job) | Takes it for the prompt until the prompt arrives |
+| Output that does not end its line between the mark and the prompt (a background job) | Takes it for the prompt until the prompt arrives |
 | You type before the prompt is drawn | Cannot tell your text from the prompt. The line counts as yours until your Enter, or until the prompt your Ctrl+C brings. |
 | You type at a prompt that leaves nothing on its line (`PS1=""`, or one ending in a line break) | Does not judge the line by the screen: an empty row says nothing there. The line counts as yours until your Enter, or until the prompt your Ctrl+C brings. |
 

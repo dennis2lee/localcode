@@ -561,6 +561,12 @@ func (t *Terminal) atMark() bool {
 	return !t.markPending && pos.X == t.markX && pos.Y == t.markY && t.absRow(pos.Y) == t.markAbs
 }
 
+// onEmptyRow reports the cursor at the start of a row with nothing on
+// it: where a whole line of output leaves it. Called with mu held.
+func (t *Terminal) onEmptyRow() bool {
+	return t.emu.CursorPosition().X == 0 && strings.TrimRight(t.cursorLine(), " ") == ""
+}
+
 // show draws output on the screen, a chunk at a time.
 func (t *Terminal) show(p []byte) error {
 	// Clearing the screen with its scrollback (ED 3, which clear sends)
@@ -775,6 +781,17 @@ func (t *Terminal) settled() {
 	// prompt moves the cursor. One that does not (an empty one) is taken as
 	// drawn after promptWait.
 	if left := promptWait - time.Since(t.markAt); left > 0 && (t.markPending || t.atMark()) {
+		t.armSettle(left)
+		return
+	}
+	// Nor is a line the shell printed on its way to the prompt: a warning
+	// of its own, a notice from a prompt command. It leaves the cursor at
+	// the start of an empty row, and so does a prompt that ends in a line
+	// break. The two are told apart as an empty prompt is, by the clock:
+	// promptWait with nothing more drawn. The line was taken for the
+	// prompt, and a run typed its command into the shell's work on the
+	// real one.
+	if left := promptWait - time.Since(t.lastOutput); left > 0 && !t.atMark() && t.onEmptyRow() {
 		t.armSettle(left)
 		return
 	}

@@ -115,6 +115,62 @@ func TestAnEmptyPromptIsTakenAfterAWait(t *testing.T) {
 	}
 }
 
+// A shell can print a line of its own between the mark and the prompt: a
+// warning (bash, forking a prompt command's child on a busy machine), a
+// notice from a prompt command. The line moved the cursor, and quiet
+// after it was taken for the prompt: the next run typed its command while
+// the shell was still working its prompt out, and bash without PS0 gave
+// that command back with the prompt and its own echo as output.
+func TestALinePrintedBeforeThePromptIsNotThePrompt(t *testing.T) {
+	noEmptyPrompt(t)
+	s := startServer(t, func(s *testServer) {
+		s.promptDelay = slowPrompt
+		s.promptNotice = "bash: child setpgid (55919 to 55919): Operation not permitted\r\n"
+	})
+	m := testManager(t, testHome(t, s, true))
+	term := connected(t, m, s)
+	for i := 0; i < 3; i++ {
+		if res := run(t, term, "echo again"); res.Output != "again" || res.Status != "0" {
+			t.Fatalf("run %d: %+v", i, res)
+		}
+	}
+	if early := s.gotEarly(); early != "" {
+		t.Fatalf("typed while the shell was working out its prompt: %q", early)
+	}
+	settled(t, term)
+	term.mu.Lock()
+	left, x := term.promptLeft, term.promptX
+	term.mu.Unlock()
+	if want := "me@test:~$ "; left != want || x != len(want) {
+		t.Fatalf("the prompt was recorded as %q, the cursor at %d", left, x)
+	}
+}
+
+// A prompt that ends in a line break leaves the cursor where such a line
+// does, at the start of an empty row. It is taken as drawn once
+// promptWait has passed with nothing more drawn, as a prompt that draws
+// nothing is, and not before.
+func TestAPromptThatEndsItsLineIsTakenAfterAWait(t *testing.T) {
+	setWait(t, &promptWait, 4*promptSettle)
+	s := startServer(t)
+	m := testManager(t, testHome(t, s, true))
+	term := connected(t, m, s)
+	run(t, term, "lineprompt")
+	var after time.Duration
+	within(t, 10*time.Second, "the prompt taken", func() bool {
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		after = time.Since(term.lastOutput)
+		return term.promptKnown
+	})
+	if after < promptWait {
+		t.Fatalf("a prompt that left an empty row was taken %s after it was drawn, before %s", after, promptWait)
+	}
+	if res := run(t, term, "echo still"); res.Output != "still" {
+		t.Fatalf("at a prompt that ends its line: %+v", res)
+	}
+}
+
 // What the person types before a prompt is drawn cannot be told from the
 // prompt when it comes, and is not taken as gone because nothing shows
 // yet: the line is theirs, and no run is typed into the shell's work on
@@ -181,6 +237,36 @@ func TestRealShellsWithASlowPrompt(t *testing.T) {
 			typedLine(t, term, map[string]string{"bash": "$", "zsh": "%"}[filepath.Base(shell)])
 			if res := runWhenFree(t, term, "echo after"); res.Output != "after" {
 				t.Fatalf("after typing and erasing: %+v", res)
+			}
+		})
+	}
+}
+
+// And with a prompt command that prints a line before it takes its while:
+// a notice of the person's own, or what bash itself says when it forks a
+// prompt command's child on a busy machine ("child setpgid ...: Operation
+// not permitted", which is how this was found). The line was taken for
+// the prompt.
+func TestRealShellsWithAPromptCommandThatPrints(t *testing.T) {
+	noEmptyPrompt(t)
+	for _, shell := range []string{"/bin/bash", "/bin/zsh"} {
+		t.Run(filepath.Base(shell), func(t *testing.T) {
+			addr, home := startRealSSHD(t, shell)
+			me, _ := user.Current()
+			m := testManager(t, home)
+			term, _ := m.Open("c1", me.Username+"@"+addr, ByModel)
+			term.WaitConnected(context.Background())
+			within(t, 15*time.Second, "integrated", func() bool { return term.Info().Integrated })
+			settled(t, term)
+			if filepath.Base(shell) == "zsh" {
+				run(t, term, `__slow() { echo notice; sleep 0.5 }; precmd_functions+=(__slow)`)
+			} else {
+				run(t, term, `PROMPT_COMMAND="$PROMPT_COMMAND; echo notice; sleep 0.5"`)
+			}
+			for i := 0; i < 2; i++ {
+				if res := run(t, term, "echo again"); res.Output != "again" || res.Status != "0" {
+					t.Fatalf("run %d: %+v", i, res)
+				}
 			}
 		})
 	}
