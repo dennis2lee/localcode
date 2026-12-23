@@ -2319,6 +2319,23 @@ func (s *Store) ForgetWhole() {
 	}
 }
 
+// PutAway lets go of every log that has a file to come back from, as
+// Archive does for one conversation. It is for a store whose daemon has
+// handed its sessions to another: that daemon stays in its process (the
+// window, or the terminal the TUI is in) for as long as the process runs,
+// with a copy of every conversation that nothing reads again. A read
+// after this reads the file, as it does for a conversation on the shelf.
+func (s *Store) PutAway() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, st := range s.sessions {
+		if st.logPath != "" {
+			st.log, st.whole = nil, nil
+			st.loaded = false
+		}
+	}
+}
+
 // restoreOne loads one session's metadata into s, opening its jsonl file
 // in append mode so future Append calls continue the same file. The
 // events themselves are read later; see LoadAllFromDisk.

@@ -499,6 +499,16 @@ func (d *Daemon) Retire(ctx context.Context, newVersion string, newPID int) bool
 	// file left open costs a delete on Windows, which says so out loud.
 	if turnsDone {
 		d.Loop.Store.Close()
+		// And of the conversations themselves. This daemon is not the one
+		// anybody talks to from here on, and its process outlives it: the
+		// window, or the terminal the TUI is in. The log of every
+		// conversation and the history rebuilt from each stayed in that
+		// process until it was closed. What still asks this daemon is
+		// answered from the files, where the successor writes.
+		for _, s := range d.Loop.Store.AllSessions() {
+			d.Loop.ReleaseSessionMemory(s.ID)
+		}
+		d.Loop.Store.PutAway()
 	} else {
 		fmt.Fprintf(os.Stderr,
 			"handoff: %d session(s) were still running at the deadline, so their logs stay open here\n",

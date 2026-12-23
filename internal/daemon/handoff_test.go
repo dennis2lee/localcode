@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -348,6 +349,63 @@ func TestARetiredDaemonLetsGoOfTheSessionLogs(t *testing.T) {
 	// holding rather than the one that was found holding it.
 	if err := os.RemoveAll(dir); err != nil {
 		t.Errorf("the retired daemon is still holding something in %s: %v", dir, err)
+	}
+}
+
+// A retired daemon lets go of the conversations too.
+//
+// It stays in its process for as long as that runs: the window, or the
+// terminal the TUI is in. It kept every conversation's log there, and the
+// history rebuilt from each, and nothing reads them again: the copy of a
+// whole home, for as long as the window stayed open after an update. What
+// does ask it afterwards is answered from the file, as a conversation on
+// the shelf is.
+func TestARetiredDaemonLetsGoOfTheConversations(t *testing.T) {
+	d, store, dir := handoffDaemon(t)
+	if _, err := store.CreateSession("S1", "", "general-purpose", true); err != nil {
+		t.Fatal(err)
+	}
+	store.Append("S1", events.TypeUserMessage, map[string]any{"text": "before"})
+	store.Append("S1", events.TypeMessagePartEnd, map[string]any{"text": "an answer"})
+	d.Loop.RehydrateAll()
+	held := func() []string {
+		var names []string
+		loop := reflect.ValueOf(d.Loop).Elem()
+		for i := range loop.NumField() {
+			f := loop.Field(i)
+			if f.Kind() == reflect.Map && f.Type().Key().Kind() == reflect.String && f.MapIndex(reflect.ValueOf("S1")).IsValid() {
+				names = append(names, loop.Type().Field(i).Name)
+			}
+		}
+		return names
+	}
+	if len(held()) == 0 {
+		t.Fatal("the loop holds nothing for the conversation before the handoff, so this shows nothing")
+	}
+
+	if !d.Retire(context.Background(), "9.9.9", 4242) {
+		t.Fatal("Retire did not finish")
+	}
+	if names := held(); len(names) != 0 {
+		t.Errorf("the retired daemon still holds the conversation in %v", names)
+	}
+
+	// The successor goes on with the conversation. A retired daemon that
+	// is asked for it reads the file, where that is.
+	successor, warnings, err := session.LoadAllFromDisk(dir)
+	if err != nil || len(warnings) != 0 {
+		t.Fatal(err, warnings)
+	}
+	defer successor.Close()
+	if _, err := successor.Append("S1", events.TypeUserMessage, map[string]any{"text": "after"}); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := store.Events("S1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(evs); n != 3 || evs[n-1].Data["text"] != "after" {
+		t.Errorf("the retired daemon answers from the copy it kept: %d events", n)
 	}
 }
 
