@@ -246,8 +246,16 @@ func rehydrateHistory(evs []events.Event) []provider.Message {
 	// that ended it. See collapsedDebate.
 	debateMark, debateTask, inDebate := 0, "", false
 
+	// A turn handed to a sub-agent (delegatePrompt), until its answer or
+	// its failure. The answer is a reply like any other. The failure is
+	// an error, and live that error is the turn's reply.
+	delegated := false
+
 	for _, ev := range evs {
 		switch ev.Type {
+		case events.TypeDelegated:
+			delegated = true
+
 		case events.TypeDebateStarted:
 			// Before the debate's own first message, and after whatever
 			// turn was already in flight — the tool entrance books one
@@ -350,6 +358,7 @@ func rehydrateHistory(evs []events.Event) []provider.Message {
 				continue
 			}
 			flush()
+			delegated = false
 			// A message from the person is a turn boundary, and nothing
 			// started before it is still owed a result. A call the log
 			// shows started and never ended, which a stream that died
@@ -398,6 +407,16 @@ func rehydrateHistory(evs []events.Event) []provider.Message {
 			// pending stays pending.
 			if !isTrue(ev.Data["recovered"]) {
 				resetPending()
+				// A delegation that failed: the live history has the
+				// failure as the reply to the prompt. Without it here the
+				// prompt had no reply, and the next message followed it
+				// as a second one from the person. Known by its text, so
+				// that another error landing in the log while the
+				// sub-agent works is not taken for the reply.
+				if text := dataString(ev.Data, "error"); delegated && strings.HasPrefix(text, delegationFailed) {
+					delegated = false
+					out = append(out, provider.Message{Role: provider.RoleAssistant, Content: []provider.Block{provider.TextBlock(text)}})
+				}
 			}
 
 		case events.TypeRewound:
@@ -428,6 +447,7 @@ func rehydrateHistory(evs []events.Event) []provider.Message {
 				resetPending()
 				continue
 			}
+			delegated = false
 			pendingText = dataString(ev.Data, "text")
 			textSet = true
 			if len(pendingToolOrder) == 0 {

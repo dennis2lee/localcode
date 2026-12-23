@@ -83,14 +83,15 @@ func (l *Loop) delegatePrompt(ctx context.Context, sessionID, targetAgent, text 
 	ctx = withAgentInChain(ctx, l.sessionAgent(sessionID))
 	answer, err := l.Tasks.SpawnSync(withTaskDepth(ctx, taskDepthFromContext(ctx)+1), sessionID, targetAgent, text)
 	if err != nil {
-		failure := fmt.Sprintf("delegation to %q failed: %v", targetAgent, err)
+		failure := fmt.Sprintf(delegationFailed+"%q failed: %v", targetAgent, err)
 		l.Store.Append(sessionID, events.TypeError, map[string]any{"error": failure})
 		// The prompt is already in the log, so a restart replays it — and
 		// without this it replays with nothing after it, leaving the model
 		// a question it never answered and the restored history a shape
 		// the live one never had. Recording the failure as the reply keeps
 		// the two the same and tells the model what happened, which is
-		// better than silence either way.
+		// better than silence either way. The rebuild reads the error
+		// above as that reply (rehydrateHistory, delegationFailed).
 		l.appendDelegatedTurn(sessionID, text, failure)
 		return nil
 	}
@@ -104,6 +105,11 @@ func (l *Loop) delegatePrompt(ctx context.Context, sessionID, targetAgent, text 
 	l.Store.Append(sessionID, events.TypeMessagePartEnd, map[string]any{"text": answer})
 	return nil
 }
+
+// delegationFailed is how the error of a delegation that failed starts.
+// That error is the turn's reply in the history, and a history rebuilt
+// from the log knows it by this.
+const delegationFailed = "delegation to "
 
 // sessionAgent reads a session's current agent, falling back to the
 // configured default when the session is unknown.

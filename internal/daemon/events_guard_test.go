@@ -180,8 +180,8 @@ var taskViewIgnoredEventTypes = map[string]string{
 // model (user messages, completed assistant text, tool calls, tool results,
 // compaction/cleared boundaries, and collapsed debate blocks) belong in this history.
 //
-// 43 of the 51 event types are intentionally ignored here:
-//   - UI/display events (thinking, effort, delegated, plan, error, input.request/resolved)
+// 40 of the 51 event types are intentionally ignored here:
+//   - UI/display events (thinking, effort, plan, error, input.request/resolved)
 //   - Intermediate stream chunks (message.part.delta)
 //   - Daemon/session lifecycle events (session.*, mcp.status, daemon.replaced)
 //   - Task management and progress (task.*, schedule.*)
@@ -227,7 +227,6 @@ var rehydrateIgnoredEventTypes = map[string]string{
 	"plan.updated":         "model plan checklist; transient execution state not passed back to model as history messages",
 	"debate.review":        "individual debate review turns; collapsed into a single summary block between debate.started and debate.ended",
 	"daemon.replaced":      "daemon process handoff notification; not part of LLM conversation history",
-	"delegated":            "subagent delegation note; UI display marker not included in LLM history",
 	"turn.done":            "turn completion marker; not part of LLM conversation history",
 	"turn.cancelled":       "turn cancellation marker; not part of LLM conversation history",
 	"memory.session":       "session memory note; rebuilt by reduceSessionNotes (memory.go) from the same filtered log into the session's notes, which reach the model in the system prompt rather than as history messages",
