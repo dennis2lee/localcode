@@ -141,3 +141,28 @@ func TestAToolsImagesStayOnDisk(t *testing.T) {
 		t.Errorf("the request after them carries %d images", len(got))
 	}
 }
+
+// A log whose images cannot be read rebuilds a history without them, and
+// says so, rather than one with nothing: a takeover clears the history
+// before it rebuilds it.
+func TestAHistoryIsRebuiltWithoutImagesItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	input, _ := json.Marshal(map[string]string{"path": writePNG(t)})
+	loop, _ := diskImageLoop(t, dir, toolCall("c1", "view_image", string(input)), textReply("A bar chart."))
+	if err := loop.SendMessage(context.Background(), "s-1", "general-purpose", "what is in fig.png?"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(dir, "s-1.jsonl"), 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(filepath.Join(dir, "s-1.jsonl"), 0o600)
+	if _, err := loop.Store.EventsWhole("s-1"); err == nil {
+		t.Skip("the file can still be read (running as root?)")
+	}
+	loop.ClearSessionState("s-1")
+	loop.RehydrateSession("s-1")
+	h := loop.history("s-1")
+	if len(h) == 0 || len(imageBytesIn(h)) != 0 {
+		t.Errorf("rebuilt to %d messages and %d images", len(h), len(imageBytesIn(h)))
+	}
+}

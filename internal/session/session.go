@@ -1633,6 +1633,10 @@ func (s *Store) Append(sessionID string, typ events.Type, data map[string]any) (
 			"session %s: the log was closed while this conversation was still being written; "+
 				"events from here on are only in memory\n", sessionID)
 	}
+	if st.whole != nil {
+		// Kept whole until the histories are rebuilt from it.
+		st.whole = append(st.whole, events.Event{Seq: ev.Seq, Session: ev.Session, Type: ev.Type, Timestamp: ev.Timestamp, Data: data})
+	}
 	st.log = append(st.log, ev)
 	work := isWork(typ)
 	if work {
@@ -1736,9 +1740,7 @@ func (s *Store) Events(sessionID string, since uint64) ([]events.Event, error) {
 // for what rebuilds a model's history from the log or copies it: a
 // restart, a retrieve, a rewind, a redo, a fork. The log in memory keeps
 // only their kind (thinImages), so the images are read from the file and
-// put back on the results they belong to. Only those lines are parsed,
-// and each image is decoded once, straight to its bytes: parsing the
-// whole file again took a start 0.4 s longer on 124 MB of screenshots.
+// put back on the results they belong to (WithImages).
 func (s *Store) EventsWhole(sessionID string) ([]events.Event, error) {
 	st, err := s.lockLoaded(sessionID)
 	if err != nil {
@@ -1746,37 +1748,45 @@ func (s *Store) EventsWhole(sessionID string) ([]events.Event, error) {
 	}
 	if st.whole != nil {
 		defer s.mu.Unlock()
-		evs := slices.Clone(st.whole)
-		last := uint64(0)
-		for _, ev := range evs {
-			last = max(last, ev.Seq)
-		}
-		for _, ev := range st.log {
-			if ev.Seq > last {
-				evs = append(evs, ev)
-			}
-		}
-		return evs, nil
+		return slices.Clone(st.whole), nil
 	}
 	evs := slices.Clone(st.log)
-	if !st.hasImages || st.logPath == "" {
+	s.mu.Unlock()
+	return s.WithImages(sessionID, evs)
+}
+
+// WithImages is evs, events of sessionID's log, with the images tools gave
+// back put back from the file: for a caller that took the events under a
+// lock of its own and reads the file outside it. Only tool results' lines
+// are parsed, and each image is decoded once, straight to its bytes.
+func (s *Store) WithImages(sessionID string, evs []events.Event) ([]events.Event, error) {
+	s.mu.Lock()
+	st, ok := s.sessions[sessionID]
+	if !ok {
 		s.mu.Unlock()
+		return nil, fmt.Errorf("session %s not found", sessionID)
+	}
+	path, thin := st.logPath, st.hasImages
+	s.mu.Unlock()
+	if !thin || path == "" {
 		return evs, nil
 	}
-	path := st.logPath
-	s.mu.Unlock()
 	images, err := readToolImages(path)
 	if err != nil {
 		return nil, err
 	}
+	evs = slices.Clone(evs)
 	for i, ev := range evs {
-		if ev.Type != events.TypeToolEnd {
+		// Only a result whose images were left on the file.
+		if _, listed := ev.Data["images"].([]any); ev.Type != events.TypeToolEnd || !listed {
 			continue
 		}
 		id, _ := ev.Data["tool_use_id"].(string)
-		if imgs, ok := images[toolImagesKey{ev.Seq, id}]; ok {
+		k := toolImagesKey{ev.Seq, id}
+		if q := images[k]; len(q) > 0 {
 			ev.Data = maps.Clone(ev.Data)
-			ev.Data["images"] = imgs
+			ev.Data["images"] = q[0]
+			images[k] = q[1:]
 			evs[i] = ev
 		}
 	}
@@ -1791,16 +1801,26 @@ type toolImagesKey struct {
 }
 
 // readToolImages is the images of every tool result in the log file at
-// path. A result whose line does not parse, the torn last one, has none.
-func readToolImages(path string) (map[toolImagesKey][]events.Image, error) {
+// path, by result, in the order the file has them: a damaged log can
+// repeat a seq and a call's id both. A line that does not parse is read as
+// parseLog reads it: the event glued onto its end, or none. An image with
+// no bytes is not one: a fork of a log whose images could not be put back
+// copies their kind alone. A file that is not there is an error, as any
+// other: the images are in it, and nowhere else.
+func readToolImages(path string) (map[toolImagesKey][][]events.Image, error) {
 	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, fmt.Errorf("read session log: %w", err)
 	}
-	out := map[toolImagesKey][]events.Image{}
+	type result struct {
+		Seq  uint64      `json:"seq"`
+		Type events.Type `json:"type"`
+		Data struct {
+			ID     string         `json:"tool_use_id"`
+			Images []events.Image `json:"images"`
+		} `json:"data"`
+	}
+	out := map[toolImagesKey][][]events.Image{}
 	for len(data) > 0 {
 		line := data
 		if n := bytes.IndexByte(data, '\n'); n >= 0 {
@@ -1811,18 +1831,30 @@ func readToolImages(path string) (map[toolImagesKey][]events.Image, error) {
 		if !bytes.Contains(line, []byte(`"tool.end"`)) || !bytes.Contains(line, []byte(`"images"`)) {
 			continue
 		}
-		var ev struct {
-			Seq  uint64      `json:"seq"`
-			Type events.Type `json:"type"`
-			Data struct {
-				ID     string         `json:"tool_use_id"`
-				Images []events.Image `json:"images"`
-			} `json:"data"`
+		line = bytes.TrimSpace(line)
+		var ev result
+		if json.Unmarshal(line, &ev) != nil {
+			// Glued: see gluedEvent.
+			ev = result{}
+			marker := []byte(`{"seq":`)
+			for at := 1; at < len(line); at++ {
+				i := bytes.Index(line[at:], marker)
+				if i < 0 {
+					break
+				}
+				at += i
+				if json.Unmarshal(line[at:], &ev) == nil && ev.Seq > 0 {
+					break
+				}
+				ev = result{}
+			}
 		}
-		if json.Unmarshal(line, &ev) != nil || ev.Type != events.TypeToolEnd || len(ev.Data.Images) == 0 {
+		imgs := slices.DeleteFunc(ev.Data.Images, func(img events.Image) bool { return len(img.Data) == 0 })
+		if ev.Type != events.TypeToolEnd || len(imgs) == 0 {
 			continue
 		}
-		out[toolImagesKey{ev.Seq, ev.Data.ID}] = ev.Data.Images
+		k := toolImagesKey{ev.Seq, ev.Data.ID}
+		out[k] = append(out[k], imgs)
 	}
 	return out, nil
 }

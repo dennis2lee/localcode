@@ -139,11 +139,15 @@ func (d *Daemon) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	var evs []events.Event
 	busy, err := d.turns.whileSessionIdle(id, func() error {
 		var err error
-		// Whole: the copy is the fork's log, and the images tools gave
-		// back are part of it.
-		evs, err = d.Loop.Store.EventsWhole(id)
+		evs, err = d.Loop.Store.Events(id, 0)
 		return err
 	})
+	// And the images tools gave back, which are part of the copy, read
+	// from the file outside the tracker's lock: every turn on the daemon
+	// waits on that lock.
+	if !busy && err == nil {
+		evs, err = d.Loop.Store.WithImages(id, evs)
+	}
 	if busy {
 		http.Error(w, "a turn is in progress; cancel or wait for it before forking", http.StatusConflict)
 		return

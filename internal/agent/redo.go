@@ -70,7 +70,7 @@ func (l *Loop) routeRedo(ctx context.Context, sessionID, text string) (bool, err
 
 	// Re-read, so the marker just appended is part of what history is
 	// rebuilt from — the same reason /rewind re-reads.
-	after, err := l.Store.EventsWhole(sessionID)
+	after, err := l.eventsWhole(sessionID)
 	if err != nil {
 		after = evs
 	}

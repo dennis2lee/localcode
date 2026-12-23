@@ -5,7 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -269,4 +272,145 @@ func TestAToolsImagesAreLeftOnTheFile(t *testing.T) {
 	if whole, _ := failing.EventsWhole("a"); len(whole) != 1 {
 		t.Errorf("whole after a failed write: %d events", len(whole))
 	}
+}
+
+// pngOf is an image whose bytes say which it is.
+func pngOf(s string) []byte { return []byte("\x89PNG\r\n\x1a\n" + s) }
+
+// imagesOf is the bytes of the images on each tool result of evs, in order:
+// nil for one whose images are not there.
+func imagesOf(evs []events.Event) []string {
+	var out []string
+	for _, ev := range evs {
+		if ev.Type != events.TypeToolEnd {
+			continue
+		}
+		got := ""
+		switch imgs := ev.Data["images"].(type) {
+		case []events.Image:
+			for _, img := range imgs {
+				got += string(img.Data[8:])
+			}
+		case []any:
+			for _, it := range imgs {
+				m, _ := it.(map[string]any)
+				if d, _ := m["data"].(string); d != "" {
+					b, _ := base64.StdEncoding.DecodeString(d)
+					got += string(b[8:])
+				} else {
+					got += "-"
+				}
+			}
+		}
+		out = append(out, got)
+	}
+	return out
+}
+
+func toolEnd(t *testing.T, s *Store, id string, img string) {
+	t.Helper()
+	data := map[string]any{"tool_use_id": id, "content": "shot"}
+	if img != "" {
+		data["images"] = []events.Image{{MediaType: "image/png", Data: pngOf(img)}}
+	}
+	if _, err := s.Append("a", events.TypeToolEnd, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Every way a log comes into memory leaves a tool's images on the file,
+// and every way of reading it whole puts them back: a retrieve after a
+// restart, a takeover's re-read, a result glued onto a torn line, a damaged
+// log that repeats a seq and an id, and what is appended while the start
+// still holds what it read.
+func TestEveryWayInLeavesTheImagesOnTheFile(t *testing.T) {
+	check := func(when string, s *Store, want ...string) {
+		t.Helper()
+		evs, _ := s.Events("a", 0)
+		for _, got := range imagesOf(evs) {
+			if got != "" && strings.Trim(got, "-") != "" {
+				t.Errorf("%s: held in memory: %q", when, got)
+			}
+		}
+		whole, err := s.EventsWhole("a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := imagesOf(whole); !slices.Equal(got, want) {
+			t.Errorf("%s: whole %q, want %q", when, got, want)
+		}
+	}
+
+	// A retrieve after a restart: the log is first read then.
+	dir := t.TempDir()
+	s, _ := NewStore(dir)
+	s.CreateSession("a", "", "x", true)
+	toolEnd(t, s, "c1", "one")
+	s.Archive("a")
+	s.Close()
+	s, _, _ = LoadAllFromDisk(dir)
+	s.ForgetWhole()
+	if _, err := s.Retrieve("a"); err != nil {
+		t.Fatal(err)
+	}
+	check("retrieved after a restart", s, "one")
+
+	// A takeover's re-read: another store wrote to the file.
+	other, _, _ := LoadAllFromDisk(dir)
+	other.ForgetWhole()
+	toolEnd(t, other, "c2", "two")
+	if err := s.Reload("a"); err != nil {
+		t.Fatal(err)
+	}
+	check("re-read", s, "one", "two")
+	other.Close()
+
+	// What is appended while the start holds what it read.
+	s.Close()
+	s, _, _ = LoadAllFromDisk(dir)
+	toolEnd(t, s, "c3", "three")
+	check("appended before the rebuild", s, "one", "two", "three")
+	s.ForgetWhole()
+	check("after the rebuild", s, "one", "two", "three")
+
+	// A result glued onto a torn line, in this process and after a restart.
+	f, _ := os.OpenFile(filepath.Join(dir, "a.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"seq":9,"session":"a","type":"tool.start","da`)
+	f.Close()
+	toolEnd(t, s, "c4", "four")
+	check("glued", s, "one", "two", "three", "four")
+	s.Close()
+	s, _, _ = LoadAllFromDisk(dir)
+	s.ForgetWhole()
+	check("glued, after a restart", s, "one", "two", "three", "four")
+	s.Close()
+
+	// A damaged log that repeats a seq and a call's id: each result keeps
+	// its own, in the file's order, and one with none gets none.
+	dir = t.TempDir()
+	line := func(img string) string {
+		data := map[string]any{"tool_use_id": "call_0", "content": "x"}
+		if img != "" {
+			data["images"] = []events.Image{{MediaType: "image/png", Data: pngOf(img)}}
+		}
+		b, _ := json.Marshal(events.Event{Seq: 1, Session: "a", Type: events.TypeToolEnd, Data: data})
+		return string(b) + "\n"
+	}
+	kindOnly, _ := json.Marshal(events.Event{Seq: 2, Session: "a", Type: events.TypeToolEnd,
+		Data: map[string]any{"tool_use_id": "call_1", "images": []any{map[string]any{"media_type": "image/png"}}}})
+	os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(line("")+line("p1")+line("p2")+string(kindOnly)+"\n"), 0o600)
+	meta, _ := json.Marshal(Session{ID: "a", Agent: "x", Visible: true})
+	os.WriteFile(filepath.Join(dir, "a.meta.json"), meta, 0o600)
+	s, _, _ = LoadAllFromDisk(dir)
+	s.ForgetWhole()
+	// And one whose kind alone was copied, as a fork of a log whose images
+	// could not be put back copies it, gets no image of no bytes.
+	check("a repeated seq and id", s, "", "p1", "p2", "-")
+
+	// A file that is not there: the images were in it, and nowhere else.
+	os.Remove(filepath.Join(dir, "a.jsonl"))
+	if _, err := s.EventsWhole("a"); err == nil {
+		t.Error("the images of a log that is gone were read as none")
+	}
+	s.Close()
 }

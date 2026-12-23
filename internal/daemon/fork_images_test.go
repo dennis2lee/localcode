@@ -14,7 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	"localcode/internal/config"
 	"localcode/internal/events"
 	"localcode/internal/session"
 )
@@ -86,5 +85,4 @@ func TestAForkCopiesAToolsImages(t *testing.T) {
 	if len(asked) == 0 || !strings.Contains(asked[len(asked)-1], b64) {
 		t.Error("the fork's next request does not carry the image")
 	}
-	_ = config.Profile{}
 }

@@ -3,6 +3,8 @@ package agent
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"os"
 	"strings"
 
 	"localcode/internal/events"
@@ -57,7 +59,7 @@ func (l *Loop) RehydrateAll() {
 // than erroring — a stale or corrupt log for one session shouldn't block
 // the daemon from starting.
 func (l *Loop) RehydrateSession(sessionID string) {
-	evs, err := l.Store.EventsWhole(sessionID)
+	evs, err := l.eventsWhole(sessionID)
 	if err != nil || len(evs) == 0 {
 		return
 	}
@@ -95,6 +97,19 @@ func (l *Loop) RehydrateSession(sessionID string) {
 		l.cumulativeUsage[sessionID] = cum
 	}
 	l.mu.Unlock()
+}
+
+// eventsWhole is Store.EventsWhole, or the log without the images tools
+// gave back when the file they are in cannot be read: a history without
+// them is better than one with nothing, which is what a takeover's re-read
+// was left with. Said on stderr, as the store says a log it cannot write.
+func (l *Loop) eventsWhole(sessionID string) ([]events.Event, error) {
+	evs, err := l.Store.EventsWhole(sessionID)
+	if err == nil {
+		return evs, nil
+	}
+	fmt.Fprintf(os.Stderr, "session %s: the images tools gave back could not be read from the log (%v); the history is rebuilt without them\n", sessionID, err)
+	return l.Store.Events(sessionID, 0)
 }
 
 // recall is RehydrateSession for a session a turn is about to start in,
