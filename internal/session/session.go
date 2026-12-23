@@ -1784,10 +1784,12 @@ func (s *Store) WithImages(sessionID string, evs []events.Event) ([]events.Event
 		id, _ := ev.Data["tool_use_id"].(string)
 		k := toolImagesKey{ev.Seq, id}
 		if q := images[k]; len(q) > 0 {
-			ev.Data = maps.Clone(ev.Data)
-			ev.Data["images"] = q[0]
+			if len(q[0]) > 0 {
+				ev.Data = maps.Clone(ev.Data)
+				ev.Data["images"] = q[0]
+				evs[i] = ev
+			}
 			images[k] = q[1:]
-			evs[i] = ev
 		}
 	}
 	return evs, nil
@@ -1801,12 +1803,14 @@ type toolImagesKey struct {
 }
 
 // readToolImages is the images of every tool result in the log file at
-// path, by result, in the order the file has them: a damaged log can
-// repeat a seq and a call's id both. A line that does not parse is read as
-// parseLog reads it: the event glued onto its end, or none. An image with
-// no bytes is not one: a fork of a log whose images could not be put back
-// copies their kind alone. A file that is not there is an error, as any
-// other: the images are in it, and nowhere else.
+// path that lists any, by result, in the order the file has them: a
+// damaged log can repeat a seq and a call's id both, so a result that
+// lists images and has no bytes for them keeps its place, empty. A line
+// that does not parse is read as parseLog reads it: the event glued onto
+// its end, or none. An image with no bytes is not one: a fork of a log
+// whose images could not be put back copies their kind alone. A file that
+// is not there is an error, as any other: the images are in it, and
+// nowhere else.
 func readToolImages(path string) (map[toolImagesKey][][]events.Image, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -1849,10 +1853,10 @@ func readToolImages(path string) (map[toolImagesKey][][]events.Image, error) {
 				ev = result{}
 			}
 		}
-		imgs := slices.DeleteFunc(ev.Data.Images, func(img events.Image) bool { return len(img.Data) == 0 })
-		if ev.Type != events.TypeToolEnd || len(imgs) == 0 {
+		if ev.Type != events.TypeToolEnd || len(ev.Data.Images) == 0 {
 			continue
 		}
+		imgs := slices.DeleteFunc(ev.Data.Images, func(img events.Image) bool { return len(img.Data) == 0 })
 		k := toolImagesKey{ev.Seq, ev.Data.ID}
 		out[k] = append(out[k], imgs)
 	}

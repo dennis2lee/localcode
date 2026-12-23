@@ -108,8 +108,12 @@ func (l *Loop) eventsWhole(sessionID string) ([]events.Event, error) {
 	if err == nil {
 		return evs, nil
 	}
+	thin, terr := l.Store.Events(sessionID, 0)
+	if terr != nil {
+		return nil, err
+	}
 	fmt.Fprintf(os.Stderr, "session %s: the images tools gave back could not be read from the log (%v); the history is rebuilt without them\n", sessionID, err)
-	return l.Store.Events(sessionID, 0)
+	return thin, nil
 }
 
 // recall is RehydrateSession for a session a turn is about to start in,

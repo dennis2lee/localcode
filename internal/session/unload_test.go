@@ -289,6 +289,10 @@ func imagesOf(evs []events.Event) []string {
 		switch imgs := ev.Data["images"].(type) {
 		case []events.Image:
 			for _, img := range imgs {
+				if len(img.Data) < 8 {
+					got += "?"
+					continue
+				}
 				got += string(img.Data[8:])
 			}
 		case []any:
@@ -398,17 +402,25 @@ func TestEveryWayInLeavesTheImagesOnTheFile(t *testing.T) {
 	}
 	kindOnly, _ := json.Marshal(events.Event{Seq: 2, Session: "a", Type: events.TypeToolEnd,
 		Data: map[string]any{"tool_use_id": "call_1", "images": []any{map[string]any{"media_type": "image/png"}}}})
-	os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(line("")+line("p1")+line("p2")+string(kindOnly)+"\n"), 0o600)
+	kindFirst, _ := json.Marshal(events.Event{Seq: 3, Session: "a", Type: events.TypeToolEnd,
+		Data: map[string]any{"tool_use_id": "call_2", "images": []any{map[string]any{"media_type": "image/png"}}}})
+	os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(line("")+line("p1")+line("p2")+string(kindOnly)+"\n"+
+		string(kindFirst)+"\n"+strings.Replace(line("p3"), `"seq":1,`, `"seq":3,`, 1)+
+		strings.Replace(strings.Replace(line("p3"), `"seq":1,`, `"seq":3,`, 1), "call_0", "call_2", 1)), 0o600)
 	meta, _ := json.Marshal(Session{ID: "a", Agent: "x", Visible: true})
 	os.WriteFile(filepath.Join(dir, "a.meta.json"), meta, 0o600)
 	s, _, _ = LoadAllFromDisk(dir)
 	s.ForgetWhole()
 	// And one whose kind alone was copied, as a fork of a log whose images
 	// could not be put back copies it, gets no image of no bytes.
-	check("a repeated seq and id", s, "", "p1", "p2", "-")
+	check("a repeated seq and id", s, "", "p1", "p2", "-", "-", "p3", "p3")
 
 	// A file that is not there: the images were in it, and nowhere else.
-	os.Remove(filepath.Join(dir, "a.jsonl"))
+	// Closed first: Windows removes no file a process holds open.
+	s.sessions["a"].file.Close()
+	if err := os.Remove(filepath.Join(dir, "a.jsonl")); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.EventsWhole("a"); err == nil {
 		t.Error("the images of a log that is gone were read as none")
 	}

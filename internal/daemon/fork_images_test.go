@@ -86,3 +86,28 @@ func TestAForkCopiesAToolsImages(t *testing.T) {
 		t.Error("the fork's next request does not carry the image")
 	}
 }
+
+// A fork reads the log file for the images outside the turn tracker's
+// lock, which every turn on the daemon waits on: read under it, a 67 MB
+// log held every turn for 190 ms. What runs under the lock is the copy of
+// the log in memory.
+func TestAForkReadsTheFileOutsideTheTrackersLock(t *testing.T) {
+	src, err := os.ReadFile("sessions.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := strings.ReplaceAll(string(src), "\r\n", "\n")
+	code = code[strings.Index(code, "func (d *Daemon) handleForkSession("):]
+	code = code[:strings.Index(code, "\n}\n")]
+	i := strings.Index(code, "d.turns.whileSessionIdle(id, func() error {")
+	if i < 0 {
+		t.Fatal("the fork no longer reads the log with turns held off")
+	}
+	held := code[i : i+strings.Index(code[i:], "\n\t})")]
+	if strings.Contains(held, "EventsWhole") || strings.Contains(held, "WithImages") || !strings.Contains(held, "Store.Events(id, 0)") {
+		t.Errorf("under the tracker's lock the fork reads:\n%s", held)
+	}
+	if !strings.Contains(code[i+len(held):], "Store.WithImages(id, evs)") {
+		t.Error("the fork does not put the images back after the lock")
+	}
+}

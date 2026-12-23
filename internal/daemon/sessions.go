@@ -147,6 +147,10 @@ func (d *Daemon) handleForkSession(w http.ResponseWriter, r *http.Request) {
 	// waits on that lock.
 	if !busy && err == nil {
 		evs, err = d.Loop.Store.WithImages(id, evs)
+		if _, gone := d.Loop.Store.Get(id); err != nil && gone != nil {
+			writeError(w, http.StatusNotFound, gone) // deleted meanwhile
+			return
+		}
 	}
 	if busy {
 		http.Error(w, "a turn is in progress; cancel or wait for it before forking", http.StatusConflict)
