@@ -2,11 +2,11 @@
 
 ## v0.205.3
 
-Open conversations hold half as much of their logs in memory: 14 MB in place of 30 MB, measured on 11 open conversations. A window left open after an update lets go of the previous localcode's copy of every conversation, and a restart gives the model the history it had in two more cases.
+Open conversations hold half as much of their logs in memory: 15 MB in place of 30 MB, measured on 11 open conversations. A window left open after an update lets go of the previous localcode's copy of every conversation, and a restart gives the model the history it had in two more cases.
 
 **Fixed**
 
-* The log a conversation holds in memory no longer keeps the fragments a finished reply arrived in. Each fragment was an event of its own, about 450 bytes for a few characters, and the reply's end carries the whole text: 40,501 events on 11 open conversations, 10,532 without them. The log file keeps every fragment, a client following the reply is sent every one, and a reply still arriving keeps its own.
+* The log a conversation holds in memory no longer keeps the fragments a finished reply arrived in. Each fragment was an event of its own, about 450 bytes for a few characters, and the reply's end carries the whole text: 40,501 events on 11 open conversations, 10,532 without them. The log file keeps every fragment, and an event stream is sent what it was sent before, from any point.
 * A localcode that stays open after an in-place update (the window, or the terminal the TUI runs in) no longer keeps the replaced version's copy of every conversation. The logs and the model histories stayed until the window was closed: 102 MB on 11 open conversations.
 * After a restart, a retrieve, `/rewind` or `/redo`, a tool result with no image is sent without an earlier call's image. On a server that sends no tool call ids, where every reply's calls are named `call_0`, `call_1`, an earlier call's screenshot went out again with a later result.
 * A prompt that `auto_delegate` handed to a sub-agent which then failed is followed by that failure after a restart, as it is before one. The rebuilt history had the prompt with no reply, and the next message reached the model joined to it.
@@ -14,8 +14,7 @@ Open conversations hold half as much of their logs in memory: 14 MB in place of 
 
 **Changed**
 
-* A prompt that ends in a line break, so the line to type on is empty, is taken as drawn when nothing more has been drawn for 2 seconds, as `PS1=""` is. It was taken after 150 milliseconds. The model's `run` in such a shell waits that long after a command.
-* An event stream that resumes (`?since=`, `Last-Event-ID`) from inside a reply that has ended is sent the reply's tool calls and its end, which carries the whole text. For a reply that called a tool it was first sent the fragments it had missed, joined into one. Both clients draw the same reply either way.
+* A prompt that ends in a line break, so the line to type on is empty, is taken as drawn when nothing more has been drawn for 2 seconds, as `PS1=""` is. It was taken after 150 milliseconds. The model's `run` in such a shell waits that long after a command. zsh ends a prompt exactly as wide as the screen with a line break, so that prompt is one of these.
 * A fork's log file has a finished reply as its end, without the fragments it arrived in. `/usage all` and the usage window count a fork made by an earlier version as before.
 
 ## v0.205.2
