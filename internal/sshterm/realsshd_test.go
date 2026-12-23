@@ -389,6 +389,11 @@ func TestARealZshRunGetsWhatTheCommandPrinted(t *testing.T) {
 	})
 	// A login shell named bash that starts zsh: the line is in zsh.
 	t.Run("a bash login that starts zsh", func(t *testing.T) {
+		// startRealSSHD skips for a missing shell, and the shell here is
+		// the script: the zsh it starts is checked here.
+		if _, err := os.Stat("/bin/zsh"); err != nil {
+			t.Skip("no /bin/zsh")
+		}
 		sh := filepath.Join(t.TempDir(), "bash")
 		os.WriteFile(sh, []byte("#!/bin/sh\nexec /bin/zsh \"$@\"\n"), 0o700)
 		term := open(t, sh)
