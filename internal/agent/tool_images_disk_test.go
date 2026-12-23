@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"localcode/internal/config"
@@ -164,5 +165,56 @@ func TestAHistoryIsRebuiltWithoutImagesItCannotRead(t *testing.T) {
 	h := loop.history("s-1")
 	if len(h) == 0 || len(imageBytesIn(h)) != 0 {
 		t.Errorf("rebuilt to %d messages and %d images", len(h), len(imageBytesIn(h)))
+	}
+}
+
+// A server that sends no call ids has its calls named call_0, call_1, ...
+// in every reply (see callID in internal/provider/openai.go), so a later
+// call carries an earlier one's id. The rebuild kept a call's images by
+// id and let go of them only when the same id brought new ones, so after
+// a restart a result with no image had the image of an earlier call
+// under that id sent with it.
+func TestARebuiltHistoryGivesAResultOnlyItsOwnImages(t *testing.T) {
+	dir := t.TempDir()
+	seen, _ := json.Marshal(map[string]string{"path": writePNG(t)})
+	missing, _ := json.Marshal(map[string]string{"path": filepath.Join(t.TempDir(), "none.png")})
+	loop, _ := diskImageLoop(t, dir,
+		toolCall("call_0", "view_image", string(seen)),
+		toolCall("call_0", "view_image", string(missing)),
+		textReply("One chart, and one file that is not there."),
+	)
+	if err := loop.SendMessage(context.Background(), "s-1", "general-purpose", "what is in these two?"); err != nil {
+		t.Fatal(err)
+	}
+	perMessage := func(h []provider.Message) []int {
+		var out []int
+		for _, m := range h {
+			n := 0
+			for _, b := range m.Content {
+				if b.Type == provider.BlockImage {
+					n++
+				}
+			}
+			out = append(out, n)
+		}
+		return out
+	}
+	live := perMessage(loop.history("s-1"))
+	if total := len(imageBytesIn(loop.history("s-1"))); total != 1 {
+		t.Fatalf("the live history has %d images, per message %v", total, live)
+	}
+	whole, err := loop.Store.EventsWhole("s-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := perMessage(rehydrateHistory(whole)); !reflect.DeepEqual(got, live) {
+		t.Errorf("images per message: rebuilt %v, live %v", got, live)
+	}
+
+	// And through a restart, which is where a person meets it.
+	loop, _ = diskImageLoop(t, dir)
+	loop.RehydrateAll()
+	if got := perMessage(loop.history("s-1")); !reflect.DeepEqual(got, live) {
+		t.Errorf("images per message after a restart: %v, live %v", got, live)
 	}
 }

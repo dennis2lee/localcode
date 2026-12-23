@@ -451,8 +451,14 @@ func rehydrateHistory(evs []events.Event) []provider.Message {
 			// one anonymous child answer where there were four.
 			block.Sources = append(block.Sources, dataSources(ev.Data, "sources")...)
 			toolResults[id] = block
+			// Set or dropped, never left: a server that sends no ids has
+			// its calls named call_0, call_1, ... in every reply, so this
+			// id may be an earlier call's too, and that call's images are
+			// not this result's.
 			if imgs := dataImages(ev.Data, "images"); len(imgs) > 0 {
 				toolImages[id] = imgs
+			} else {
+				delete(toolImages, id)
 			}
 			toolsDone = append(toolsDone, id)
 			if len(toolsDone) == len(pendingToolOrder) {
