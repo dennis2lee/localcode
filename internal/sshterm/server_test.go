@@ -553,6 +553,10 @@ func (f *fakeShell) exec(line string) (int, bool) {
 		// A prompt that ends in a line break: the line to type on is
 		// empty.
 		f.ps1 = "me@test:~\r\n"
+	case "wideprompt":
+		// A prompt as wide as the screen, as bash draws one: its text,
+		// then a space and a return to take the cursor to the next row.
+		f.ps1 = strings.Repeat("p", DefaultCols-2) + "$  \r"
 	case "slowprompt":
 		// From the next prompt on, each takes this long.
 		f.s.promptDelay, _ = time.ParseDuration(fields[1])

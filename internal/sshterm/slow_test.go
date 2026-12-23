@@ -171,6 +171,75 @@ func TestAPromptThatEndsItsLineIsTakenAfterAWait(t *testing.T) {
 	}
 }
 
+// A prompt as wide as the screen leaves the cursor at the start of an
+// empty row too, the next one, and with no line break: bash sends the
+// prompt, a space and a return. Nothing was printed on the way to it, so
+// it is taken as any other prompt is, and was taken after promptWait.
+func TestAPromptAsWideAsTheScreenIsTakenAsAnyOther(t *testing.T) {
+	s := startServer(t)
+	m := testManager(t, testHome(t, s, true))
+	term := connected(t, m, s)
+	run(t, term, "wideprompt")
+	var after time.Duration
+	var x int
+	var row string
+	within(t, 10*time.Second, "the prompt taken", func() bool {
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		after = time.Since(term.lastOutput)
+		x, row = term.emu.CursorPosition().X, strings.TrimRight(term.cursorLine(), " ")
+		return term.promptKnown
+	})
+	if x != 0 || row != "" {
+		t.Fatalf("the cursor is at column %d of a row with %q, want the start of an empty row", x, row)
+	}
+	if after >= promptWait/2 {
+		t.Fatalf("a prompt as wide as the screen was taken %s after it was drawn, want about %s", after, promptSettle)
+	}
+	if res := run(t, term, "echo still"); res.Output != "still" {
+		t.Fatalf("at a prompt as wide as the screen: %+v", res)
+	}
+}
+
+// The line break that tells a printed line from a prompt is one after the
+// mark. One read can hold the command's last line, the mark and the
+// prompt, and a break before the mark says nothing about the prompt.
+func TestOnlyALineBreakAfterTheMarkIsOne(t *testing.T) {
+	s := playedFor(t, true)
+	mark := "\x1b]133;D;0;lc=" + s.term.marks.nonce + "\x07"
+	broke := func() bool {
+		s.term.mu.Lock()
+		defer s.term.mu.Unlock()
+		return s.term.markBroke
+	}
+	for _, c := range []struct {
+		name, read string
+		want       bool
+	}{
+		{"a line, the mark, the prompt", "out\r\n" + mark + "$ ", false},
+		{"a line, the mark, a line", "out\r\n" + mark + "notice\r\n", true},
+		{"the mark, a line, the mark, the prompt", mark + "notice\r\n" + mark + "$ ", false},
+		{"the mark, the prompt, the mark, a line", mark + "$ " + mark + "notice\r\n", true},
+	} {
+		s.term.output([]byte(c.read))
+		if got := broke(); got != c.want {
+			t.Errorf("%s in one read: a line break since the mark is %v, want %v", c.name, got, c.want)
+		}
+	}
+	// And read by read.
+	for _, c := range []struct {
+		read string
+		want bool
+	}{
+		{"out\r\n", true}, {mark, false}, {"$ ", false}, {"notice\r\n", true}, {"$ ", true}, {mark, false},
+	} {
+		s.term.output([]byte(c.read))
+		if got := broke(); got != c.want {
+			t.Errorf("after %q: a line break since the mark is %v, want %v", c.read, got, c.want)
+		}
+	}
+}
+
 // What the person types before a prompt is drawn cannot be told from the
 // prompt when it comes, and is not taken as gone because nothing shows
 // yet: the line is theirs, and no run is typed into the shell's work on
